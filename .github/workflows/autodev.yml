@@ -1,0 +1,85 @@
+name: autodev
+
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: autodev
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file acl
+
+      - name: Install JavaScript dependencies
+        run: npm install
+
+      - name: Require the OpenAI API key
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::OPENAI_API_KEY repository secret is missing. Run scripts/setup-autodev.sh."
+            exit 1
+          fi
+
+      - name: Run Codex developer
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: .github/autodev-prompt.md
+          permission-profile: ":workspace"
+          codex-args: '["--ephemeral"]'
+
+      - name: Publish the agent branch and pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          BRANCH="$(git branch --show-current)"
+          if [[ -z "$BRANCH" || "$BRANCH" == "main" || "$BRANCH" != autodev/* ]]; then
+            echo "::error::Codex must leave its work committed on an autodev/* branch."
+            exit 1
+          fi
+          if ! git diff --quiet || ! git diff --cached --quiet; then
+            echo "::error::Codex left uncommitted changes; progress must be committed with the work."
+            exit 1
+          fi
+          if [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]]; then
+            echo "No changes produced; no pull request needed."
+            exit 0
+          fi
+          gh auth setup-git
+          git push --set-upstream origin "$BRANCH"
+          if gh pr view "$BRANCH" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            echo "Updated existing pull request for $BRANCH."
+          else
+            gh pr create --repo "$REPOSITORY" --base main --head "$BRANCH" \
+              --title "Autodev: ${BRANCH#autodev/}" \
+              --body "Automated, tested roadmap work. See PROGRESS.md for the exact state and validation."
+          fi
