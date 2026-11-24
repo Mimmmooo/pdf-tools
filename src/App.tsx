@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { FilePlus2, Moon, Sun } from "lucide-react";
 
 export default function App() {
-  const [dark, setDark] = useState(
-    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
-  );
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const [dark, setDark] = useState(prefersDark);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -27,10 +26,7 @@ export default function App() {
           <FilePlus2 size={30} />
         </div>
         <h1>Your PDFs, all in one place</h1>
-        <p>
-          Open a document to view, organize, and work with it. Your files stay
-          on your device.
-        </p>
+        <p>Open PDFs to view and organize them. Your files stay on your device.</p>
         <div className="drop">Drop a PDF here to get started</div>
       </section>
       <footer>Offline-first · Private by design</footer>

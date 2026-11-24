@@ -12,8 +12,11 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    const details = `UI error: ${error.message}\n${info.componentStack ?? ""}`;
-    void logError(details).catch(() => console.error(details));
+    const details = `UI error: ${error.message}`;
+    const componentStack = info.componentStack ?? "";
+    void logError(`${details}\n${componentStack}`).catch(() => {
+      console.error(details, componentStack);
+    });
   }
 
   render() {
@@ -26,7 +29,10 @@ export default class ErrorBoundary extends Component<Props, State> {
               The document view encountered a problem. Your original files have
               not been changed.
             </p>
-            <button className="retry-button" onClick={() => window.location.reload()}>
+            <button
+              className="retry-button"
+              onClick={() => window.location.reload()}
+            >
               Reload PDF Studio
             </button>
           </section>
