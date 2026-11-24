@@ -26,7 +26,7 @@
 ## In Progress (resume here)
 - Task: App shell: window, theme toggle, empty state, error boundary, local logging
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: React error recovery, Tauri file logging, frontend error logging, app icon, and Radix/shadcn utilities are implemented. The Windows CI build exposed a missing Windows ICO resource; this commit adds an ICO generated from the existing app PNG. Automatic hourly development is intentionally paused; the Codex workflow remains manual-dispatch only.
+- State: React error recovery, Tauri file logging, frontend error logging, app icon, and Radix/shadcn utilities are implemented. Windows CI exposed a line-ending mismatch in Prettier checks; the Prettier config now uses endOfLine=auto. Automatic hourly development remains intentionally paused; the Codex workflow is manual-dispatch only.
 - Next concrete step: Validate the newest PR head on Ubuntu, Windows, and macOS; resolve any remaining build/package failures before merge. Then continue Phase 1 implementation.
 
 ## Next Up (queue, in order)
@@ -35,10 +35,11 @@
 3. Begin Phase 2 PDF viewer.
 
 ## Completed Log (newest first)
+- 2026-11-24 Made Prettier line-ending handling cross-platform.
 - 2026-11-24 Added the Windows ICO resource and removed the hourly schedule from the auto-development workflow.
 
 ## Known Issues / Blockers
-- PR #1 CI is not green until the new Windows build completes: open.
+- PR #1 CI validation is pending for the latest commit.
 - Installer cannot be validated until the first release is published: open.
 - GUI behavior still needs owner testing when a laptop is available.
 
