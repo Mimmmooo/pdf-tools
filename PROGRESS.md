@@ -3,7 +3,7 @@
 <!-- Updated automatically by the agent on every commit. Do not delete sections. -->
 
 ## Snapshot
-- Last updated (UTC): 2026-11-24 08:52
+- Last updated (UTC): 2026-11-24
 - Current phase: Phase 1 (Foundation)
 - Overall completion: 0% (0/52 roadmap items)
 - Latest release tag: none
@@ -26,8 +26,8 @@
 ## In Progress (resume here)
 - Task: App shell: window, theme toggle, empty state, error boundary, local logging
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: React error recovery, Tauri file logging, frontend error logging, app icon, Radix/shadcn utilities, and hourly Codex Actions workflow/setup are implemented. CI on commit 6c90f04 still reports Prettier formatting in ErrorBoundary.tsx; the recovery UI is being simplified to match formatter output. Private repo setup and non-draft release publishing are corrected.
-- Next concrete step: Revalidate the newest PR head on all three OSes and resolve remaining formatting/build/package failures before merge.
+- State: React error recovery, Tauri file logging, frontend error logging, app icon, and Radix/shadcn utilities are implemented. The Windows CI build exposed a missing Windows ICO resource; this commit adds an ICO generated from the existing app PNG. Automatic hourly development is intentionally paused; the Codex workflow remains manual-dispatch only.
+- Next concrete step: Validate the newest PR head on Ubuntu, Windows, and macOS; resolve any remaining build/package failures before merge. Then continue Phase 1 implementation.
 
 ## Next Up (queue, in order)
 1. Complete and validate Phase 1 foundation.
@@ -35,12 +35,12 @@
 3. Begin Phase 2 PDF viewer.
 
 ## Completed Log (newest first)
-- 2026-11-24 08:52 Simplified the error recovery UI markup to match Prettier.
+- 2026-11-24 Added the Windows ICO resource and removed the hourly schedule from the auto-development workflow.
 
 ## Known Issues / Blockers
-- PR #1 CI is not green; the latest known issue is Prettier formatting in ErrorBoundary.tsx, now addressed: open.
-- Hourly development cannot start until PR #1 merges and OPENAI_API_KEY is added as a repository secret: open.
+- PR #1 CI is not green until the new Windows build completes: open.
 - Installer cannot be validated until the first release is published: open.
+- GUI behavior still needs owner testing when a laptop is available.
 
 ## Owner Action Needed
-- After PR #1 merges, run the one-time setup command to add OPENAI_API_KEY and enable hourly development. OpenAI API billing is separate from a ChatGPT subscription.
+- None right now. Manual testing will be done when a laptop is available; automatic development remains paused until requested.
