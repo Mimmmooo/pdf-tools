@@ -12,11 +12,8 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    const details = `UI error: ${error.message}`;
-    const componentStack = info.componentStack ?? "";
-    void logError(`${details}\n${componentStack}`).catch(() => {
-      console.error(details, componentStack);
-    });
+    const details = `UI error: ${error.message}\n${info.componentStack ?? ""}`;
+    void logError(details).catch(console.error);
   }
 
   render() {
