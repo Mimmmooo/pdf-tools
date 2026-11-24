@@ -3,7 +3,7 @@
 <!-- Updated automatically by the agent on every commit. Do not delete sections. -->
 
 ## Snapshot
-- Last updated (UTC): 2026-11-24 08:48
+- Last updated (UTC): 2026-11-24 08:50
 - Current phase: Phase 1 (Foundation)
 - Overall completion: 0% (0/52 roadmap items)
 - Latest release tag: none
@@ -26,8 +26,8 @@
 ## In Progress (resume here)
 - Task: App shell: window, theme toggle, empty state, error boundary, local logging
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: Added React error recovery, Tauri log-file integration, frontend error logging, icon assets, Radix/shadcn utilities, and the hourly Codex Actions workflow. README setup now uses authenticated GitHub CLI commands because the repository is private. Release workflow publishes non-draft releases so the Ubuntu installer can resolve the latest release. CI run 45357299199 validates commit 5ee7f8e; earlier runs tested older revisions.
-- Next concrete step: Confirm CI on the latest branch head across Ubuntu, Windows, and macOS; fix all remaining failures before merging PR #1.
+- State: React error recovery, Tauri file logging, frontend error logging, desktop icon, Radix/shadcn utilities, and hourly Codex Actions workflow/setup are implemented. The previous macOS CI run identified one remaining Prettier warning in ErrorBoundary.tsx; this commit simplifies its logging callback. Private-repository setup now uses authenticated GitHub CLI, and release tags publish non-draft assets.
+- Next concrete step: Validate the newest PR head on Ubuntu, Windows, and macOS; fix any remaining typecheck, test, plugin, or packaging failures before merge.
 
 ## Next Up (queue, in order)
 1. Complete and validate Phase 1 foundation.
@@ -35,12 +35,12 @@
 3. Begin Phase 2 PDF viewer.
 
 ## Completed Log (newest first)
-- 2026-11-24 08:48 Fixed private-repository setup instructions and made tagged releases immediately available to the installer.
+- 2026-11-24 08:50 Simplified the frontend error logging callback to satisfy Prettier.
 
 ## Known Issues / Blockers
-- PR #1 CI is still running; latest branch head must pass all three OS jobs: open.
+- PR #1 CI is not green; the latest known issue is a Prettier warning in ErrorBoundary.tsx, now corrected: open.
 - Hourly development cannot start until PR #1 merges and OPENAI_API_KEY is added as a repository secret: open.
-- Installer cannot be validated until the first public-to-repository (non-draft) release is published: open.
+- Installer cannot be validated until the first release is published: open.
 
 ## Owner Action Needed
 - After PR #1 merges, run the one-time setup command to add OPENAI_API_KEY and enable hourly development. OpenAI API billing is separate from a ChatGPT subscription.
