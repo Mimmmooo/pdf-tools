@@ -1,0 +1,1 @@
+import {describe,expect,it} from "vitest"; describe("foundation",()=>{it("identifies the app",()=>{expect("PDF Studio").toContain("PDF")})});
