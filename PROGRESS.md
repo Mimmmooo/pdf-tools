@@ -3,12 +3,12 @@
 <!-- Updated automatically by the agent on every commit. Do not delete sections. -->
 
 ## Snapshot
-- Last updated (UTC): 2026-11-24 08:28
+- Last updated (UTC): 2026-11-24 08:30
 - Current phase: Phase 1 (Foundation)
 - Overall completion: 0% (0/52 roadmap items)
 - Latest release tag: none
-- CI status on main: not configured (PR #1 checks queued)
-- Last commit/PR: 4e66b99a37d1f51ed3ba2866bb0bab740fcb10e7 / https://github.com/Mimmmooo/pdf-tools/pull/1
+- CI status on main: not configured (PR #1 checks running)
+- Last commit/PR: 38af8e5bcb8b11250b5790eef78be4592b0e6bb1 / https://github.com/Mimmmooo/pdf-tools/pull/1
 
 ## Phase Status
 | Phase | Status (not-started / in-progress / done) | Done / Total |
@@ -26,19 +26,19 @@
 ## In Progress (resume here)
 - Task: Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + shadcn/ui
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: Added initial React/Vite/Tauri scaffold, theme-aware empty state, strict TypeScript/ESLint/Prettier configuration, Rust package, CI matrix, draft release workflow, installer, roadmap, README, and progress file. Three OS CI jobs were queued for commit 4e66b99. No checks have completed and no manual build has run.
-- Next concrete step: Inspect all three PR check runs, fix failures, and rerun CI before considering merge.
+- State: Initial desktop scaffold, app shell, CI matrix, draft release workflow, Ubuntu installer, README, ROADMAP.md, and PROGRESS.md are committed. PR #1 CI started on all three OSes. macOS exposed two rustfmt differences in build.rs and main.rs; these are fixed in this commit. Other platform jobs are still running.
+- Next concrete step: Recheck the current PR run, fix remaining lint/build/security failures, and rerun all three OS jobs.
 
 ## Next Up (queue, in order)
 1. Complete and validate Phase 1 foundation.
-2. Finish error boundary, local logging, installer validation, and secure hourly auto-dev setup.
+2. Finish error boundary, local logging, secure hourly auto-dev setup, and installer validation.
 3. Tag v0.1.0 only after Phase 1 is complete and manually tested.
 
 ## Completed Log (newest first)
-- 2026-11-24 08:28 Initial Tauri/React scaffold and Phase 1 CI/release baseline committed as 4e66b99 and submitted in PR #1.
+- 2026-11-24 08:30 Fixed rustfmt failures reported by the macOS CI job; PR #1 updated.
 
 ## Known Issues / Blockers
-- PR #1 CI checks are queued; build status is not yet known: open.
+- PR #1 CI has not passed; Ubuntu and Windows jobs are still running: open.
 - App shell still needs an error boundary and local logging: open.
 - Hourly auto-dev workflow and setup script are not yet added: open.
 - Installer cannot be validated until a release asset exists: open.
