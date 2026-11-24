@@ -3,7 +3,7 @@
 <!-- Updated automatically by the agent on every commit. Do not delete sections. -->
 
 ## Snapshot
-- Last updated (UTC): 2026-11-24 08:44
+- Last updated (UTC): 2026-11-24 08:46
 - Current phase: Phase 1 (Foundation)
 - Overall completion: 0% (0/52 roadmap items)
 - Latest release tag: none
@@ -26,8 +26,8 @@
 ## In Progress (resume here)
 - Task: App shell: window, theme toggle, empty state, error boundary, local logging
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: Added the React error boundary, friendly recovery UI, Tauri log-file target, frontend error logging, desktop icon, Radix/shadcn utility dependencies, and hourly GitHub Actions Codex workflow/setup. The prior CI attempt failed on a missing Tauri icon; the configured icon has now been added. Latest commit 5d1ffd6 still needs fresh CI validation. The hourly workflow is not active until this PR merges and the owner supplies OPENAI_API_KEY.
-- Next concrete step: Trigger fresh CI for the latest PR head and resolve any remaining build, lint, plugin, or packaging failures across all three OSes.
+- State: React error recovery, Tauri log-file integration, frontend error logging, app icon, Radix/shadcn utility dependencies, and hourly GitHub Actions Codex workflow/setup are present. CI run 45357135240 tested the previous PR head and reported Prettier formatting in App.tsx and ErrorBoundary.tsx; this commit corrects both. Latest branch head must be revalidated. The hourly workflow requires PR merge plus OPENAI_API_KEY secret.
+- Next concrete step: Re-run the three-OS CI matrix against this branch head and fix all remaining failures before merge.
 
 ## Next Up (queue, in order)
 1. Complete and validate Phase 1 foundation.
@@ -35,10 +35,10 @@
 3. Begin Phase 2 PDF viewer.
 
 ## Completed Log (newest first)
-- 2026-11-24 08:44 Added Radix/shadcn utility dependencies and documented hourly Codex setup, billing, and controls.
+- 2026-11-24 08:46 Corrected Prettier formatting identified by the macOS CI run.
 
 ## Known Issues / Blockers
-- PR #1 CI is not green yet; previous jobs tested commits before the icon and logging-plugin updates: open.
+- PR #1 CI is not green; latest known issue is source formatting, now corrected: open.
 - Hourly development cannot start until PR #1 merges and OPENAI_API_KEY is added as a repository secret: open.
 - Installer cannot be validated until a release asset exists: open.
 
