@@ -25,8 +25,17 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "msi", "nsis", "dmg"],
-    "icon": ["icons/icon.png"],
+    "targets": [
+      "deb",
+      "appimage",
+      "msi",
+      "nsis",
+      "dmg"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "category": "Productivity",
     "shortDescription": "Offline-first PDF workspace",
     "longDescription": "A private, offline-first PDF viewer and editor."
