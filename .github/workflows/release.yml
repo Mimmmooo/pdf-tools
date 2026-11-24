@@ -31,5 +31,5 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "PDF Studio ${{ github.ref_name }}"
           releaseBody: "Download the installer for your platform from the assets below."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
