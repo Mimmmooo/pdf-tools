@@ -3,7 +3,7 @@
 <!-- Updated automatically by the agent on every commit. Do not delete sections. -->
 
 ## Snapshot
-- Last updated (UTC): 2026-11-24 08:50
+- Last updated (UTC): 2026-11-24 08:52
 - Current phase: Phase 1 (Foundation)
 - Overall completion: 0% (0/52 roadmap items)
 - Latest release tag: none
@@ -26,8 +26,8 @@
 ## In Progress (resume here)
 - Task: App shell: window, theme toggle, empty state, error boundary, local logging
 - Branch/PR: autodev/phase1-foundation / https://github.com/Mimmmooo/pdf-tools/pull/1
-- State: React error recovery, Tauri file logging, frontend error logging, desktop icon, Radix/shadcn utilities, and hourly Codex Actions workflow/setup are implemented. The previous macOS CI run identified one remaining Prettier warning in ErrorBoundary.tsx; this commit simplifies its logging callback. Private-repository setup now uses authenticated GitHub CLI, and release tags publish non-draft assets.
-- Next concrete step: Validate the newest PR head on Ubuntu, Windows, and macOS; fix any remaining typecheck, test, plugin, or packaging failures before merge.
+- State: React error recovery, Tauri file logging, frontend error logging, app icon, Radix/shadcn utilities, and hourly Codex Actions workflow/setup are implemented. CI on commit 6c90f04 still reports Prettier formatting in ErrorBoundary.tsx; the recovery UI is being simplified to match formatter output. Private repo setup and non-draft release publishing are corrected.
+- Next concrete step: Revalidate the newest PR head on all three OSes and resolve remaining formatting/build/package failures before merge.
 
 ## Next Up (queue, in order)
 1. Complete and validate Phase 1 foundation.
@@ -35,10 +35,10 @@
 3. Begin Phase 2 PDF viewer.
 
 ## Completed Log (newest first)
-- 2026-11-24 08:50 Simplified the frontend error logging callback to satisfy Prettier.
+- 2026-11-24 08:52 Simplified the error recovery UI markup to match Prettier.
 
 ## Known Issues / Blockers
-- PR #1 CI is not green; the latest known issue is a Prettier warning in ErrorBoundary.tsx, now corrected: open.
+- PR #1 CI is not green; the latest known issue is Prettier formatting in ErrorBoundary.tsx, now addressed: open.
 - Hourly development cannot start until PR #1 merges and OPENAI_API_KEY is added as a repository secret: open.
 - Installer cannot be validated until the first release is published: open.
 
