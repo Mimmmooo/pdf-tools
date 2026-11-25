@@ -253,7 +253,11 @@ export default function App() {
         );
       }
     } finally {
-      await loadingTask?.destroy();
+      try {
+        await loadingTask?.destroy();
+      } catch {
+        // A cancelled search may already have destroyed its loading task.
+      }
       if (sequence === searchSequence.current) setIsSearching(false);
     }
   };
@@ -286,6 +290,13 @@ export default function App() {
         }
         return;
       }
+      if (event.key === "Escape") {
+        setSearchQuery("");
+        setSearchResults([]);
+        setSearchError("");
+        searchInputRef.current?.blur();
+        return;
+      }
       if (isTyping || !pdfBytes || isLoading) return;
       if (event.key === "ArrowRight" || event.key === "PageDown") {
         event.preventDefault();
@@ -293,10 +304,6 @@ export default function App() {
       } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
         event.preventDefault();
         setCurrentPage((page) => Math.max(1, page - 1));
-      } else if (event.key === "Escape") {
-        setSearchQuery("");
-        setSearchResults([]);
-        setSearchError("");
       }
     };
 
@@ -314,6 +321,10 @@ export default function App() {
     nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
 
   const clearPdf = () => {
+    searchSequence.current += 1;
+    setSearchResults([]);
+    setSearchQuery("");
+    setSearchError("");
     setSelectedFile(null);
     setNativeDroppedPath(null);
     setPdfBytes(null);
@@ -629,14 +640,21 @@ export default function App() {
                   placeholder="Find text in this PDF…"
                   aria-label="Find text in this PDF"
                 />
-                <button className="secondary-button" type="submit" disabled={!searchQuery.trim() || isSearching}>
+                <button
+                  className="secondary-button"
+                  type="submit"
+                  disabled={!searchQuery.trim() || isSearching}
+                >
                   {isSearching ? "Searching…" : "Find"}
                 </button>
               </form>
               {searchError && <p className="search-feedback" role="status">{searchError}</p>}
               {searchResults.length > 0 && (
                 <div className="search-results" aria-live="polite">
-                  <strong>{searchResults.length} match{searchResults.length === 1 ? "" : "es"}</strong>
+                  <strong>
+                    {searchResults.length} match
+                    {searchResults.length === 1 ? "" : "es"}
+                  </strong>
                   {searchResults.slice(0, 100).map((result, index) => (
                     <button
                       className="search-result"
