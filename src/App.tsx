@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readFile } from "@tauri-apps/plugin-fs";
 import * as pdfjsLib from "pdfjs-dist";
@@ -12,6 +13,9 @@ import {
   FilePlus2,
   Search,
   Download,
+  History,
+  RefreshCw,
+  ExternalLink,
   Moon,
   RotateCw,
   Sun,
@@ -20,6 +24,15 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  compareVersions,
+  detectPlatform,
+  fetchStableReleases,
+  findPlatformAsset,
+  readUpdateHistory,
+  recordVersionChange,
+} from "./updateManager";
+import type { AppRelease } from "./updateManager";
 import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 import { findTextMatches } from "./pdfSearch";
@@ -100,6 +113,31 @@ export default function App() {
   const [showPageText, setShowPageText] = useState(false);
   const [pageText, setPageText] = useState("");
   const [isExtractingText, setIsExtractingText] = useState(false);
+  const [installedVersion, setInstalledVersion] = useState("0.1.0");
+  const [releases, setReleases] = useState<AppRelease[]>([]);
+  const [updateHistory, setUpdateHistory] = useState(() =>
+    readUpdateHistory(window.localStorage),
+  );
+  const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+  const [updateError, setUpdateError] = useState("");
+  const [updateStatus, setUpdateStatus] = useState("");
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [pendingRelease, setPendingRelease] = useState<AppRelease | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getVersion()
+      .catch(() => "0.1.0")
+      .then((version) => {
+        if (!active) return;
+        setInstalledVersion(version);
+        recordVersionChange(window.localStorage, version);
+        setUpdateHistory(readUpdateHistory(window.localStorage));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setPageText("");
@@ -417,6 +455,39 @@ export default function App() {
       void loadingTask?.destroy();
     };
   }, [pdfBytes, currentPage, zoom, rotation]);
+
+  const checkForUpdates = async () => {
+    setIsCheckingUpdates(true);
+    setUpdateError("");
+    setUpdateStatus("");
+    try {
+      const availableReleases = await fetchStableReleases();
+      setReleases(availableReleases);
+      setLastCheckedAt(new Date().toISOString());
+      const latest = availableReleases[0];
+      if (latest && compareVersions(latest.tag_name, installedVersion) > 0) {
+        setPendingRelease(latest);
+        setUpdateStatus("A newer version is available.");
+      } else {
+        setUpdateStatus("You are using the latest published version.");
+      }
+    } catch (cause) {
+      setUpdateError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not check GitHub for updates.",
+      );
+    } finally {
+      setIsCheckingUpdates(false);
+    }
+  };
+
+  const openReleaseInstaller = (release: AppRelease) => {
+    const platform = detectPlatform(navigator.userAgent);
+    const asset = findPlatformAsset(release, platform);
+    const destination = asset?.browser_download_url ?? release.html_url;
+    window.open(destination, "_blank", "noopener,noreferrer");
+  };
 
   const extractCurrentPageText = async () => {
     if (!pdfBytes) return;
@@ -863,6 +934,16 @@ export default function App() {
             <FilePlus2 size={17} />
             OCR & scan
           </button>
+          <span className="nav-label">APPLICATION</span>
+          <button
+            className={
+              activeSection === "Updates" ? "nav-item active" : "nav-item"
+            }
+            onClick={() => setActiveSection("Updates")}
+          >
+            <RefreshCw size={17} />
+            Updates
+          </button>
         </nav>
         <div className="sidebar-bottom">
           <div className="offline-card">
@@ -899,7 +980,123 @@ export default function App() {
         }}
       />
 
-      {activeSection === "Convert PDF" ? (
+      {activeSection === "Updates" ? (
+        <section className="tool-workspace updates-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">VERSION & RELEASES</span>
+            <h1>Updates</h1>
+            <p>
+              PDF Studio works offline. This page contacts GitHub only when you
+              press Check updates. Your PDFs are never sent.
+            </p>
+          </div>
+          <div className="tool-workspace-card update-current-card">
+            <div>
+              <span className="update-muted">Installed version</span>
+              <h2>PDF Studio {installedVersion}</h2>
+              <p>
+                {lastCheckedAt
+                  ? "Last checked " + new Date(lastCheckedAt).toLocaleString()
+                  : "Updates are never checked automatically."}
+              </p>
+              {updateStatus && (
+                <p className="update-status" role="status">{updateStatus}</p>
+              )}
+              {updateError && (
+                <p className="file-error" role="alert">{updateError}</p>
+              )}
+            </div>
+            <button
+              className="primary-button update-check-button"
+              disabled={isCheckingUpdates}
+              onClick={() => void checkForUpdates()}
+            >
+              <RefreshCw size={16} />
+              {isCheckingUpdates ? "Checking…" : "Check updates"}
+            </button>
+          </div>
+          <div className="tool-workspace-card">
+            <h2>Release archive</h2>
+            <p>
+              Every published version stays available. Choose an older
+              installer to return to that version.
+            </p>
+            {releases.length === 0 ? (
+              <p className="update-muted">
+                Press Check updates to load the release archive.
+              </p>
+            ) : (
+              <div className="release-list">
+                {releases.map((release) => {
+                  const isInstalled =
+                    compareVersions(release.tag_name, installedVersion) === 0;
+                  const isNewer =
+                    compareVersions(release.tag_name, installedVersion) > 0;
+                  return (
+                    <article className="release-row" key={release.tag_name}>
+                      <div className="release-details">
+                        <strong>{release.name || release.tag_name}</strong>
+                        <span>
+                          {release.published_at
+                            ? new Date(release.published_at).toLocaleDateString()
+                            : "Release date unavailable"}
+                          {" · "}
+                          {release.tag_name}
+                        </span>
+                        {release.body && (
+                          <details>
+                            <summary>Release notes</summary>
+                            <p>{release.body}</p>
+                          </details>
+                        )}
+                      </div>
+                      <div className="release-actions">
+                        {isInstalled ? (
+                          <span className="release-current">Installed</span>
+                        ) : (
+                          <button
+                            className="secondary-button"
+                            onClick={() => openReleaseInstaller(release)}
+                          >
+                            {isNewer ? "Download update" : "Rollback installer"}
+                            <ExternalLink size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="tool-workspace-card">
+            <h2><History size={17} /> Update history</h2>
+            <p>
+              Version changes are detected locally the next time the app
+              starts after installing another release.
+            </p>
+            {updateHistory.length === 0 ? (
+              <p className="update-muted">No version changes recorded yet.</p>
+            ) : (
+              <div className="release-list">
+                {updateHistory.map((record, index) => (
+                  <div className="history-row" key={record.date + index}>
+                    <span>{record.kind === "rolled-back" ? "Rolled back" : "Updated"}</span>
+                    <strong>{record.fromVersion} → {record.toVersion}</strong>
+                    <small>{new Date(record.date).toLocaleString()}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <p className="tool-help">
+            Rollback currently downloads the selected older installer; run it
+            to reinstall that version. Signed one-click installation and
+            automatic rollback are planned after secure updater signing keys
+            are configured.
+          </p>
+        </section>
+      ) : activeSection === "Convert PDF" ? (
         <section className="tool-workspace">
           <div className="tool-workspace-heading">
             <span className="eyebrow">FILE CONVERSION</span>
@@ -1745,6 +1942,47 @@ export default function App() {
         </section>
       )}
 
+      {pendingRelease && (
+        <div className="update-modal-backdrop" role="presentation">
+          <section
+            className="update-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="update-modal-title"
+          >
+            <span className="update-modal-icon"><RefreshCw size={22} /></span>
+            <h2 id="update-modal-title">PDF Studio update available</h2>
+            <p>
+              Version {pendingRelease.tag_name} is available. You are currently
+              using version {installedVersion}.
+            </p>
+            {pendingRelease.body && (
+              <details>
+                <summary>What’s new</summary>
+                <p>{pendingRelease.body}</p>
+              </details>
+            )}
+            <div className="update-modal-actions">
+              <button
+                className="secondary-button"
+                onClick={() => setPendingRelease(null)}
+              >
+                Later
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => {
+                  openReleaseInstaller(pendingRelease);
+                  setPendingRelease(null);
+                }}
+              >
+                Download update
+                <ExternalLink size={14} />
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       <footer>Offline-first · Private by design</footer>
         </main>
       </div>
