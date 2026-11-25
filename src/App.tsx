@@ -102,6 +102,11 @@ export default function App() {
   const [isExtractingText, setIsExtractingText] = useState(false);
 
   useEffect(() => {
+    setPageText("");
+    setShowPageText(false);
+  }, [pdfBytes, currentPage]);
+
+  useEffect(() => {
     if (!pdfBytes) {
       setFormFields([]);
       setFormValues({});
