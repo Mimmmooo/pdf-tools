@@ -44,6 +44,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(1.35);
   const [rotation, setRotation] = useState(0);
+  const [activeSection, setActiveSection] = useState("Home");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -216,7 +217,28 @@ export default function App() {
   };
 
   return (
-    <main className="app">
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <span className="brand-mark"><FilePlus2 size={19} /></span>
+          <span><strong>PDF Studio</strong><small>Workspace</small></span>
+        </div>
+        <button className="sidebar-open" onClick={() => fileInputRef.current?.click()}><Upload size={16} /> Open PDF</button>
+        <nav className="side-nav" aria-label="Main navigation">
+          <span className="nav-label">WORKSPACE</span>
+          <button className={activeSection === "Home" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Home")}><FilePlus2 size={17} /> Home</button>
+          <button className={activeSection === "Recent" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Recent")}><FileCheck2 size={17} /> Recent files</button>
+          <span className="nav-label">PDF TOOLS</span>
+          <button className={activeSection === "Organize pages" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Organize pages")}><Upload size={17} /> Organize pages</button>
+          <button className={activeSection === "Edit & annotate" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Edit & annotate")}><FileCheck2 size={17} /> Edit & annotate</button>
+          <button className={activeSection === "Convert PDF" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Convert PDF")}><FilePlus2 size={17} /> Convert PDF</button>
+          <button className={activeSection === "Security" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Security")}><FileCheck2 size={17} /> Security</button>
+          <button className={activeSection === "OCR & scan" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("OCR & scan")}><FilePlus2 size={17} /> OCR & scan</button>
+        </nav>
+        <div className="sidebar-bottom"><div className="offline-card"><span className="status-dot" /><span><strong>Works offline</strong><small>Your files stay on this device</small></span></div></div>
+      </aside>
+      <div className="main-column">
+        <main className="app">
       <header>
         <strong className="brand">
           <FilePlus2 size={19} /> PDF Studio
@@ -231,6 +253,7 @@ export default function App() {
         </button>
       </header>
 
+      {activeSection === "Home" ? (
       <section className={pdfBytes ? "viewer-home" : "home"}>
         {!pdfBytes && (
           <>
@@ -396,8 +419,18 @@ export default function App() {
           </p>
         )}
       </section>
+      ) : (
+        <section className="coming-soon-panel">
+          <span className="eyebrow">PDF STUDIO WORKSPACE</span>
+          <h1>{activeSection}</h1>
+          <p>This workspace is being built. Its tools will be added with local processing and clear, undo-safe controls.</p>
+          <button className="primary-button" onClick={() => setActiveSection("Home")}>Back to Home</button>
+        </section>
+      )}
 
       <footer>Offline-first · Private by design</footer>
+        </main>
+      </div>
     </main>
   );
 }
