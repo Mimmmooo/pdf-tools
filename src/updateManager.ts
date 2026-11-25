@@ -28,9 +28,17 @@ export const RELEASES_API_URL =
 
 export function compareVersions(left: string, right: string): number {
   const parse = (value: string) => {
-    const match = value.replace(/^v/i, "").match(
-      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/,
+    const numeric = "(0|[1-9]\\d*)";
+    const pattern = new RegExp(
+      "^" +
+        numeric +
+        "\\." +
+        numeric +
+        "\\." +
+        numeric +
+        "(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$",
     );
+    const match = value.replace(/^v/i, "").match(pattern);
     if (!match) throw new Error("Invalid version: " + value);
     return {
       major: Number(match[1]),
@@ -68,7 +76,8 @@ export async function fetchStableReleases(
     if (!response.ok) {
       if (response.status === 404) {
         throw new Error(
-          "The release repository is private or unavailable. A public release feed is required for unauthenticated update checks.",
+          "The release repository is private or unavailable. " +
+            "A public release feed is required for unauthenticated update checks.",
         );
       }
       throw new Error(
