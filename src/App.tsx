@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -71,9 +71,11 @@ export default function App() {
       cancelled = true;
       unlisten?.();
     };
-  }, []);
+  }, [openNativePdf]);
 
-  const openNativePdf = async (path: string) => {
+
+
+  const openNativePdf = useCallback(async (path: string) => {
     setIsLoading(true);
     setError("");
     setSelectedFile(null);
@@ -93,7 +95,7 @@ export default function App() {
       setError(cause instanceof Error ? cause.message : "Could not read the dropped PDF.");
       setIsLoading(false);
     }
-  };
+  }, [openNativePdf]);
 
   const acceptFile = async (file: File | undefined) => {
     if (!file) return;
