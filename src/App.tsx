@@ -469,7 +469,11 @@ export default function App() {
         setPendingRelease(latest);
         setUpdateStatus("A newer version is available.");
       } else {
-        setUpdateStatus("You are using the latest published version.");
+        setUpdateStatus(
+          latest
+            ? "You are using the latest published version."
+            : "No stable releases have been published yet.",
+        );
       }
     } catch (cause) {
       setUpdateError(
@@ -1081,7 +1085,9 @@ export default function App() {
               <div className="release-list">
                 {updateHistory.map((record, index) => (
                   <div className="history-row" key={record.date + index}>
-                    <span>{record.kind === "rolled-back" ? "Rolled back" : "Updated"}</span>
+                    <span>
+                      {record.kind === "rolled-back" ? "Rolled back" : "Updated"}
+                    </span>
                     <strong>{record.fromVersion} → {record.toVersion}</strong>
                     <small>{new Date(record.date).toLocaleString()}</small>
                   </div>
