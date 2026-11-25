@@ -24,16 +24,16 @@
 | 9 Polish & Hardening | not-started | 0/7 |
 
 ## In Progress (resume here)
-- Task: PDF.js first-page rendering with browser file selection and scoped Tauri desktop file access
+- Task: PDF viewer search, local download, and page-management operations
 - Branch: autodev/pdfjs-first-page-viewer
-- State: PDF.js viewer supports page navigation, zoom and rotation. The app shell has been redesigned with a grouped sidebar, workspace navigation, quick-tool cards, document toolbar, responsive layout, dark/light appearance and local/offline status. Tool destinations are labelled as in-progress until their functionality is implemented. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
-- Next concrete step: Get the viewer and controls through all three CI jobs, then add document search, text selection/copy, thumbnails, outline navigation, and robust loading/cancellation tests.
+- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, and downloading a local copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages now supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib; these operations have automated unit tests. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add thumbnails, outline navigation, text selection/copy, Save As/print dialogs, and operation undo/history.
 
 ## Next Up (queue, in order)
-1. Add functional tool search, document search, text selection/copy, thumbnails, and outline navigation.
+1. Add thumbnails, outline navigation, selectable text/copy, and a complete tool search palette.
 2. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
 3. Add Save As and printing through native OS dialogs.
-4. Begin page operations: merge, split, extract, reorder, rotate, and delete.
+4. Add split-by-range, page thumbnails/drag reorder, undo history, and batch operations.
 5. Keep automatic hourly development paused unless the owner explicitly resumes it.
 
 ## Completed Log (newest first)
@@ -45,7 +45,7 @@
 
 ## Known Issues / Blockers
 - The viewer and page controls are not yet CI-validated or manually GUI-tested.
-- Search, thumbnails, outline navigation, Save As, and printing remain unimplemented.
+- Thumbnails, outline navigation, selectable text/copy, Save As dialogs, and printing remain unimplemented.
 - Installer cannot be validated until the first release is published.
 - GUI behavior still needs owner testing when a laptop is available.
 
