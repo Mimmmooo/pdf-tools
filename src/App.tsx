@@ -97,6 +97,9 @@ export default function App() {
     { title: string; page: number | null; depth: number }[]
   >([]);
   const [showOutline, setShowOutline] = useState(false);
+  const [showPageText, setShowPageText] = useState(false);
+  const [pageText, setPageText] = useState("");
+  const [isExtractingText, setIsExtractingText] = useState(false);
 
   useEffect(() => {
     if (!pdfBytes) {
@@ -409,6 +412,47 @@ export default function App() {
       void loadingTask?.destroy();
     };
   }, [pdfBytes, currentPage, zoom, rotation]);
+
+  const extractCurrentPageText = async () => {
+    if (!pdfBytes) return;
+    setIsExtractingText(true);
+    setError("");
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    try {
+      loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+      const pdf = await loadingTask.promise;
+      const page = await pdf.getPage(currentPage);
+      const content = await page.getTextContent();
+      const text = content.items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join(" ")
+        .trim();
+      setPageText(text);
+      setShowPageText(true);
+      if (!text) setError("No selectable text was found on this page.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not extract page text.",
+      );
+    } finally {
+      try {
+        await loadingTask?.destroy();
+      } catch {
+        // The document may already be closed after an extraction error.
+      }
+      setIsExtractingText(false);
+    }
+  };
+
+  const copyCurrentPageText = async () => {
+    if (!pageText) return;
+    try {
+      await navigator.clipboard.writeText(pageText);
+    } catch {
+      setError("Clipboard access is unavailable. Select the text below and copy it.");
+      setShowPageText(true);
+    }
+  };
 
   const searchDocument = async () => {
     if (!pdfBytes || !searchQuery.trim()) return;
@@ -1493,6 +1537,14 @@ export default function App() {
               </div>
               <div className="viewer-actions">
                 <button
+                  className="secondary-button text-action-button"
+                  disabled={isExtractingText}
+                  onClick={() => void extractCurrentPageText()}
+                  title="Extract selectable text from this page"
+                >
+                  {isExtractingText ? "Extracting…" : "Select text"}
+                </button>
+                <button
                   className="icon-button compact-button"
                   aria-label="Download PDF copy"
                   title="Download PDF copy"
@@ -1559,6 +1611,32 @@ export default function App() {
                 </div>
               )}
             </div>
+            {showPageText && (
+              <section className="page-text-panel" aria-label="Extracted page text">
+                <div className="page-text-heading">
+                  <strong>Selectable text · Page {currentPage}</strong>
+                  <div>
+                    <button
+                      className="secondary-button"
+                      disabled={!pageText}
+                      onClick={() => void copyCurrentPageText()}
+                    >
+                      Copy text
+                    </button>
+                    <button
+                      className="icon-button compact-button"
+                      aria-label="Close extracted text"
+                      onClick={() => setShowPageText(false)}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+                <pre className="page-text-content">
+                  {pageText || "No text content found on this page."}
+                </pre>
+              </section>
+            )}
             <div className="viewer-body">
               <aside className="page-sidebar" aria-label="PDF navigation">
                 {outlineEntries.length > 0 && (
