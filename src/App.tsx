@@ -884,7 +884,10 @@ export default function App() {
                 Choose a document before adding watermarks, page numbers or
                 notes.
               </p>
-              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+              <button
+                className="primary-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 Open PDF
               </button>
             </div>
