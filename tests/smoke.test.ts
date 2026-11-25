@@ -4,6 +4,11 @@ import { isPdfFile, isPdfPath } from "../src/pdfFiles";
 import { findTextMatches } from "../src/pdfSearch";
 import { PDFDocument } from "pdf-lib";
 import {
+  addPageNumbers,
+  addTextAnnotation,
+  addWatermark,
+} from "../src/pdfAnnotations";
+import {
   deletePdfPages,
   extractPdfPages,
   mergePdfs,
@@ -159,5 +164,47 @@ describe("PDF page operations", () => {
     await expect(
       extractPdfPages(await createTestPdf(2), [3]),
     ).rejects.toThrow("between 1 and 2");
+  });
+});
+
+
+describe("PDF annotations", () => {
+  it("adds page numbers without changing the page count", async () => {
+    const source = await createTestPdf(3);
+    const updated = await addPageNumbers(source);
+    const result = await PDFDocument.load(updated);
+    expect(result.getPageCount()).toBe(3);
+    expect(result.getPage(0).node.toString()).toContain("Page 1 of 3");
+  });
+
+  it("adds a watermark to all pages", async () => {
+    const source = await createTestPdf(2);
+    const updated = await addWatermark(source, "CONFIDENTIAL");
+    const result = await PDFDocument.load(updated);
+    expect(result.getPageCount()).toBe(2);
+    expect(result.getPage(1).node.toString()).toContain("CONFIDENTIAL");
+  });
+
+  it("rejects an empty watermark", async () => {
+    await expect(addWatermark(await createTestPdf(1), "  ")).rejects.toThrow(
+      "watermark text",
+    );
+  });
+
+  it("adds a text annotation to the requested page", async () => {
+    const updated = await addTextAnnotation(
+      await createTestPdf(2),
+      2,
+      "Review this section",
+    );
+    const result = await PDFDocument.load(updated);
+    expect(result.getPage(1).node.toString()).toContain("Review this section");
+    expect(result.getPage(0).node.toString()).not.toContain("Review this section");
+  });
+
+  it("rejects annotation text for an invalid page", async () => {
+    await expect(
+      addTextAnnotation(await createTestPdf(1), 2, "Note"),
+    ).rejects.toThrow("between 1 and 1");
   });
 });
