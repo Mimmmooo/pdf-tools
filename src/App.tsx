@@ -167,6 +167,7 @@ export default function App() {
         if (!path) return;
 
         if (!isPdfPath(path)) {
+          setIsLoading(false);
           setSelectedFile(null);
           setNativeDroppedPath(null);
           setPdfBytes(null);
@@ -194,6 +195,7 @@ export default function App() {
     if (!file) return;
 
     if (!isPdfFile(file.name, file.type)) {
+      setIsLoading(false);
       setSelectedFile(null);
       setNativeDroppedPath(null);
       setPdfBytes(null);
@@ -331,6 +333,7 @@ export default function App() {
     operation: () => Promise<Uint8Array>,
   ) => {
     if (!pdfBytes) return;
+    searchSequence.current += 1;
     setIsLoading(true);
     setError("");
     try {
@@ -360,6 +363,7 @@ export default function App() {
       setError("Choose at least two PDF files to merge.");
       return;
     }
+    searchSequence.current += 1;
     setIsLoading(true);
     setError("");
     try {
@@ -397,6 +401,7 @@ export default function App() {
 
   const handleImageFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    searchSequence.current += 1;
     setIsLoading(true);
     setError("");
     try {
