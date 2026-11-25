@@ -10,6 +10,8 @@ import {
   ChevronRight,
   FileCheck2,
   FilePlus2,
+  Search,
+  Download,
   Moon,
   RotateCw,
   Sun,
@@ -28,6 +30,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchSequence = useRef(0);
   const [dark, setDark] = useState(() =>
     getInitialDarkMode(
       window.localStorage.getItem(THEME_STORAGE_KEY),
@@ -47,6 +51,12 @@ export default function App() {
   const [zoom, setZoom] = useState(1.35);
   const [rotation, setRotation] = useState(0);
   const [activeSection, setActiveSection] = useState("Home");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<
+    { page: number; snippet: string }[]
+  >([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -199,6 +209,106 @@ export default function App() {
     };
   }, [pdfBytes, currentPage, zoom, rotation]);
 
+  const searchDocument = async () => {
+    if (!pdfBytes || !searchQuery.trim()) return;
+
+    const sequence = ++searchSequence.current;
+    setIsSearching(true);
+    setSearchError("");
+    setSearchResults([]);
+
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    try {
+      loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+      const pdf = await loadingTask.promise;
+      const query = searchQuery.trim().toLocaleLowerCase();
+      const results: { page: number; snippet: string }[] = [];
+
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        if (sequence !== searchSequence.current) return;
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const text = content.items
+          .map((item) => ("str" in item ? item.str : ""))
+          .join(" ")
+          .replace(/\\s+/g, " ")
+          .trim();
+        const lowerText = text.toLocaleLowerCase();
+        let position = lowerText.indexOf(query);
+
+        while (position !== -1) {
+          const start = Math.max(0, position - 65);
+          const end = Math.min(text.length, position + query.length + 95);
+          results.push({
+            page: pageNumber,
+            snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+          });
+          position = lowerText.indexOf(query, position + query.length);
+        }
+      }
+
+      if (sequence === searchSequence.current) {
+        setSearchResults(results);
+        if (results.length === 0) setSearchError("No matches found in this document.");
+      }
+    } catch (cause) {
+      if (sequence === searchSequence.current) {
+        setSearchError(
+          cause instanceof Error ? cause.message : "Could not search this PDF.",
+        );
+      }
+    } finally {
+      await loadingTask?.destroy();
+      if (sequence === searchSequence.current) setIsSearching(false);
+    }
+  };
+
+  const downloadOriginal = () => {
+    if (!pdfBytes || !selectedName) return;
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = selectedName.toLowerCase().endsWith(".pdf")
+      ? selectedName
+      : `${selectedName}.pdf`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  useEffect(() => {
+    const handleKeyboard = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+        if (pdfBytes) {
+          event.preventDefault();
+          searchInputRef.current?.focus();
+        }
+        return;
+      }
+      if (isTyping || !pdfBytes || isLoading) return;
+      if (event.key === "ArrowRight" || event.key === "PageDown") {
+        event.preventDefault();
+        setCurrentPage((page) => Math.min(pageCount, page + 1));
+      } else if (event.key === "ArrowLeft" || event.key === "PageUp") {
+        event.preventDefault();
+        setCurrentPage((page) => Math.max(1, page - 1));
+      } else if (event.key === "Escape") {
+        setSearchQuery("");
+        setSearchResults([]);
+        setSearchError("");
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyboard);
+    return () => window.removeEventListener("keydown", handleKeyboard);
+  }, [pdfBytes, pageCount, isLoading]);
+
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
@@ -217,6 +327,9 @@ export default function App() {
     setZoom(1.35);
     setRotation(0);
     setError("");
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchError("");
     setIsLoading(false);
   };
 
@@ -487,13 +600,60 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <button
-                className="icon-button"
-                aria-label="Close PDF"
-                onClick={clearPdf}
+              <div className="viewer-actions">
+                <button
+                  className="icon-button compact-button"
+                  aria-label="Download original PDF"
+                  title="Download original PDF"
+                  onClick={downloadOriginal}
+                >
+                  <Download size={16} />
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label="Close PDF"
+                  onClick={clearPdf}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="document-search">
+              <form
+                className="document-search-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void searchDocument();
+                }}
               >
-                <X size={18} />
-              </button>
+                <Search size={16} />
+                <input
+                  ref={searchInputRef}
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                  placeholder="Find text in this PDF…"
+                  aria-label="Find text in this PDF"
+                />
+                <button className="secondary-button" type="submit" disabled={!searchQuery.trim() || isSearching}>
+                  {isSearching ? "Searching…" : "Find"}
+                </button>
+              </form>
+              {searchError && <p className="search-feedback" role="status">{searchError}</p>}
+              {searchResults.length > 0 && (
+                <div className="search-results" aria-live="polite">
+                  <strong>{searchResults.length} match{searchResults.length === 1 ? "" : "es"}</strong>
+                  {searchResults.slice(0, 100).map((result, index) => (
+                    <button
+                      className="search-result"
+                      key={`${result.page}-${index}`}
+                      onClick={() => setCurrentPage(result.page)}
+                    >
+                      <span>Page {result.page}</span>
+                      <small>{result.snippet}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="page-stage">
               <canvas ref={canvasRef} aria-label="PDF page 1" />
