@@ -862,7 +862,21 @@ export default function App() {
                     >
                       <ChevronLeft size={16} />
                     </button>
-                    <span>{currentPage} / {pageCount}</span>
+                    <input
+                      className="page-number-input"
+                      type="number"
+                      min={1}
+                      max={pageCount}
+                      value={currentPage}
+                      aria-label="Current PDF page"
+                      onChange={(event) => {
+                        const page = Number(event.currentTarget.value);
+                        if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
+                          setCurrentPage(page);
+                        }
+                      }}
+                    />
+                    <span>/ {pageCount}</span>
                     <button
                       className="icon-button compact-button"
                       aria-label="Next page"
@@ -914,8 +928,8 @@ export default function App() {
               <div className="viewer-actions">
                 <button
                   className="icon-button compact-button"
-                  aria-label="Download original PDF"
-                  title="Download original PDF"
+                  aria-label="Download PDF copy"
+                  title="Download PDF copy"
                   onClick={downloadOriginal}
                 >
                   <Download size={16} />
