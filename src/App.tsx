@@ -48,7 +48,9 @@ export default function App() {
       setPdfBytes(bytes);
     } catch (cause) {
       setNativeDroppedPath(null);
-      setError(cause instanceof Error ? cause.message : "Could not read the dropped PDF.");
+      setError(
+        cause instanceof Error ? cause.message : "Could not read the dropped PDF.",
+      );
       setIsLoading(false);
     }
   }, []);
@@ -136,7 +138,9 @@ export default function App() {
         const viewport = page.getViewport({ scale: 1.35 });
         const canvas = canvasRef.current;
         const context = canvas?.getContext("2d");
-        if (!canvas || !context) throw new Error("Could not initialize the PDF canvas.");
+        if (!canvas || !context) {
+          throw new Error("Could not initialize the PDF canvas.");
+        }
 
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
@@ -150,7 +154,9 @@ export default function App() {
       } catch (cause) {
         if (!cancelled) {
           setError(
-            cause instanceof Error ? cause.message : "This PDF could not be opened.",
+            cause instanceof Error
+              ? cause.message
+              : "This PDF could not be opened.",
           );
           setIsLoading(false);
         }
@@ -172,7 +178,8 @@ export default function App() {
     void acceptFile(event.dataTransfer.files[0]);
   };
 
-  const selectedName = nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
+  const selectedName =
+    nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
 
   const clearPdf = () => {
     setSelectedFile(null);
@@ -247,7 +254,10 @@ export default function App() {
             <Upload size={25} />
             <strong>Drop a PDF here</strong>
             <span>or choose a file from your device</span>
-            <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+            <button
+              className="primary-button"
+              onClick={() => fileInputRef.current?.click()}
+            >
               Open PDF
             </button>
           </div>
@@ -294,7 +304,11 @@ export default function App() {
                 <strong>{selectedName}</strong>
                 {pageCount > 0 && <span>1 / {pageCount}</span>}
               </div>
-              <button className="icon-button" aria-label="Close PDF" onClick={clearPdf}>
+              <button
+                className="icon-button"
+                aria-label="Close PDF"
+                onClick={clearPdf}
+              >
                 <X size={18} />
               </button>
             </div>
@@ -305,7 +319,9 @@ export default function App() {
         )}
 
         {!pdfBytes && (
-          <p className="privacy-note">Files are opened locally and are not uploaded.</p>
+          <p className="privacy-note">
+            Files are opened locally and are not uploaded.
+          </p>
         )}
       </section>
 
