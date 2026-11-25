@@ -53,6 +53,8 @@ export default function App() {
   const mergeInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const thumbnailContainerRef = useRef<HTMLDivElement>(null);
+  const thumbnailCanvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSequence = useRef(0);
 
@@ -91,6 +93,10 @@ export default function App() {
   const [annotationText, setAnnotationText] = useState("");
   const [formFields, setFormFields] = useState<PdfFormFieldInfo[]>([]);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [outlineEntries, setOutlineEntries] = useState<
+    { title: string; page: number | null; depth: number }[]
+  >([]);
+  const [showOutline, setShowOutline] = useState(false);
 
   useEffect(() => {
     if (!pdfBytes) {
@@ -119,6 +125,131 @@ export default function App() {
       cancelled = true;
     };
   }, [pdfBytes]);
+
+  useEffect(() => {
+    if (!pdfBytes) {
+      setOutlineEntries([]);
+      return;
+    }
+
+    let cancelled = false;
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    const loadOutline = async () => {
+      try {
+        loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+        const pdf = await loadingTask.promise;
+        const outline = await pdf.getOutline();
+        const entries: {
+          title: string;
+          page: number | null;
+          depth: number;
+        }[] = [];
+
+        const visit = async (
+          items: NonNullable<typeof outline>,
+          depth: number,
+        ): Promise<void> => {
+          for (const item of items) {
+            if (cancelled) return;
+            let page: number | null = null;
+            if (item.dest) {
+              const destination =
+                typeof item.dest === "string"
+                  ? await pdf.getDestination(item.dest)
+                  : item.dest;
+              if (destination?.[0] && typeof destination[0] === "object") {
+                page = (await pdf.getPageIndex(destination[0])) + 1;
+              }
+            }
+            entries.push({ title: item.title, page, depth });
+            if (item.items.length > 0) {
+              await visit(item.items, depth + 1);
+            }
+          }
+        };
+
+        if (outline) await visit(outline, 0);
+        if (!cancelled) setOutlineEntries(entries);
+      } catch {
+        if (!cancelled) setOutlineEntries([]);
+      } finally {
+        try {
+          await loadingTask?.destroy();
+        } catch {
+          // The document may already be closed during replacement.
+        }
+      }
+    };
+
+    void loadOutline();
+    return () => {
+      cancelled = true;
+      void loadingTask?.destroy();
+    };
+  }, [pdfBytes]);
+
+  useEffect(() => {
+    if (!pdfBytes || pageCount === 0) return;
+
+    let cancelled = false;
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    const renderTasks: pdfjsLib.RenderTask[] = [];
+    const rendered = new Set<number>();
+    const canvases = thumbnailCanvasRefs.current;
+    const container = thumbnailContainerRef.current;
+    if (!container) return;
+
+    let thumbnailObserverCleanup = () => {};
+    const renderThumbnails = async () => {
+      try {
+        loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+        const pdf = await loadingTask.promise;
+        if (cancelled) return;
+
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const canvas = entry.target as HTMLCanvasElement;
+              const pageNumber = Number(canvas.dataset.page);
+              if (!pageNumber || rendered.has(pageNumber)) continue;
+              rendered.add(pageNumber);
+              observer.unobserve(canvas);
+
+              void pdf.getPage(pageNumber).then(async (page) => {
+                if (cancelled) return;
+                const viewport = page.getViewport({ scale: 0.22 });
+                const context = canvas.getContext("2d");
+                if (!context) return;
+                canvas.width = Math.ceil(viewport.width);
+                canvas.height = Math.ceil(viewport.height);
+                const task = page.render({ canvasContext: context, viewport });
+                renderTasks.push(task);
+                await task.promise;
+              }).catch(() => {
+                rendered.delete(pageNumber);
+              });
+            }
+          },
+          { root: container, rootMargin: "120px" },
+        );
+
+        canvases.forEach((canvas) => observer.observe(canvas));
+        thumbnailObserverCleanup = () => observer.disconnect();
+      } catch {
+        // The main viewer remains available if thumbnail rendering fails.
+      }
+    };
+
+    void renderThumbnails();
+
+    return () => {
+      cancelled = true;
+      thumbnailObserverCleanup();
+      renderTasks.forEach((task) => task.cancel());
+      void loadingTask?.destroy();
+    };
+  }, [pdfBytes, pageCount]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -1428,8 +1559,69 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="page-stage">
-              <canvas ref={canvasRef} aria-label="PDF page 1" />
+            <div className="viewer-body">
+              <aside className="page-sidebar" aria-label="PDF navigation">
+                {outlineEntries.length > 0 && (
+                  <div className="outline-panel">
+                    <button
+                      className="outline-toggle"
+                      onClick={() => setShowOutline((value) => !value)}
+                      aria-expanded={showOutline}
+                    >
+                      {showOutline ? "Hide contents" : "Show contents"}
+                      <span>{outlineEntries.length}</span>
+                    </button>
+                    {showOutline && (
+                      <nav className="outline-list" aria-label="Document contents">
+                        {outlineEntries.map((entry, index) => (
+                          <button
+                            key={`${entry.title}-${index}`}
+                            className="outline-entry"
+                            style={{ paddingLeft: 10 + entry.depth * 12 }}
+                            disabled={entry.page === null}
+                            onClick={() => {
+                              if (entry.page) setCurrentPage(entry.page);
+                            }}
+                            title={entry.title}
+                          >
+                            {entry.title}
+                          </button>
+                        ))}
+                      </nav>
+                    )}
+                  </div>
+                )}
+                <div className="page-thumbnails" ref={thumbnailContainerRef}>
+                  {Array.from({ length: pageCount }, (_, index) => {
+                    const page = index + 1;
+                    return (
+                      <button
+                        className={
+                          currentPage === page
+                            ? "thumbnail-item active"
+                            : "thumbnail-item"
+                        }
+                        key={page}
+                        onClick={() => setCurrentPage(page)}
+                        aria-label={`Go to page ${page}`}
+                        aria-current={currentPage === page ? "page" : undefined}
+                      >
+                        <canvas
+                          data-page={page}
+                          ref={(node) => {
+                            if (node) thumbnailCanvasRefs.current.set(page, node);
+                            else thumbnailCanvasRefs.current.delete(page);
+                          }}
+                        />
+                        <span>Page {page}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
+              <div className="page-stage">
+                <canvas ref={canvasRef} aria-label={`PDF page ${currentPage}`} />
+              </div>
             </div>
           </div>
         )}
