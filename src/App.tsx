@@ -420,7 +420,9 @@ export default function App() {
       setActiveSection("Home");
     } catch (cause) {
       setError(
-        cause instanceof Error ? cause.message : "Could not convert these images.",
+        cause instanceof Error
+          ? cause.message
+          : "Could not convert these images.",
       );
     } finally {
       setIsLoading(false);
@@ -454,7 +456,10 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${(selectedName ?? "document").replace(/\.pdf$/i, "")}.txt`;
+      anchor.download = `${(selectedName ?? "document").replace(
+        /\.pdf$/i,
+        "",
+      )}.txt`;
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (cause) {
@@ -482,7 +487,10 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${selectedName.replace(/\.pdf$/i, "")}-page-${currentPage}.png`;
+      anchor.download = `${selectedName.replace(
+        /\.pdf$/i,
+        "",
+      )}-page-${currentPage}.png`;
       anchor.click();
       URL.revokeObjectURL(url);
     }, "image/png");
@@ -709,7 +717,10 @@ export default function App() {
           <div className="tool-workspace-heading">
             <span className="eyebrow">FILE CONVERSION</span>
             <h1>Convert documents and images</h1>
-            <p>Convert common image formats into a PDF, or export readable PDF content locally.</p>
+            <p>
+              Convert common image formats into a PDF, or export readable PDF
+              content locally.
+            </p>
           </div>
           <div className="tool-workspace-card">
             <h2>Images to PDF</h2>
@@ -721,7 +732,9 @@ export default function App() {
               accept="image/png,image/jpeg,.png,.jpg,.jpeg"
               multiple
               aria-label="Choose images to convert to PDF"
-              onChange={(event) => void handleImageFiles(event.currentTarget.files)}
+              onChange={(event) =>
+                void handleImageFiles(event.currentTarget.files)
+              }
             />
             <button
               className="primary-button"
@@ -755,8 +768,13 @@ export default function App() {
           ) : (
             <div className="tool-workspace-card">
               <h2>Open a PDF to convert it</h2>
-              <p>Text and page image export are available after opening a PDF.</p>
-              <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
+              <p>
+                Text and page image export are available after opening a PDF.
+              </p>
+              <button
+                className="secondary-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 Open PDF
               </button>
             </div>
@@ -792,7 +810,8 @@ export default function App() {
               <div className="tool-workspace-card">
                 <h2>Flatten interactive form fields</h2>
                 <p>
-                  Turns form field appearances into page content so the fields can
+                  Turns form field appearances into page content so the fields
+                  can
                   no
                   longer be edited as interactive controls.
                 </p>
