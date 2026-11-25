@@ -1,7 +1,11 @@
 import { PDFDocument, degrees } from "pdf-lib";
 
 function assertPageNumber(pageNumber: number, pageCount: number): void {
-  if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
+  if (
+    !Number.isInteger(pageNumber) ||
+    pageNumber < 1 ||
+    pageNumber > pageCount
+  ) {
     throw new RangeError(`Page number must be between 1 and ${pageCount}.`);
   }
 }
