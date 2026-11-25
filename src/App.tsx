@@ -217,7 +217,7 @@ export default function App() {
   };
 
   return (
-    <main className="app-shell">
+    <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
           <span className="brand-mark"><FilePlus2 size={19} /></span>
@@ -304,9 +304,7 @@ export default function App() {
       <div className="main-column">
         <main className="app">
       <header>
-        <strong className="brand">
-          <FilePlus2 size={19} /> PDF Studio
-        </strong>
+        <strong className="brand">Workspace · {activeSection}</strong>
         <button
           className="icon-button"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -513,6 +511,6 @@ export default function App() {
       <footer>Offline-first · Private by design</footer>
         </main>
       </div>
-    </main>
+    </div>
   );
 }
