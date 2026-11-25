@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { readFile, stat } from "@tauri-apps/plugin-fs";
+import { readFile } from "@tauri-apps/plugin-fs";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileCheck2, FilePlus2, Moon, Sun, Upload, X } from "lucide-react";
@@ -10,7 +10,6 @@ import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
-const MAX_PDF_SIZE = 100 * 1024 * 1024;
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -45,10 +44,6 @@ export default function App() {
     setPageCount(0);
 
     try {
-      const info = await stat(path);
-      if (info.size > MAX_PDF_SIZE) {
-        throw new Error("PDF is larger than the 100 MB limit.");
-      }
       const bytes = await readFile(path);
       setPdfBytes(bytes);
     } catch (cause) {
@@ -96,9 +91,6 @@ export default function App() {
   }, [openNativePdf]);
 
 
-
-
-
   const acceptFile = async (file: File | undefined) => {
     if (!file) return;
 
@@ -107,11 +99,6 @@ export default function App() {
       setNativeDroppedPath(null);
       setPdfBytes(null);
       setError("Please choose a valid PDF file.");
-      return;
-    }
-
-    if (file.size > MAX_PDF_SIZE) {
-      setError("PDF is larger than the 100 MB limit.");
       return;
     }
 
@@ -283,7 +270,11 @@ export default function App() {
                   : "PDF selected"}
               </span>
             </div>
-            <button className="icon-button remove-file" aria-label="Clear selected PDF" onClick={clearPdf}>
+            <button
+              className="icon-button remove-file"
+              aria-label="Clear selected PDF"
+              onClick={clearPdf}
+            >
               <X size={18} />
             </button>
           </div>
