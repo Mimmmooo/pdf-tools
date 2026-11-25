@@ -527,6 +527,17 @@ export default function App() {
           {dark ? <Sun /> : <Moon />}
         </button>
       </header>
+      <input
+        ref={fileInputRef}
+        className="file-input"
+        type="file"
+        accept=".pdf,application/pdf"
+        aria-label="Choose a PDF file"
+        onChange={(event) => {
+          void acceptFile(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
 
       {activeSection === "Organize pages" ? (
         <section className="tool-workspace">
@@ -628,18 +639,6 @@ export default function App() {
             <p>Open a PDF to get started. Your files stay on your device.</p>
           </>
         )}
-
-        <input
-          ref={fileInputRef}
-          className="file-input"
-          type="file"
-          accept=".pdf,application/pdf"
-          aria-label="Choose a PDF file"
-          onChange={(event) => {
-            void acceptFile(event.currentTarget.files?.[0]);
-            event.currentTarget.value = "";
-          }}
-        />
 
         {!pdfBytes && (
           <div
