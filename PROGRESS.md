@@ -4,17 +4,17 @@
 
 ## Snapshot
 - Last updated (UTC): 2026-11-26
-- Current phase: Phase 1 (Foundation), with Phase 2 file-intake work started
-- Overall completion: 8% (4/52 roadmap items)
+- Current phase: Phase 2 (Viewer)
+- Overall completion: 10% (5/52 roadmap items)
 - Latest release tag: none
-- CI status: PR #1 and PR #2 passed Ubuntu, Windows, and macOS; PR #2 merged
-- Last merged PR: https://github.com/Mimmmooo/pdf-tools/pull/2 (merge commit 49da882c8c30ec1c7c966b203a904372d9d00568)
+- CI status: PR #1, PR #2, and PR #3 passed Ubuntu, Windows, and macOS; all three are merged
+- Last merged PR: https://github.com/Mimmmooo/pdf-tools/pull/3 (merge commit 8d8b6bfb50277dda145ae565518013cbf2769045)
 
 ## Phase Status
 | Phase | Status (not-started / in-progress / done) | Done / Total |
 |---|---|---|
 | 1 Foundation | in-progress | 4/8 |
-| 2 Viewer | in-progress | 0/7 |
+| 2 Viewer | in-progress | 1/7 |
 | 3 Page Operations | not-started | 0/7 |
 | 4 Annotation & Editing | not-started | 0/7 |
 | 5 Forms & Signing | not-started | 0/4 |
@@ -24,25 +24,28 @@
 | 9 Polish & Hardening | not-started | 0/7 |
 
 ## In Progress (resume here)
-- Task: PDF intake foundation — file picker, browser drop zone, and Tauri desktop file-drop events
-- Branch/PR: autodev/pdf-file-intake
-- State: The app accepts PDF selections through a file picker and browser drop zone, listens for native Tauri desktop drop events, and rejects non-PDF names or conflicting MIME types. Automated tests cover PDF file and path validation. This is file intake only; PDF bytes are not yet opened or rendered. Theme selection persists locally. Automatic hourly development remains intentionally paused; the workflow is manual-dispatch only.
-- Next concrete step: Add secure file access for native dropped paths, load selected bytes with PDF.js, and render the first page. Validate all changes with the three-platform CI. Owner GUI testing remains deferred until a laptop is available.
+- Task: PDF.js first-page rendering with browser file selection and scoped Tauri desktop file access
+- Branch: autodev/pdfjs-first-page-viewer
+- State: PDF.js is wired to render page 1 from browser-selected files and native desktop dropped files. Native file access is granted only to PDF paths observed in Tauri's trusted native drop event; the frontend receives read-only file permission. File size is capped at 100 MB. Cross-platform CI and automated checks are pending.
+- Next concrete step: Validate PDF.js worker bundling, TypeScript types, Rust filesystem plugin APIs, and all three desktop builds in CI. Then add page navigation and zoom after this foundation passes. Owner GUI testing remains deferred until a laptop is available.
 
 ## Next Up (queue, in order)
-1. Complete PDF intake, including opening selected file contents and PDF.js rendering.
-2. Finish and manually validate the app shell.
-3. Validate the release workflow and Ubuntu installer with a real release; do not tag until the owner has tested the app.
-4. Keep automatic hourly development paused unless the owner explicitly resumes it.
+1. Add PDF page navigation and zoom controls.
+2. Add document-level loading/error and memory cleanup tests.
+3. Finish and manually validate the app shell.
+4. Validate the release workflow and Ubuntu installer with a real release; do not tag until the owner has tested the app.
+5. Keep automatic hourly development paused unless the owner explicitly resumes it.
 
 ## Completed Log (newest first)
-- 2026-11-26 Merged PR #2 after Ubuntu, Windows, and macOS CI passed; theme choice now persists and follows the OS preference when unset.
+- 2026-11-26 Merged PR #3 after Ubuntu, Windows, and macOS CI passed; PDF file picker and desktop drop intake are available.
+- 2026-11-26 Merged PR #2 after Ubuntu, Windows, and macOS CI passed; theme choice persists and follows the OS preference when unset.
 - 2026-11-24 Merged PR #1 after Ubuntu, Windows, and macOS CI passed.
 - 2026-11-24 Made Prettier line-ending handling cross-platform.
 - 2026-11-24 Added the Windows ICO resource and removed the hourly schedule from the auto-development workflow.
 
 ## Known Issues / Blockers
-- PDF selection currently records the selected file/path but does not yet read or render PDF contents.
+- The first-page viewer implementation is not yet CI-validated or manually GUI-tested.
+- Page navigation and zoom are not implemented yet.
 - Installer cannot be validated until the first release is published.
 - GUI behavior still needs owner testing when a laptop is available.
 
