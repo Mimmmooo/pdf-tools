@@ -85,8 +85,7 @@ export default function App() {
     acceptFile(event.dataTransfer.files[0]);
   };
 
-  const selectedName =
-    nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
+  const selectedName = nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
 
   return (
     <main className="app">
