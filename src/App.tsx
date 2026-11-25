@@ -45,7 +45,9 @@ export default function App() {
   return (
     <main className="app">
       <header>
-        <strong className="brand"><FilePlus2 size={19} /> PDF Studio</strong>
+        <strong className="brand">
+          <FilePlus2 size={19} /> PDF Studio
+        </strong>
         <button
           className="icon-button"
           aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -86,7 +88,11 @@ export default function App() {
             event.dataTransfer.dropEffect = "copy";
           }}
           onDragLeave={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            const nextTarget = event.relatedTarget;
+            if (
+              !(nextTarget instanceof Node) ||
+              !event.currentTarget.contains(nextTarget)
+            ) {
               setIsDragging(false);
             }
           }}
@@ -114,7 +120,9 @@ export default function App() {
             <FileCheck2 size={21} />
             <div className="selected-file-details">
               <strong>{selectedFile.name}</strong>
-              <span>{(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected</span>
+              <span>
+                {(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected
+              </span>
             </div>
             <button
               className="icon-button remove-file"
@@ -125,7 +133,9 @@ export default function App() {
             </button>
           </div>
         )}
-        <p className="privacy-note">PDF page rendering is the next step in development.</p>
+        <p className="privacy-note">
+          PDF page rendering is the next step in development.
+        </p>
       </section>
 
       <footer>Offline-first · Private by design</footer>
