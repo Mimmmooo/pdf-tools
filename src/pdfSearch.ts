@@ -25,7 +25,10 @@ export function findTextMatches(
     );
     matches.push({
       page,
-      snippet: `${start > 0 ? "…" : ""}${normalizedText.slice(start, end)}${end < normalizedText.length ? "…" : ""}`,
+      snippet: `${start > 0 ? "…" : ""}${normalizedText.slice(
+        start,
+        end,
+      )}${end < normalizedText.length ? "…" : ""}`,
     });
     position = lowerText.indexOf(
       normalizedQuery,
