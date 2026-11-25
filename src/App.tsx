@@ -90,7 +90,6 @@ export default function App() {
     };
   }, [openNativePdf]);
 
-
   const acceptFile = async (file: File | undefined) => {
     if (!file) return;
 
@@ -236,7 +235,10 @@ export default function App() {
             }}
             onDragLeave={(event) => {
               const nextTarget = event.relatedTarget;
-              if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+              if (
+                !(nextTarget instanceof Node) ||
+                !event.currentTarget.contains(nextTarget)
+              ) {
                 setIsDragging(false);
               }
             }}
@@ -257,7 +259,11 @@ export default function App() {
           </p>
         )}
 
-        {isLoading && <p className="loading-status" role="status">Opening PDF…</p>}
+        {isLoading && (
+          <p className="loading-status" role="status">
+            Opening PDF…
+          </p>
+        )}
 
         {selectedName && !pdfBytes && (
           <div className="selected-file" aria-live="polite">
@@ -298,7 +304,9 @@ export default function App() {
           </div>
         )}
 
-        {!pdfBytes && <p className="privacy-note">Files are opened locally and are not uploaded.</p>}
+        {!pdfBytes && (
+          <p className="privacy-note">Files are opened locally and are not uploaded.</p>
+        )}
       </section>
 
       <footer>Offline-first · Private by design</footer>
