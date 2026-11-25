@@ -448,13 +448,13 @@ export default function App() {
         );
       }
       const text = pages
-        .map((page, index) => `--- Page ${index + 1} ---\\n${page}`)
-        .join("\\n\\n");
+        .map((page, index) => `--- Page ${index + 1} ---\n${page}`)
+        .join("\n\n");
       const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${(selectedName ?? "document").replace(/\\.pdf$/i, "")}.txt`;
+      anchor.download = `${(selectedName ?? "document").replace(/\.pdf$/i, "")}.txt`;
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (cause) {
@@ -482,7 +482,7 @@ export default function App() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${selectedName.replace(/\\.pdf$/i, "")}-page-${currentPage}.png`;
+      anchor.download = `${selectedName.replace(/\.pdf$/i, "")}-page-${currentPage}.png`;
       anchor.click();
       URL.revokeObjectURL(url);
     }, "image/png");
