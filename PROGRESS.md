@@ -26,14 +26,14 @@
 ## In Progress (resume here)
 - Task: PDF.js first-page rendering with browser file selection and scoped Tauri desktop file access
 - Branch: autodev/pdfjs-first-page-viewer
-- State: PDF.js is wired to render page 1 from browser-selected files and native desktop dropped files. Native file access is granted only to PDF paths observed in Tauri's trusted native drop event; the frontend receives read-only file permission. File size is capped at 100 MB. Cross-platform CI and automated checks are pending.
-- Next concrete step: Validate PDF.js worker bundling, TypeScript types, Rust filesystem plugin APIs, and all three desktop builds in CI. Then add page navigation and zoom after this foundation passes. Owner GUI testing remains deferred until a laptop is available.
+- State: PDF.js renders the selected page from browser file-picker/drop or native Tauri desktop drop. The arbitrary 100 MB cap has been removed. Native file access remains scoped to a PDF path delivered by Tauri's trusted drop event. Page navigation, zoom in/out, and page rotation controls are now implemented on the viewer branch. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- Next concrete step: Get the viewer and controls through all three CI jobs, then add document search, text selection/copy, thumbnails, outline navigation, and robust loading/cancellation tests.
 
 ## Next Up (queue, in order)
-1. Add PDF page navigation and zoom controls.
-2. Add document-level loading/error and memory cleanup tests.
-3. Finish and manually validate the app shell.
-4. Validate the release workflow and Ubuntu installer with a real release; do not tag until the owner has tested the app.
+1. Add document search, text selection/copy, thumbnails, and outline navigation.
+2. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
+3. Add Save As and printing through native OS dialogs.
+4. Begin page operations: merge, split, extract, reorder, rotate, and delete.
 5. Keep automatic hourly development paused unless the owner explicitly resumes it.
 
 ## Completed Log (newest first)
@@ -44,8 +44,8 @@
 - 2026-11-24 Added the Windows ICO resource and removed the hourly schedule from the auto-development workflow.
 
 ## Known Issues / Blockers
-- The first-page viewer implementation is not yet CI-validated or manually GUI-tested.
-- Page navigation and zoom are not implemented yet.
+- The viewer and page controls are not yet CI-validated or manually GUI-tested.
+- Search, thumbnails, outline navigation, Save As, and printing remain unimplemented.
 - Installer cannot be validated until the first release is published.
 - GUI behavior still needs owner testing when a laptop is available.
 
