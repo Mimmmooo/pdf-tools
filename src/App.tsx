@@ -24,6 +24,12 @@ import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 import { findTextMatches } from "./pdfSearch";
 import {
+  fillPdfFormFields,
+  flattenPdfForm,
+  listPdfFormFields,
+} from "./pdfForms";
+import type { PdfFormFieldInfo } from "./pdfForms";
+import {
   addPageNumbers,
   addTextAnnotation,
   addWatermark,
@@ -80,6 +86,36 @@ export default function App() {
   const [pageListInput, setPageListInput] = useState("");
   const [watermarkText, setWatermarkText] = useState("CONFIDENTIAL");
   const [annotationText, setAnnotationText] = useState("");
+  const [formFields, setFormFields] = useState<PdfFormFieldInfo[]>([]);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!pdfBytes) {
+      setFormFields([]);
+      setFormValues({});
+      return;
+    }
+
+    let cancelled = false;
+    void listPdfFormFields(pdfBytes)
+      .then((fields) => {
+        if (cancelled) return;
+        setFormFields(fields);
+        setFormValues(
+          Object.fromEntries(fields.map((field) => [field.name, field.value])),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFormFields([]);
+          setFormValues({});
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfBytes]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -509,6 +545,17 @@ export default function App() {
           </button>
           <button
             className={
+              activeSection === "Forms & Signing"
+                ? "nav-item active"
+                : "nav-item"
+            }
+            onClick={() => setActiveSection("Forms & Signing")}
+          >
+            <FileCheck2 size={17} />
+            Forms & Signing
+          </button>
+          <button
+            className={
               activeSection === "Security" ? "nav-item active" : "nav-item"
             }
             onClick={() => setActiveSection("Security")}
@@ -561,7 +608,112 @@ export default function App() {
         }}
       />
 
-      {activeSection === "Edit & annotate" ? (
+      {activeSection === "Forms & Signing" ? (
+        <section className="tool-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">FORMS & SIGNING</span>
+            <h1>Fill interactive PDF forms</h1>
+            <p>Enter form values locally, then flatten fields when you are ready to share a completed copy.</p>
+          </div>
+          {pdfBytes ? (
+            <div className="tool-workspace-card">
+              <h2>Form fields</h2>
+              <p>{selectedName} · {formFields.length} fields detected</p>
+              {formFields.length === 0 ? (
+                <p>This PDF does not contain interactive form fields.</p>
+              ) : (
+                <div className="pdf-form-fields">
+                  {formFields.map((field) => (
+                    <label className="pdf-form-field" key={field.name}>
+                      <span>{field.name}</span>
+                      {field.type === "text" ? (
+                        <input
+                          className="page-list-input"
+                          value={formValues[field.name] ?? ""}
+                          onChange={(event) =>
+                            setFormValues((values) => ({
+                              ...values,
+                              [field.name]: event.currentTarget.value,
+                            }))
+                          }
+                        />
+                      ) : field.type === "checkbox" ? (
+                        <input
+                          type="checkbox"
+                          checked={formValues[field.name] === "true"}
+                          onChange={(event) =>
+                            setFormValues((values) => ({
+                              ...values,
+                              [field.name]: String(event.currentTarget.checked),
+                            }))
+                          }
+                        />
+                      ) : field.type === "choice" ? (
+                        <select
+                          className="page-list-input"
+                          value={formValues[field.name] ?? ""}
+                          onChange={(event) =>
+                            setFormValues((values) => ({
+                              ...values,
+                              [field.name]: event.currentTarget.value,
+                            }))
+                          }
+                        >
+                          <option value="">Choose an option</option>
+                          {field.options.map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <small>Unsupported field type</small>
+                      )}
+                    </label>
+                  ))}
+                </div>
+              )}
+              <div className="tool-action-grid">
+                <button
+                  className="primary-button"
+                  disabled={isLoading || !formFields.some((field) => field.type !== "unsupported")}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      fillPdfFormFields(
+                        pdfBytes,
+                        Object.fromEntries(
+                          formFields
+                            .filter((field) => field.type !== "unsupported")
+                            .map((field) => [
+                              field.name,
+                              formValues[field.name] ?? "",
+                            ]),
+                        ),
+                      ),
+                    )
+                  }
+                >
+                  Save form values
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading || formFields.length === 0}
+                  onClick={() => void applyPdfEdit(() => flattenPdfForm(pdfBytes))}
+                >
+                  Flatten form fields
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="tool-workspace-card">
+              <h2>Open a PDF first</h2>
+              <p>Choose a fillable PDF form to see and edit its fields.</p>
+              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+                Open PDF
+              </button>
+            </div>
+          )}
+          {error && <p className="file-error" role="alert">{error}</p>}
+        </section>
+      ) : activeSection === "Edit & annotate" ? (
         <section className="tool-workspace">
           <div className="tool-workspace-heading">
             <span className="eyebrow">EDIT & ANNOTATE</span>
