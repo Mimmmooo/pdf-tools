@@ -1042,7 +1042,9 @@ export default function App() {
                         <strong>{release.name || release.tag_name}</strong>
                         <span>
                           {release.published_at
-                            ? new Date(release.published_at).toLocaleDateString()
+                            ? new Date(
+                                release.published_at,
+                              ).toLocaleDateString()
                             : "Release date unavailable"}
                           {" · "}
                           {release.tag_name}
@@ -1086,7 +1088,9 @@ export default function App() {
                 {updateHistory.map((record, index) => (
                   <div className="history-row" key={record.date + index}>
                     <span>
-                      {record.kind === "rolled-back" ? "Rolled back" : "Updated"}
+                      {record.kind === "rolled-back"
+                        ? "Rolled back"
+                        : "Updated"}
                     </span>
                     <strong>{record.fromVersion} → {record.toVersion}</strong>
                     <small>{new Date(record.date).toLocaleString()}</small>
