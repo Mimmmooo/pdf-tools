@@ -26,8 +26,8 @@
 ## In Progress (resume here)
 - Task: PDF viewer search, local download, and page-management operations
 - Branch: autodev/pdfjs-first-page-viewer
-- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, and downloading a local copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Search and page-operation helpers have automated unit tests. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
-- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add thumbnails, outline navigation, text selection/copy, Save As/print dialogs, form filling, OCR, and operation undo/history.
+- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, and downloading a local copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Automated tests cover search, page operations, annotations, forms and metadata sanitization. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add thumbnails, outline navigation, text selection/copy, Save As/print dialogs, OCR, Save As/print dialogs, visible-content redaction, digital certificate signing, and operation undo/history.
 
 ## Next Up (queue, in order)
 1. Add thumbnails, outline navigation, selectable text/copy, and a complete tool search palette.
@@ -45,7 +45,7 @@
 
 ## Known Issues / Blockers
 - The viewer and page controls are not yet CI-validated or manually GUI-tested.
-- Thumbnails, outline navigation, selectable text/copy, Save As dialogs, printing, interactive form filling, and OCR remain unimplemented.
+- Thumbnails, outline navigation, selectable text/copy, Save As dialogs, printing, OCR, and cryptographic password protection/signatures remain unimplemented.
 - Installer cannot be validated until the first release is published.
 - GUI behavior still needs owner testing when a laptop is available.
 
