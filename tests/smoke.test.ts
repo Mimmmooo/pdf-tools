@@ -9,6 +9,11 @@ import {
   addWatermark,
 } from "../src/pdfAnnotations";
 import {
+  fillPdfFormField,
+  flattenPdfForm,
+  listPdfFormFields,
+} from "../src/pdfForms";
+import {
   deletePdfPages,
   extractPdfPages,
   mergePdfs,
@@ -206,5 +211,65 @@ describe("PDF annotations", () => {
     await expect(
       addTextAnnotation(await createTestPdf(1), 2, "Note"),
     ).rejects.toThrow("between 1 and 1");
+  });
+});
+
+
+describe("PDF forms", () => {
+  async function createFormPdf(): Promise<Uint8Array> {
+    const document = await PDFDocument.create();
+    const page = document.addPage([400, 500]);
+    const form = document.getForm();
+    form.createTextField("contact.name").addToPage(page, {
+      x: 40,
+      y: 400,
+      width: 220,
+      height: 24,
+    });
+    form.createCheckBox("contact.consent").addToPage(page, {
+      x: 40,
+      y: 350,
+      width: 18,
+      height: 18,
+    });
+    return document.save();
+  }
+
+  it("discovers text and checkbox fields", async () => {
+    const fields = await listPdfFormFields(await createFormPdf());
+    expect(fields).toEqual([
+      { name: "contact.name", type: "text", options: [] },
+      { name: "contact.consent", type: "checkbox", options: [] },
+    ]);
+  });
+
+  it("fills text fields and checks checkboxes", async () => {
+    let bytes = await createFormPdf();
+    bytes = await fillPdfFormField(bytes, "contact.name", "Ada Lovelace");
+    bytes = await fillPdfFormField(bytes, "contact.consent", "true");
+    const document = await PDFDocument.load(bytes);
+    const form = document.getForm();
+    expect(form.getTextField("contact.name").getText()).toBe("Ada Lovelace");
+    expect(form.getCheckBox("contact.consent").isChecked()).toBe(true);
+  });
+
+  it("can flatten form fields", async () => {
+    const flattened = await flattenPdfForm(await createFormPdf());
+    const document = await PDFDocument.load(flattened);
+    expect(document.getForm().getFields()).toHaveLength(0);
+  });
+
+  it("rejects unsupported field types", async () => {
+    const document = await PDFDocument.create();
+    const page = document.addPage();
+    document.getForm().createButton("submit").addToPage(page, {
+      x: 20,
+      y: 20,
+      width: 80,
+      height: 24,
+    });
+    await expect(
+      fillPdfFormField(await document.save(), "submit", "go"),
+    ).rejects.toThrow("cannot be edited");
   });
 });
