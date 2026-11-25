@@ -10,7 +10,6 @@ import {
   ChevronRight,
   FileCheck2,
   FilePlus2,
-  Scissors,
   Search,
   Download,
   Moon,
@@ -42,6 +41,12 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSequence = useRef(0);
+
+  const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    return buffer;
+  };
   const [dark, setDark] = useState(() =>
     getInitialDarkMode(
       window.localStorage.getItem(THEME_STORAGE_KEY),
@@ -281,7 +286,7 @@ export default function App() {
     try {
       const updatedBytes = await operation();
       const outputName = selectedName ?? "document.pdf";
-      const file = new File([updatedBytes], outputName, {
+      const file = new File([toArrayBuffer(updatedBytes)], outputName, {
         type: "application/pdf",
       });
       setSelectedFile(file);
@@ -317,7 +322,7 @@ export default function App() {
         }),
       );
       const mergedBytes = await mergePdfs(documents);
-      const mergedFile = new File([mergedBytes], "merged-document.pdf", {
+      const mergedFile = new File([toArrayBuffer(mergedBytes)], "merged-document.pdf", {
         type: "application/pdf",
       });
       setSelectedFile(mergedFile);
@@ -344,7 +349,7 @@ export default function App() {
 
   const downloadOriginal = () => {
     if (!pdfBytes || !selectedName) return;
-    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const blob = new Blob([toArrayBuffer(pdfBytes)], { type: "application/pdf" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -584,34 +589,51 @@ export default function App() {
                 <button
                   className="secondary-button"
                   disabled={isLoading || !getPageNumbers().length}
-                  onClick={() => void applyPdfEdit(() => extractPdfPages(pdfBytes, getPageNumbers()))}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      extractPdfPages(pdfBytes, getPageNumbers()),
+                    )
+                  }
                 >
                   Extract pages
                 </button>
                 <button
                   className="secondary-button danger-button"
                   disabled={isLoading || !getPageNumbers().length}
-                  onClick={() => void applyPdfEdit(() => deletePdfPages(pdfBytes, getPageNumbers()))}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      deletePdfPages(pdfBytes, getPageNumbers()),
+                    )
+                  }
                 >
                   Delete pages
                 </button>
                 <button
                   className="secondary-button"
                   disabled={isLoading || !getPageNumbers().length}
-                  onClick={() => void applyPdfEdit(() => reorderPdfPages(pdfBytes, getPageNumbers()))}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      reorderPdfPages(pdfBytes, getPageNumbers()),
+                    )
+                  }
                 >
                   Reorder all pages
                 </button>
                 <button
                   className="secondary-button"
                   disabled={isLoading}
-                  onClick={() => void applyPdfEdit(() => rotatePdfPage(pdfBytes, currentPage, 90))}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      rotatePdfPage(pdfBytes, currentPage, 90),
+                    )
+                  }
                 >
                   <RotateCw size={15} /> Rotate current page
                 </button>
               </div>
               <p className="tool-help">
-                Reorder requires every page number exactly once. Page edits update the open document in memory; use Download PDF to save a copy.
+                Reorder requires every page number exactly once. Page edits update
+                the open document in memory; use Download PDF to save a copy.
               </p>
               <button className="primary-button" onClick={() => setActiveSection("Home")}>
                 Return to document
