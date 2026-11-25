@@ -272,7 +272,7 @@ describe("PDF forms", () => {
   it("rejects unsupported field types", async () => {
     const document = await PDFDocument.create();
     const page = document.addPage();
-    document.getForm().createButton("submit").addToPage(page, {
+    document.getForm().createButton("submit").addToPage("Submit", page, {
       x: 20,
       y: 20,
       width: 80,
