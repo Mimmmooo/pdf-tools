@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getInitialDarkMode } from "../src/theme";
-import { isPdfFile } from "../src/pdfFiles";
+import { isPdfFile, isPdfPath } from "../src/pdfFiles";
 
 describe("getInitialDarkMode", () => {
   it("uses the saved dark preference", () => {
@@ -36,5 +36,16 @@ describe("isPdfFile", () => {
 
   it("rejects a PDF extension with a conflicting MIME type", () => {
     expect(isPdfFile("report.pdf", "image/png")).toBe(false);
+  });
+});
+
+describe("isPdfPath", () => {
+  it("accepts PDF paths from the desktop file-drop event", () => {
+    expect(isPdfPath("/home/user/Documents/report.pdf")).toBe(true);
+    expect(isPdfPath("C:\\Users\\User\\report.PDF")).toBe(true);
+  });
+
+  it("rejects non-PDF paths", () => {
+    expect(isPdfPath("/home/user/Documents/report.txt")).toBe(false);
   });
 });
