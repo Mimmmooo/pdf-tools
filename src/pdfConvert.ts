@@ -16,7 +16,10 @@ export async function imagesToPdf(
   const document = await PDFDocument.create();
   for (const image of images) {
     let embeddedImage;
-    if (image.mimeType === "image/png" || image.name.toLowerCase().endsWith(".png")) {
+    if (
+      image.mimeType === "image/png" ||
+      image.name.toLowerCase().endsWith(".png")
+    ) {
       embeddedImage = await document.embedPng(image.bytes);
     } else if (
       image.mimeType === "image/jpeg" ||
