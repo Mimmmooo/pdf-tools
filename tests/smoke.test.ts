@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { getInitialDarkMode } from "../src/theme";
 import { isPdfFile, isPdfPath } from "../src/pdfFiles";
 import { findTextMatches } from "../src/pdfSearch";
+import { PDFDocument } from "pdf-lib";
+import {
+  deletePdfPages,
+  extractPdfPages,
+  mergePdfs,
+  reorderPdfPages,
+  rotatePdfPage,
+} from "../src/pdfOperations";
 
 describe("getInitialDarkMode", () => {
   it("uses the saved dark preference", () => {
@@ -74,5 +82,82 @@ describe("findTextMatches", () => {
 
   it("respects the maximum result count", () => {
     expect(findTextMatches("pdf pdf pdf pdf", "pdf", 1, 2)).toHaveLength(2);
+  });
+});
+
+
+async function createTestPdf(pageCount: number): Promise<Uint8Array> {
+  const document = await PDFDocument.create();
+  for (let index = 0; index < pageCount; index += 1) {
+    document.addPage([300 + index * 10, 400]);
+  }
+  return document.save();
+}
+
+describe("PDF page operations", () => {
+  it("merges multiple PDFs in order", async () => {
+    const merged = await mergePdfs([
+      await createTestPdf(2),
+      await createTestPdf(3),
+    ]);
+    const result = await PDFDocument.load(merged);
+    expect(result.getPageCount()).toBe(5);
+  });
+
+  it("requires at least two documents to merge", async () => {
+    await expect(mergePdfs([await createTestPdf(1)])).rejects.toThrow(
+      "at least two",
+    );
+  });
+
+  it("extracts selected pages in the requested order", async () => {
+    const source = await createTestPdf(3);
+    const extracted = await extractPdfPages(source, [3, 1]);
+    const result = await PDFDocument.load(extracted);
+    expect(result.getPageCount()).toBe(2);
+    expect(result.getPage(0).getWidth()).toBe(320);
+    expect(result.getPage(1).getWidth()).toBe(300);
+  });
+
+  it("deletes selected pages without changing remaining order", async () => {
+    const source = await createTestPdf(4);
+    const updated = await deletePdfPages(source, [2, 4]);
+    const result = await PDFDocument.load(updated);
+    expect(result.getPageCount()).toBe(2);
+    expect(result.getPage(0).getWidth()).toBe(300);
+    expect(result.getPage(1).getWidth()).toBe(320);
+  });
+
+  it("does not allow deleting every page", async () => {
+    await expect(deletePdfPages(await createTestPdf(2), [1, 2])).rejects.toThrow(
+      "at least one page",
+    );
+  });
+
+  it("reorders every page exactly once", async () => {
+    const updated = await reorderPdfPages(await createTestPdf(3), [3, 1, 2]);
+    const result = await PDFDocument.load(updated);
+    expect(result.getPage(0).getWidth()).toBe(320);
+    expect(result.getPage(1).getWidth()).toBe(300);
+    expect(result.getPage(2).getWidth()).toBe(310);
+  });
+
+  it("rejects an incomplete page order", async () => {
+    await expect(
+      reorderPdfPages(await createTestPdf(3), [1, 2]),
+    ).rejects.toThrow("every page exactly once");
+  });
+
+  it("rotates a selected page by a right angle", async () => {
+    const updated = await rotatePdfPage(await createTestPdf(2), 2, 90);
+    const result = await PDFDocument.load(updated);
+    expect(result.getPage(1).getRotation().angle).toBe(90);
+    expect(result.getPage(0).getRotation().angle).toBe(0);
+  });
+
+  it("rejects page numbers outside the document", async () => {
+    await expect(
+      extractPdfPages(await createTestPdf(2), [3]),
+    ).rejects.toThrow("between 1 and 2");
   });
 });
