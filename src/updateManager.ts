@@ -176,7 +176,7 @@ export function recordVersionChange(
   const history = readUpdateHistory(storage);
   storage.setItem(
     UPDATE_HISTORY_KEY,
-    JSON.stringify([record, ...history].slice(0, 100)),
+    JSON.stringify([record, ...history]),
   );
   return record;
 }
