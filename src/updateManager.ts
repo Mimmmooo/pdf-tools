@@ -77,7 +77,8 @@ export async function fetchStableReleases(
       if (response.status === 404) {
         throw new Error(
           "The release repository is private or unavailable. " +
-            "A public release feed is required for unauthenticated update checks.",
+            "A public release feed is required for " +
+            "unauthenticated update checks.",
         );
       }
       throw new Error(
