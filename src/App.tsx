@@ -10,6 +10,16 @@ import {
   ChevronRight,
   FileCheck2,
   FilePlus2,
+  FolderOpen,
+  Home,
+  Clock3,
+  Scissors,
+  PencilRuler,
+  FileOutput,
+  ShieldCheck,
+  ScanText,
+  Settings,
+  Search,
   Moon,
   RotateCw,
   Sun,
@@ -44,6 +54,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(1.35);
   const [rotation, setRotation] = useState(0);
+  const [activeSection, setActiveSection] = useState("Home");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -104,300 +115,81 @@ export default function App() {
         }
       });
 
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [openNativePdf]);
-
-  const acceptFile = async (file: File | undefined) => {
-    if (!file) return;
-
-    if (!isPdfFile(file.name, file.type)) {
-      setSelectedFile(null);
-      setNativeDroppedPath(null);
-      setPdfBytes(null);
-      setError("Please choose a valid PDF file.");
-      return;
-    }
-
-    setIsLoading(true);
-    setSelectedFile(file);
-    setNativeDroppedPath(null);
-    setPdfBytes(null);
-    setPageCount(0);
-    setCurrentPage(1);
-    setZoom(1.35);
-    setRotation(0);
-    setError("");
-
-    try {
-      setPdfBytes(new Uint8Array(await file.arrayBuffer()));
-    } catch {
-      setSelectedFile(null);
-      setError("Could not read the selected PDF.");
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!pdfBytes) return;
-
-    let cancelled = false;
-    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
-    let renderTask: pdfjsLib.RenderTask | undefined;
-
-    const renderCurrentPage = async () => {
-      try {
-        loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
-        const pdf = await loadingTask.promise;
-        if (cancelled) return;
-
-        setPageCount(pdf.numPages);
-        const pageNumber = Math.min(currentPage, pdf.numPages);
-        const page = await pdf.getPage(pageNumber);
-        if (cancelled) return;
-
-        const viewport = page.getViewport({ scale: zoom, rotation });
-        const canvas = canvasRef.current;
-        const context = canvas?.getContext("2d");
-        if (!canvas || !context) {
-          throw new Error("Could not initialize the PDF canvas.");
-        }
-
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        renderTask = page.render({ canvasContext: context, viewport });
-        await renderTask.promise;
-
-        if (!cancelled) {
-          setIsLoading(false);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "This PDF could not be opened.",
-          );
-          setIsLoading(false);
-        }
-      }
-    };
-
-    void renderCurrentPage();
-
-    return () => {
-      cancelled = true;
-      renderTask?.cancel();
-      void loadingTask?.destroy();
-    };
-  }, [pdfBytes, currentPage, zoom, rotation]);
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragging(false);
-    void acceptFile(event.dataTransfer.files[0]);
-  };
-
-  const selectedName =
-    nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
-
-  const clearPdf = () => {
-    setSelectedFile(null);
-    setNativeDroppedPath(null);
-    setPdfBytes(null);
-    setPageCount(0);
-    setCurrentPage(1);
-    setZoom(1.35);
-    setRotation(0);
-    setError("");
-    setIsLoading(false);
-  };
-
-  return (
-    <main className="app">
-      <header>
-        <strong className="brand">
-          <FilePlus2 size={19} /> PDF Studio
-        </strong>
-        <button
-          className="icon-button"
-          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-          aria-pressed={dark}
-          onClick={() => setDark((value) => !value)}
-        >
-          {dark ? <Sun /> : <Moon />}
-        </button>
-      </header>
-
-      <section className={pdfBytes ? "viewer-home" : "home"}>
-        {!pdfBytes && (
-          <>
-            <div className="symbol">
-              <FilePlus2 size={30} />
-            </div>
-            <h1>Your PDFs, all in one place</h1>
-            <p>Open a PDF to get started. Your files stay on your device.</p>
-          </>
-        )}
-
-        <input
-          ref={fileInputRef}
-          className="file-input"
-          type="file"
-          accept=".pdf,application/pdf"
-          aria-label="Choose a PDF file"
-          onChange={(event) => {
-            void acceptFile(event.currentTarget.files?.[0]);
-            event.currentTarget.value = "";
-          }}
-        />
-
-        {!pdfBytes && (
-          <div
-            className={`drop-zone${isDragging ? " is-dragging" : ""}`}
-            onDragEnter={(event) => {
-              event.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragOver={(event) => {
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "copy";
-            }}
-            onDragLeave={(event) => {
-              const nextTarget = event.relatedTarget;
-              if (
-                !(nextTarget instanceof Node) ||
-                !event.currentTarget.contains(nextTarget)
-              ) {
-                setIsDragging(false);
-              }
-            }}
-            onDrop={handleDrop}
-          >
-            <Upload size={25} />
-            <strong>Drop a PDF here</strong>
-            <span>or choose a file from your device</span>
-            <button
-              className="primary-button"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Open PDF
-            </button>
+    return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <span className="brand-mark"><FilePlus2 size={19} /></span>
+          <span><strong>PDF Studio</strong><small>Workspace</small></span>
+        </div>
+        <button className="sidebar-open" onClick={() => fileInputRef.current?.click()}><FolderOpen size={17} /> Open PDF</button>
+        <nav className="side-nav" aria-label="Main navigation">
+          <span className="nav-label">WORKSPACE</span>
+          <button className={activeSection === "Home" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Home")}><Home size={17} /> Home</button>
+          <button className={activeSection === "Recent" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Recent")}><Clock3 size={17} /> Recent files</button>
+          <span className="nav-label">PDF TOOLS</span>
+          <button className={activeSection === "Organize" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Organize")}><Scissors size={17} /> Organize pages</button>
+          <button className={activeSection === "Edit" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Edit")}><PencilRuler size={17} /> Edit & annotate</button>
+          <button className={activeSection === "Convert" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Convert")}><FileOutput size={17} /> Convert PDF</button>
+          <button className={activeSection === "Security" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("Security")}><ShieldCheck size={17} /> Security</button>
+          <button className={activeSection === "OCR" ? "nav-item active" : "nav-item"} onClick={() => setActiveSection("OCR")}><ScanText size={17} /> OCR & scan</button>
+        </nav>
+        <div className="sidebar-bottom">
+          <button className="nav-item" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={17} /> : <Moon size={17} />}{dark ? "Light appearance" : "Dark appearance"}</button>
+          <div className="offline-card"><span className="status-dot" /><span><strong>Works offline</strong><small>Your files stay on this device</small></span></div>
+        </div>
+      </aside>
+      <section className="main-column">
+        <header className="topbar">
+          <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{activeSection}</strong></div>
+          <div className="topbar-actions">
+            <label className="search-shell"><Search size={16} /><input aria-label="Search tools" placeholder="Search tools" onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} /><kbd>⌘ K</kbd></label>
+            <button className="icon-button settings-button" aria-label="Toggle appearance" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
           </div>
-        )}
-
-        {error && (
-          <p className="file-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        {isLoading && (
-          <p className="loading-status" role="status">
-            Opening PDF…
-          </p>
-        )}
-
-        {selectedName && !pdfBytes && (
-          <div className="selected-file" aria-live="polite">
-            <FileCheck2 size={21} />
-            <div className="selected-file-details">
-              <strong>{selectedName}</strong>
-              <span>
-                {selectedFile
-                  ? `${(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected`
-                  : "PDF selected"}
-              </span>
-            </div>
-            <button
-              className="icon-button remove-file"
-              aria-label="Clear selected PDF"
-              onClick={clearPdf}
-            >
-              <X size={18} />
-            </button>
-          </div>
-        )}
-
-        {pdfBytes && (
-          <div className="pdf-viewer">
-            <div className="viewer-toolbar">
-              <div className="viewer-file-name">
-                <FileCheck2 size={18} />
-                <strong>{selectedName}</strong>
-                {pageCount > 0 && (
-                  <div className="page-controls">
-                    <button
-                      className="icon-button compact-button"
-                      aria-label="Previous page"
-                      disabled={currentPage <= 1 || isLoading}
-                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <span>{currentPage} / {pageCount}</span>
-                    <button
-                      className="icon-button compact-button"
-                      aria-label="Next page"
-                      disabled={currentPage >= pageCount || isLoading}
-                      onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
-                    >
-                      <ChevronRight size={16} />
-                    </button>
+        </header>
+        <input ref={fileInputRef} className="file-input" type="file" accept=".pdf,application/pdf" aria-label="Choose a PDF file" onChange={(event) => { void acceptFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
+        <div className="workspace-content">
+          {activeSection === "Home" ? (
+            <>
+              {!pdfBytes ? (
+                <div className="welcome-layout">
+                  <div className="welcome-copy">
+                    <span className="eyebrow">YOUR DOCUMENT WORKSPACE</span>
+                    <h1>Everything you need<br />to work with PDFs.</h1>
+                    <p>Open a document to read, organize, edit and manage your files—all in one private workspace.</p>
+                    <button className="primary-button welcome-open" onClick={() => fileInputRef.current?.click()}><FolderOpen size={17} /> Open a PDF</button>
+                    <span className="local-note"><ShieldCheck size={14} /> Local files. No uploads. No account required.</span>
                   </div>
-                )}
-                <div className="zoom-controls">
-                  <button
-                    className="icon-button compact-button"
-                    aria-label="Zoom out"
-                    disabled={zoom <= 0.5 || isLoading}
-                    onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))))}
-                  >
-                    <ZoomOut size={16} />
-                  </button>
-                  <span>{Math.round((zoom / 1.35) * 100)}%</span>
-                  <button
-                    className="icon-button compact-button"
-                    aria-label="Zoom in"
-                    disabled={zoom >= 3 || isLoading}
-                    onClick={() => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))))}
-                  >
-                    <ZoomIn size={16} />
-                  </button>
-                  <button
-                    className="icon-button compact-button"
-                    aria-label="Rotate page"
-                    disabled={isLoading}
-                    onClick={() => setRotation((value) => (value + 90) % 360)}
-                  >
-                    <RotateCw size={16} />
-                  </button>
+                  <div className="welcome-art" aria-hidden="true"><div className="art-back-page"></div><div className="art-front-page"><div className="art-pdf-icon">PDF</div><i></i><i></i><i></i><i></i><div className="art-chart"><b></b><b></b><b></b><b></b><b></b></div></div><div className="art-float-chip"><FileCheck2 size={16} /> Ready when you are</div></div>
+                  <div className="quick-tools">
+                    <div className="section-heading"><div><span className="eyebrow">GET STARTED</span><h2>Popular tools</h2></div><span className="muted-label">More tools are being added</span></div>
+                    <div className="quick-tool-grid">
+                      <button className="quick-tool" onClick={() => setActiveSection("Organize")}><span className="tool-icon violet"><Scissors size={19} /></span><strong>Organize pages</strong><small>Reorder, rotate and extract</small></button>
+                      <button className="quick-tool" onClick={() => setActiveSection("Edit")}><span className="tool-icon blue"><PencilRuler size={19} /></span><strong>Edit & annotate</strong><small>Markup and add notes</small></button>
+                      <button className="quick-tool" onClick={() => setActiveSection("Convert")}><span className="tool-icon orange"><FileOutput size={19} /></span><strong>Convert files</strong><small>PDF and image formats</small></button>
+                      <button className="quick-tool" onClick={() => setActiveSection("Security")}><span className="tool-icon green"><ShieldCheck size={19} /></span><strong>Protect PDF</strong><small>Privacy and document security</small></button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <button
-                className="icon-button"
-                aria-label="Close PDF"
-                onClick={clearPdf}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="page-stage">
-              <canvas ref={canvasRef} aria-label="PDF page 1" />
-            </div>
-          </div>
-        )}
-
-        {!pdfBytes && (
-          <p className="privacy-note">
-            Files are opened locally and are not uploaded.
-          </p>
-        )}
+              ) : (
+                <div className="pdf-viewer">
+                  <div className="document-heading"><div className="document-title"><FileCheck2 size={18} /><div><strong>{selectedName}</strong><small>PDF document · {pageCount} pages</small></div></div><button className="icon-button" aria-label="Close PDF" onClick={clearPdf}><X size={18} /></button></div>
+                  <div className="viewer-toolbar">
+                    <div className="page-controls"><button className="icon-button compact-button" aria-label="Previous page" disabled={currentPage <= 1 || isLoading} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}><ChevronLeft size={16} /></button><span className="page-indicator">{currentPage} <i>/</i> {pageCount}</span><button className="icon-button compact-button" aria-label="Next page" disabled={currentPage >= pageCount || isLoading} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}><ChevronRight size={16} /></button></div>
+                    <div className="zoom-controls"><button className="icon-button compact-button" aria-label="Zoom out" disabled={zoom <= 0.5 || isLoading} onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))))}><ZoomOut size={16} /></button><span className="zoom-indicator">{Math.round((zoom / 1.35) * 100)}%</span><button className="icon-button compact-button" aria-label="Zoom in" disabled={zoom >= 3 || isLoading} onClick={() => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))))}><ZoomIn size={16} /></button><button className="icon-button compact-button" aria-label="Rotate page" disabled={isLoading} onClick={() => setRotation((value) => (value + 90) % 360)}><RotateCw size={16} /></button></div>
+                  </div>
+                  <div className="page-stage"><canvas ref={canvasRef} aria-label={`PDF page ${currentPage}`} /></div>
+                </div>
+              )}
+              {error && <p className="file-error" role="alert">{error}</p>}
+              {isLoading && <p className="loading-status" role="status">Opening PDF…</p>}
+              {!pdfBytes && <div className="drop-hint" onDragOver={(event) => event.preventDefault()} onDrop={handleDrop}><Upload size={15} /> You can also drag and drop a PDF anywhere here</div>}
+            </>
+          ) : (
+            <div className="coming-soon-panel"><span className="tool-icon blue"><Settings size={22} /></span><span className="eyebrow">PDF STUDIO WORKSPACE</span><h1>{activeSection}</h1><p>This workspace is being built. Its tools will be added with local processing, clear controls and undo-safe workflows.</p><button className="secondary-button" onClick={() => setActiveSection("Home")}><Home size={16} /> Back to Home</button></div>
+          )}
+        </div>
+        <footer className="statusbar"><span><span className="status-dot" /> All files processed locally</span><span>PDF Studio · Offline-first</span></footer>
       </section>
-
-      <footer>Offline-first · Private by design</footer>
     </main>
-  );
-}
+  );}
