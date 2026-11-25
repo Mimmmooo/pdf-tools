@@ -4,3 +4,7 @@ export function isPdfFile(name: string, mimeType: string): boolean {
 
   return hasPdfExtension && hasCompatibleMimeType;
 }
+
+export function isPdfPath(path: string): boolean {
+  return path.toLowerCase().endsWith(".pdf");
+}
