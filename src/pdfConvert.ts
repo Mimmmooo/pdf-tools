@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import type { PDFImage } from "pdf-lib";
 
 export interface ImageInput {
   name: string;
@@ -15,7 +16,7 @@ export async function imagesToPdf(
 
   const document = await PDFDocument.create();
   for (const image of images) {
-    let embeddedImage;
+    let embeddedImage: PDFImage;
     if (
       image.mimeType === "image/png" ||
       image.name.toLowerCase().endsWith(".png")
