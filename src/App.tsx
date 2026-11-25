@@ -134,10 +134,7 @@ export default function App() {
           }}
           onDragLeave={(event) => {
             const nextTarget = event.relatedTarget;
-            if (
-              !(nextTarget instanceof Node) ||
-              !event.currentTarget.contains(nextTarget)
-            ) {
+            if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
               setIsDragging(false);
             }
           }}
