@@ -143,10 +143,7 @@ export default function App() {
           <Upload size={25} />
           <strong>Drop a PDF here</strong>
           <span>or choose a file from your device</span>
-          <button
-            className="primary-button"
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
             Open PDF
           </button>
         </div>
@@ -180,9 +177,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <p className="privacy-note">
-          PDF page rendering is the next step in development.
-        </p>
+        <p className="privacy-note">PDF page rendering is the next step in development.</p>
       </section>
 
       <footer>Offline-first · Private by design</footer>
