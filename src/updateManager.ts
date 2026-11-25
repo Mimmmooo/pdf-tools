@@ -24,7 +24,7 @@ export interface UpdateHistoryRecord {
 export const UPDATE_HISTORY_KEY = "pdf-studio-update-history";
 export const INSTALLED_VERSION_KEY = "pdf-studio-installed-version";
 export const RELEASES_API_URL =
-  "https://api.github.com/repos/Mimmmooo/pdf-tools/releases?per_page=50";
+  "https://api.github.com/repos/Mimmmooo/pdf-tools/releases?per_page=100&page=";
 
 export function compareVersions(left: string, right: string): number {
   const parse = (value: string) => {
@@ -56,23 +56,42 @@ export function compareVersions(left: string, right: string): number {
 export async function fetchStableReleases(
   signal?: AbortSignal,
 ): Promise<AppRelease[]> {
-  const response = await fetch(RELEASES_API_URL, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    signal,
-  });
-  if (!response.ok) {
-    throw new Error(
-      response.status === 403
-        ? "GitHub rate limit reached. Try again later."
-        : "GitHub release check failed (HTTP " + response.status + ").",
-    );
+  const allReleases: AppRelease[] = [];
+  for (let page = 1; page <= 100; page += 1) {
+    const response = await fetch(RELEASES_API_URL + page, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal,
+    });
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error(
+          "The release repository is private or unavailable. A public release feed is required for unauthenticated update checks.",
+        );
+      }
+      throw new Error(
+        response.status === 403
+          ? "GitHub rate limit reached. Try again later."
+          : "GitHub release check failed (HTTP " + response.status + ").",
+      );
+    }
+    const releases = (await response.json()) as AppRelease[];
+    allReleases.push(...releases);
+    if (releases.length < 100) break;
   }
-  const releases = (await response.json()) as AppRelease[];
-  return releases
+
+  return allReleases
     .filter((release) => !release.draft && !release.prerelease)
+    .filter((release) => {
+      try {
+        compareVersions(release.tag_name, release.tag_name);
+        return true;
+      } catch {
+        return false;
+      }
+    })
     .sort((a, b) => compareVersions(b.tag_name, a.tag_name));
 }
 
@@ -112,7 +131,20 @@ export function readUpdateHistory(
     const value = storage.getItem(UPDATE_HISTORY_KEY);
     if (!value) return [];
     const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? (parsed as UpdateHistoryRecord[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (record): record is UpdateHistoryRecord =>
+        typeof record === "object" &&
+        record !== null &&
+        "fromVersion" in record &&
+        typeof record.fromVersion === "string" &&
+        "toVersion" in record &&
+        typeof record.toVersion === "string" &&
+        "date" in record &&
+        typeof record.date === "string" &&
+        "kind" in record &&
+        (record.kind === "updated" || record.kind === "rolled-back"),
+    );
   } catch {
     return [];
   }
@@ -131,10 +163,15 @@ export function recordVersionChange(
     fromVersion: previousVersion,
     toVersion: currentVersion,
     date: now,
-    kind:
-      compareVersions(currentVersion, previousVersion) < 0
-        ? "rolled-back"
-        : "updated",
+    kind: (() => {
+      try {
+        return compareVersions(currentVersion, previousVersion) < 0
+          ? "rolled-back"
+          : "updated";
+      } catch {
+        return "updated";
+      }
+    })(),
   };
   const history = readUpdateHistory(storage);
   storage.setItem(
