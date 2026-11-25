@@ -36,6 +36,28 @@ export default function App() {
     window.localStorage.setItem(THEME_STORAGE_KEY, dark ? "dark" : "light");
   }, [dark]);
 
+  const openNativePdf = useCallback(async (path: string) => {
+    setIsLoading(true);
+    setError("");
+    setSelectedFile(null);
+    setNativeDroppedPath(path);
+    setPdfBytes(null);
+    setPageCount(0);
+
+    try {
+      const info = await stat(path);
+      if (info.size > MAX_PDF_SIZE) {
+        throw new Error("PDF is larger than the 100 MB limit.");
+      }
+      const bytes = await readFile(path);
+      setPdfBytes(bytes);
+    } catch (cause) {
+      setNativeDroppedPath(null);
+      setError(cause instanceof Error ? cause.message : "Could not read the dropped PDF.");
+      setIsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isTauri()) return;
 
@@ -75,27 +97,7 @@ export default function App() {
 
 
 
-  const openNativePdf = useCallback(async (path: string) => {
-    setIsLoading(true);
-    setError("");
-    setSelectedFile(null);
-    setNativeDroppedPath(path);
-    setPdfBytes(null);
-    setPageCount(0);
 
-    try {
-      const info = await stat(path);
-      if (info.size > MAX_PDF_SIZE) {
-        throw new Error("PDF is larger than the 100 MB limit.");
-      }
-      const bytes = await readFile(path);
-      setPdfBytes(bytes);
-    } catch (cause) {
-      setNativeDroppedPath(null);
-      setError(cause instanceof Error ? cause.message : "Could not read the dropped PDF.");
-      setIsLoading(false);
-    }
-  }, [openNativePdf]);
 
   const acceptFile = async (file: File | undefined) => {
     if (!file) return;
