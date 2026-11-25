@@ -29,6 +29,7 @@ import {
   listPdfFormFields,
 } from "./pdfForms";
 import type { PdfFormFieldInfo } from "./pdfForms";
+import { removePdfMetadata } from "./pdfSecurity";
 import {
   addPageNumbers,
   addTextAnnotation,
@@ -608,7 +609,60 @@ export default function App() {
         }}
       />
 
-      {activeSection === "Forms & Signing" ? (
+      {activeSection === "Security" ? (
+        <section className="tool-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">DOCUMENT PRIVACY</span>
+            <h1>Protect document privacy</h1>
+            <p>Remove hidden document information before sharing a PDF.</p>
+          </div>
+          {pdfBytes ? (
+            <>
+              <div className="tool-workspace-card">
+                <h2>Remove PDF metadata</h2>
+                <p>
+                  Removes the document information dictionary and embedded XMP metadata,
+                  including author, title and subject fields.
+                </p>
+                <button
+                  className="primary-button"
+                  disabled={isLoading}
+                  onClick={() => void applyPdfEdit(() => removePdfMetadata(pdfBytes))}
+                >
+                  Remove metadata
+                </button>
+              </div>
+              <div className="tool-workspace-card">
+                <h2>Flatten interactive form fields</h2>
+                <p>
+                  Turns form field appearances into page content so the fields can no
+                  longer be edited as interactive controls.
+                </p>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={() => void applyPdfEdit(() => flattenPdfForm(pdfBytes))}
+                >
+                  Flatten form fields
+                </button>
+              </div>
+              <p className="tool-help">
+                Metadata removal is not content redaction. It does not hide visible text,
+                images or sensitive information printed on the pages.
+              </p>
+            </>
+          ) : (
+            <div className="tool-workspace-card">
+              <h2>Open a PDF first</h2>
+              <p>Choose a PDF to inspect and remove its document metadata.</p>
+              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+                Open PDF
+              </button>
+            </div>
+          )}
+          {error && <p className="file-error" role="alert">{error}</p>}
+        </section>
+      ) : activeSection === "Forms & Signing" ? (
         <section className="tool-workspace">
           <div className="tool-workspace-heading">
             <span className="eyebrow">FORMS & SIGNING</span>
