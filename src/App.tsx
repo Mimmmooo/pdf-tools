@@ -741,7 +741,9 @@ export default function App() {
               <strong>{selectedName}</strong>
               <span>
                 {selectedFile
-                  ? `${(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected`
+                  ? `${(
+                      selectedFile.size / 1024 / 1024
+                    ).toFixed(2)} MB · PDF selected`
                   : "PDF selected"}
               </span>
             </div>
