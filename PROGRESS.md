@@ -26,11 +26,11 @@
 ## In Progress (resume here)
 - Task: PDF viewer search, local download, and page-management operations
 - Branch: autodev/pdfjs-first-page-viewer
-- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, and downloading a local copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Convert supports PNG/JPEG-to-PDF, PDF text export, and current-page PNG export. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
-- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add thumbnails, outline navigation, text selection/copy, Save As/print dialogs, OCR, Save As/print dialogs, visible-content redaction, digital certificate signing, PDF/A, and operation undo/history.
+- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, lazy-loaded page thumbnails, PDF outline navigation, and selectable page-text extraction/copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Convert supports PNG/JPEG-to-PDF, PDF text export, and current-page PNG export. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add tool search, Save As/print dialogs, OCR, visible-content redaction, digital certificate signing, PDF/A, and operation undo/history.
 
 ## Next Up (queue, in order)
-1. Add thumbnails, outline navigation, selectable text/copy, and a complete tool search palette.
+1. Add a complete tool search palette and document metadata panel.
 2. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
 3. Add Save As and printing through native OS dialogs.
 4. Add split-by-range, page thumbnails/drag reorder, undo history, and batch operations.
@@ -45,7 +45,7 @@
 
 ## Known Issues / Blockers
 - The viewer and page controls are not yet CI-validated or manually GUI-tested.
-- Thumbnails, outline navigation, selectable text/copy, Save As dialogs, printing, OCR, visible-content redaction, and cryptographic password protection/signatures remain unimplemented.
+- Save As dialogs, printing, OCR, visible-content redaction, and cryptographic password protection/signatures remain unimplemented.
 - Installer cannot be validated until the first release is published.
 - GUI behavior still needs owner testing when a laptop is available.
 
