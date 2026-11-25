@@ -12,7 +12,7 @@ export function findTextMatches(
   const normalizedQuery = query.trim().toLocaleLowerCase();
   if (!normalizedQuery || maxResults <= 0) return [];
 
-  const normalizedText = text.replace(/\\s+/g, " ").trim();
+  const normalizedText = text.replace(/\s+/g, " ").trim();
   const lowerText = normalizedText.toLocaleLowerCase();
   const matches: PdfTextMatch[] = [];
   let position = lowerText.indexOf(normalizedQuery);
@@ -27,7 +27,10 @@ export function findTextMatches(
       page,
       snippet: `${start > 0 ? "…" : ""}${normalizedText.slice(start, end)}${end < normalizedText.length ? "…" : ""}`,
     });
-    position = lowerText.indexOf(normalizedQuery, position + normalizedQuery.length);
+    position = lowerText.indexOf(
+      normalizedQuery,
+      position + normalizedQuery.length,
+    );
   }
 
   return matches;
