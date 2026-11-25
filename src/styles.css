@@ -525,3 +525,112 @@ footer {
     margin-left: auto;
   }
 }
+
+
+/* Page management workspace */
+.tool-workspace {
+  width: min(920px, 100%);
+  margin: 0 auto;
+}
+.tool-workspace-heading {
+  margin-bottom: 24px;
+}
+.tool-workspace-heading h1 {
+  margin: 10px 0 8px;
+  color: #26354d;
+  font-size: clamp(27px, 3vw, 36px);
+}
+.tool-workspace-heading p {
+  max-width: 650px;
+  margin: 0;
+  font-size: 13px;
+}
+.tool-workspace-card {
+  margin: 14px 0;
+  padding: 22px;
+  background: white;
+  border: 1px solid #e7ecf4;
+  border-radius: 13px;
+  box-shadow: 0 5px 20px #26395d08;
+}
+.tool-workspace-card h2 {
+  margin: 0 0 7px;
+  color: #2e3c53;
+  font-size: 15px;
+}
+.tool-workspace-card > p {
+  margin: 0 0 16px;
+  font-size: 12px;
+}
+.page-list-label {
+  display: block;
+  margin: 18px 0 7px;
+  color: #66738a;
+  font-size: 11px;
+  font-weight: 650;
+}
+.page-list-input {
+  width: min(100%, 420px);
+  padding: 11px 12px;
+  color: #27364d;
+  background: #fbfcfe;
+  border: 1px solid #dce3ef;
+  border-radius: 8px;
+  outline-color: #7793ef;
+  font: inherit;
+  font-size: 12px;
+}
+.tool-action-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 15px 0;
+}
+.tool-action-grid .secondary-button {
+  cursor: pointer;
+}
+.tool-action-grid .secondary-button:disabled {
+  cursor: not-allowed;
+  opacity: .45;
+}
+.danger-button {
+  color: #bd4650;
+  background: #fff1f1;
+  border-color: #f8dddd;
+}
+.tool-help {
+  max-width: 650px;
+  margin: 12px 0 18px !important;
+  font-size: 10px !important;
+}
+.dark .tool-workspace-heading h1,
+.dark .tool-workspace-card h2 {
+  color: #edf2fa;
+}
+.dark .tool-workspace-card {
+  background: #151f30;
+  border-color: #2b394f;
+}
+.dark .page-list-input {
+  color: #e6edf8;
+  background: #101827;
+  border-color: #3b4960;
+}
+.dark .danger-button {
+  color: #ffb5b8;
+  background: #3a202a;
+  border-color: #63313b;
+}
+@media (max-width: 560px) {
+  .tool-workspace-card {
+    padding: 17px;
+  }
+  .tool-action-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .tool-action-grid .secondary-button {
+    justify-content: center;
+    text-align: center;
+  }
+}
