@@ -55,6 +55,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1.35);
   const [rotation, setRotation] = useState(0);
   const [activeSection, setActiveSection] = useState("Home");
+  const [toolSearch, setToolSearch] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -143,7 +144,7 @@ export default function App() {
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-divider">/</span><strong>{activeSection}</strong></div>
           <div className="topbar-actions">
-            <label className="search-shell"><Search size={16} /><input aria-label="Search tools" placeholder="Search tools" onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.blur(); }} /><kbd>⌘ K</kbd></label>
+            <label className="search-shell"><Search size={16} /><input aria-label="Search tools and sections" placeholder="Search tools" value={toolSearch} onChange={(event) => setToolSearch(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Escape") setToolSearch(""); if (event.key === "Enter") { const query = toolSearch.trim().toLowerCase(); const match = [{ label: "home", section: "Home" }, { label: "recent", section: "Recent" }, { label: "organize", section: "Organize" }, { label: "pages", section: "Organize" }, { label: "edit", section: "Edit" }, { label: "annotate", section: "Edit" }, { label: "convert", section: "Convert" }, { label: "security", section: "Security" }, { label: "protect", section: "Security" }, { label: "ocr", section: "OCR" }, { label: "scan", section: "OCR" }].find((item) => item.label.includes(query)); if (match) { setActiveSection(match.section); setToolSearch(""); } }} /><kbd>⌘ K</kbd></label>
             <button className="icon-button settings-button" aria-label="Toggle appearance" onClick={() => setDark((value) => !value)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
           </div>
         </header>
