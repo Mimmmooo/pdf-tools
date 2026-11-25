@@ -27,16 +27,17 @@
 - Task: PDF viewer search, local download, and page-management operations
 - Branch: autodev/pdfjs-first-page-viewer
 - State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, lazy-loaded page thumbnails, PDF outline navigation, and selectable page-text extraction/copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Convert supports PNG/JPEG-to-PDF, PDF text export, and current-page PNG export. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
-- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add tool search, Save As/print dialogs, OCR, visible-content redaction, digital certificate signing, PDF/A, operation undo/history, and signed one-click updates with automatic rollback.
+- Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add tool search, Save As/print dialogs, OCR, visible-content redaction, digital certificate signing, PDF/A, operation undo/history, and signed one-click updates with automatic rollback. The current source repo is private, so unauthenticated release checks will need a public release feed or a secure authenticated distribution service.
 
 ## Next Up (queue, in order)
-1. Add a complete tool search palette and document metadata panel.\n2. Complete signed native update installation and safe rollback after the owner creates and securely stores a Tauri updater signing key.
+1. Add a complete tool search palette and document metadata panel.
+2. Complete signed native update installation and safe rollback after the owner creates and securely stores a Tauri updater signing key.
 3. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
 4. Add Save As and printing through native OS dialogs.
-5. Add split-by-range, page thumbnails/drag reorder, undo history, and batch operations.
-5. Keep automatic hourly development paused unless the owner explicitly resumes it.
+6. Keep automatic hourly development paused unless the owner explicitly resumes it.
 
-## Completed Log (newest first)\n- 2026-11-26 Added an Updates workspace: explicit GitHub release check, update-available popup, per-platform installer selection, version history, and previous-version installer links. Added SemVer checks, local upgrade/downgrade recording, release archive documentation, and cross-platform tagged-release publishing workflow. Signed one-click install and automatic rollback remain blocked until a secure Tauri updater signing key is configured.
+## Completed Log (newest first)
+- 2026-11-26 Added an Updates workspace: explicit GitHub release check, update-available popup, per-platform installer selection, version history, and previous-version installer links. Added SemVer checks, local upgrade/downgrade recording, release archive documentation, and cross-platform tagged-release publishing workflow. Signed one-click install and automatic rollback remain blocked until a secure Tauri updater signing key is configured.
 - 2026-11-26 Merged PR #3 after Ubuntu, Windows, and macOS CI passed; PDF file picker and desktop drop intake are available.
 - 2026-11-26 Merged PR #2 after Ubuntu, Windows, and macOS CI passed; theme choice persists and follows the OS preference when unset.
 - 2026-11-24 Merged PR #1 after Ubuntu, Windows, and macOS CI passed.
@@ -44,9 +45,10 @@
 - 2026-11-24 Added the Windows ICO resource and removed the hourly schedule from the auto-development workflow.
 
 ## Known Issues / Blockers
-- The latest viewer changes are awaiting cross-platform CI; manual GUI testing is deferred until a laptop is available.
+- The latest viewer and update-workspace changes are awaiting cross-platform CI; current GitHub Actions jobs fail before runner steps start, so their logs are unavailable. Manual GUI testing is deferred until a laptop is available.
 - Save As dialogs, printing, OCR, visible-content redaction, cryptographic password protection/signatures, and signed one-click updater installation/automatic rollback remain unimplemented.
-- Installer cannot be validated until the first release is published.\n- Tauri updater signing is intentionally not enabled without a trusted public key and protected private signing key. Current rollback path downloads the chosen previous release installer; the owner must run it.
+- Installer cannot be validated until the first release is published.
+- Tauri updater signing is intentionally not enabled without a trusted public key and protected private signing key. Current rollback path downloads the chosen previous release installer; the owner must run it.
 - GUI behavior still needs owner testing when a laptop is available.
 
 ## Owner Action Needed
