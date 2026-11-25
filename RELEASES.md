@@ -19,6 +19,6 @@ Every stable release is published as a GitHub Release with its own immutable ver
 - The app records version changes locally when it next starts, including downgrades.
 - Signed, silent in-app installation and automatic rollback are a separate phase: Tauri requires an updater signing key. Keep the private key outside the repository and store it only as a protected GitHub Actions secret. Do not ship an unsigned or placeholder updater key.
 
-## Offline guarantee
+## Distribution access\n\nThe repository is currently private. Unauthenticated installed clients cannot read private GitHub Releases. Do not embed a personal access token in the application. Before distributing update checks to other users, publish a public read-only release feed / public signed assets or implement a proper authenticated distribution service.\n\n## Offline guarantee
 
 PDF processing does not use the network. The only outbound request in the update UI is the explicit GitHub Releases check initiated by the user. Installer downloads happen only after the user chooses a release.
