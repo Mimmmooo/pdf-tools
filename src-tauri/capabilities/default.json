@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default desktop capability",
   "windows": ["main"],
-  "permissions": ["core:default", "log:default", "fs:allow-read-file"]
+  "permissions": ["core:default", "log:default", "fs:allow-read-file", "fs:allow-stat"]
 }
