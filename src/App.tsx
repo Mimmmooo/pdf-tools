@@ -454,7 +454,9 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(pageText);
     } catch {
-      setError("Clipboard access is unavailable. Select the text below and copy it.");
+      setError(
+        "Clipboard access is unavailable. Select the text below and copy it.",
+      );
       setShowPageText(true);
     }
   };
@@ -1617,7 +1619,10 @@ export default function App() {
               )}
             </div>
             {showPageText && (
-              <section className="page-text-panel" aria-label="Extracted page text">
+              <section
+                className="page-text-panel"
+                aria-label="Extracted page text"
+              >
                 <div className="page-text-heading">
                   <strong>Selectable text · Page {currentPage}</strong>
                   <div>
@@ -1655,7 +1660,10 @@ export default function App() {
                       <span>{outlineEntries.length}</span>
                     </button>
                     {showOutline && (
-                      <nav className="outline-list" aria-label="Document contents">
+                      <nav
+                        className="outline-list"
+                        aria-label="Document contents"
+                      >
                         {outlineEntries.map((entry, index) => (
                           <button
                             key={`${entry.title}-${index}`}
@@ -1692,7 +1700,9 @@ export default function App() {
                         <canvas
                           data-page={page}
                           ref={(node) => {
-                            if (node) thumbnailCanvasRefs.current.set(page, node);
+                            if (node) {
+                              thumbnailCanvasRefs.current.set(page, node);
+                            }
                             else thumbnailCanvasRefs.current.delete(page);
                           }}
                         />
@@ -1703,7 +1713,10 @@ export default function App() {
                 </div>
               </aside>
               <div className="page-stage">
-                <canvas ref={canvasRef} aria-label={`PDF page ${currentPage}`} />
+                <canvas
+                  ref={canvasRef}
+                  aria-label={`PDF page ${currentPage}`}
+                />
               </div>
             </div>
           </div>
