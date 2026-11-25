@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { readFile, stat } from "@tauri-apps/plugin-fs";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { FileCheck2, FilePlus2, Moon, Sun, Upload, X } from "lucide-react";
 import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
+const MAX_PDF_SIZE = 100 * 1024 * 1024;
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [dark, setDark] = useState(() =>
     getInitialDarkMode(
       window.localStorage.getItem(THEME_STORAGE_KEY),
@@ -18,8 +25,11 @@ export default function App() {
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [nativeDroppedPath, setNativeDroppedPath] = useState<string | null>(null);
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -42,13 +52,12 @@ export default function App() {
         if (!isPdfPath(path)) {
           setSelectedFile(null);
           setNativeDroppedPath(null);
+          setPdfBytes(null);
           setError("Please choose a valid PDF file.");
           return;
         }
 
-        setSelectedFile(null);
-        setNativeDroppedPath(path);
-        setError("");
+        void openNativePdf(path);
       })
       .then((stopListening) => {
         if (cancelled) {
@@ -64,28 +73,125 @@ export default function App() {
     };
   }, []);
 
-  const acceptFile = (file: File | undefined) => {
+  const openNativePdf = async (path: string) => {
+    setIsLoading(true);
+    setError("");
+    setSelectedFile(null);
+    setNativeDroppedPath(path);
+    setPdfBytes(null);
+    setPageCount(0);
+
+    try {
+      const info = await stat(path);
+      if (info.size > MAX_PDF_SIZE) {
+        throw new Error("PDF is larger than the 100 MB limit.");
+      }
+      const bytes = await readFile(path);
+      setPdfBytes(bytes);
+    } catch (cause) {
+      setNativeDroppedPath(null);
+      setError(cause instanceof Error ? cause.message : "Could not read the dropped PDF.");
+      setIsLoading(false);
+    }
+  };
+
+  const acceptFile = async (file: File | undefined) => {
     if (!file) return;
 
     if (!isPdfFile(file.name, file.type)) {
       setSelectedFile(null);
       setNativeDroppedPath(null);
+      setPdfBytes(null);
       setError("Please choose a valid PDF file.");
       return;
     }
 
+    if (file.size > MAX_PDF_SIZE) {
+      setError("PDF is larger than the 100 MB limit.");
+      return;
+    }
+
+    setIsLoading(true);
     setSelectedFile(file);
     setNativeDroppedPath(null);
+    setPdfBytes(null);
+    setPageCount(0);
     setError("");
+
+    try {
+      setPdfBytes(new Uint8Array(await file.arrayBuffer()));
+    } catch {
+      setSelectedFile(null);
+      setError("Could not read the selected PDF.");
+      setIsLoading(false);
+    }
   };
+
+  useEffect(() => {
+    if (!pdfBytes) return;
+
+    let cancelled = false;
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    let renderTask: pdfjsLib.RenderTask | undefined;
+
+    const renderFirstPage = async () => {
+      try {
+        loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+        const pdf = await loadingTask.promise;
+        if (cancelled) return;
+
+        const page = await pdf.getPage(1);
+        if (cancelled) return;
+
+        const viewport = page.getViewport({ scale: 1.35 });
+        const canvas = canvasRef.current;
+        const context = canvas?.getContext("2d");
+        if (!canvas || !context) throw new Error("Could not initialize the PDF canvas.");
+
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        renderTask = page.render({ canvasContext: context, viewport });
+        await renderTask.promise;
+
+        if (!cancelled) {
+          setPageCount(pdf.numPages);
+          setIsLoading(false);
+        }
+      } catch (cause) {
+        if (!cancelled) {
+          setError(
+            cause instanceof Error ? cause.message : "This PDF could not be opened.",
+          );
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void renderFirstPage();
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+      void loadingTask?.destroy();
+    };
+  }, [pdfBytes]);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
-    acceptFile(event.dataTransfer.files[0]);
+    void acceptFile(event.dataTransfer.files[0]);
   };
 
   const selectedName = nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
+
+  const clearPdf = () => {
+    setSelectedFile(null);
+    setNativeDroppedPath(null);
+    setPdfBytes(null);
+    setPageCount(0);
+    setError("");
+    setIsLoading(false);
+  };
 
   return (
     <main className="app">
@@ -103,12 +209,16 @@ export default function App() {
         </button>
       </header>
 
-      <section className="home">
-        <div className="symbol">
-          <FilePlus2 size={30} />
-        </div>
-        <h1>Your PDFs, all in one place</h1>
-        <p>Open a PDF to get started. Your files stay on your device.</p>
+      <section className={pdfBytes ? "viewer-home" : "home"}>
+        {!pdfBytes && (
+          <>
+            <div className="symbol">
+              <FilePlus2 size={30} />
+            </div>
+            <h1>Your PDFs, all in one place</h1>
+            <p>Open a PDF to get started. Your files stay on your device.</p>
+          </>
+        )}
 
         <input
           ref={fileInputRef}
@@ -117,36 +227,38 @@ export default function App() {
           accept=".pdf,application/pdf"
           aria-label="Choose a PDF file"
           onChange={(event) => {
-            acceptFile(event.currentTarget.files?.[0]);
+            void acceptFile(event.currentTarget.files?.[0]);
             event.currentTarget.value = "";
           }}
         />
 
-        <div
-          className={`drop-zone${isDragging ? " is-dragging" : ""}`}
-          onDragEnter={(event) => {
-            event.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-          }}
-          onDragLeave={(event) => {
-            const nextTarget = event.relatedTarget;
-            if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
-              setIsDragging(false);
-            }
-          }}
-          onDrop={handleDrop}
-        >
-          <Upload size={25} />
-          <strong>Drop a PDF here</strong>
-          <span>or choose a file from your device</span>
-          <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
-            Open PDF
-          </button>
-        </div>
+        {!pdfBytes && (
+          <div
+            className={`drop-zone${isDragging ? " is-dragging" : ""}`}
+            onDragEnter={(event) => {
+              event.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+            }}
+            onDragLeave={(event) => {
+              const nextTarget = event.relatedTarget;
+              if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+                setIsDragging(false);
+              }
+            }}
+            onDrop={handleDrop}
+          >
+            <Upload size={25} />
+            <strong>Drop a PDF here</strong>
+            <span>or choose a file from your device</span>
+            <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+              Open PDF
+            </button>
+          </div>
+        )}
 
         {error && (
           <p className="file-error" role="alert">
@@ -154,7 +266,9 @@ export default function App() {
           </p>
         )}
 
-        {selectedName && (
+        {isLoading && <p className="loading-status" role="status">Opening PDF…</p>}
+
+        {selectedName && !pdfBytes && (
           <div className="selected-file" aria-live="polite">
             <FileCheck2 size={21} />
             <div className="selected-file-details">
@@ -165,19 +279,31 @@ export default function App() {
                   : "PDF selected"}
               </span>
             </div>
-            <button
-              className="icon-button remove-file"
-              aria-label="Clear selected PDF"
-              onClick={() => {
-                setSelectedFile(null);
-                setNativeDroppedPath(null);
-              }}
-            >
+            <button className="icon-button remove-file" aria-label="Clear selected PDF" onClick={clearPdf}>
               <X size={18} />
             </button>
           </div>
         )}
-        <p className="privacy-note">PDF page rendering is the next step in development.</p>
+
+        {pdfBytes && (
+          <div className="pdf-viewer">
+            <div className="viewer-toolbar">
+              <div className="viewer-file-name">
+                <FileCheck2 size={18} />
+                <strong>{selectedName}</strong>
+                {pageCount > 0 && <span>1 / {pageCount}</span>}
+              </div>
+              <button className="icon-button" aria-label="Close PDF" onClick={clearPdf}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="page-stage">
+              <canvas ref={canvasRef} aria-label="PDF page 1" />
+            </div>
+          </div>
+        )}
+
+        {!pdfBytes && <p className="privacy-note">Files are opened locally and are not uploaded.</p>}
       </section>
 
       <footer>Offline-first · Private by design</footer>
