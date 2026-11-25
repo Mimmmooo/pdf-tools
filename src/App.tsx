@@ -70,7 +70,9 @@ export default function App() {
     } catch (cause) {
       setNativeDroppedPath(null);
       setError(
-        cause instanceof Error ? cause.message : "Could not read the dropped PDF.",
+        cause instanceof Error
+          ? cause.message
+          : "Could not read the dropped PDF.",
       );
       setIsLoading(false);
     }
@@ -255,7 +257,9 @@ export default function App() {
           <span className="nav-label">PDF TOOLS</span>
           <button
             className={
-              activeSection === "Organize pages" ? "nav-item active" : "nav-item"
+              activeSection === "Organize pages"
+                ? "nav-item active"
+                : "nav-item"
             }
             onClick={() => setActiveSection("Organize pages")}
           >
@@ -264,7 +268,9 @@ export default function App() {
           </button>
           <button
             className={
-              activeSection === "Edit & annotate" ? "nav-item active" : "nav-item"
+              activeSection === "Edit & annotate"
+                ? "nav-item active"
+                : "nav-item"
             }
             onClick={() => setActiveSection("Edit & annotate")}
           >
