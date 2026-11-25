@@ -653,3 +653,32 @@ footer {
   background: #101827;
   border-color: #3a4860;
 }
+
+
+.pdf-form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.pdf-form-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #647087;
+  font-size: 11px;
+}
+.pdf-form-field input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #365fe5;
+}
+.pdf-form-field small {
+  color: #a0aabd;
+}
+@media (max-width: 560px) {
+  .pdf-form-fields {
+    grid-template-columns: 1fr;
+  }
+}
