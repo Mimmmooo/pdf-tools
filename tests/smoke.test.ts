@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import { getInitialDarkMode } from "../src/theme";
 import { isPdfFile, isPdfPath } from "../src/pdfFiles";
 import { findTextMatches } from "../src/pdfSearch";
+import {
+  compareVersions,
+  detectPlatform,
+  findPlatformAsset,
+  recordVersionChange,
+  readUpdateHistory,
+  UPDATE_HISTORY_KEY,
+  INSTALLED_VERSION_KEY,
+} from "../src/updateManager";
 import { PDFDocument } from "pdf-lib";
 import {
   addPageNumbers,
@@ -336,5 +345,73 @@ describe("image to PDF conversion", () => {
         },
       ]),
     ).rejects.toThrow("not a supported");
+  });
+});
+
+
+describe("release update manager", () => {
+  it("compares stable and prerelease versions using SemVer ordering", () => {
+    expect(compareVersions("v1.2.0", "1.1.9")).toBe(1);
+    expect(compareVersions("1.2.0", "1.2.0")).toBe(0);
+    expect(compareVersions("1.2.0-beta.2", "1.2.0-beta.10")).toBe(-1);
+    expect(compareVersions("1.2.0", "1.2.0-rc.1")).toBe(1);
+  });
+
+  it("rejects malformed release versions", () => {
+    expect(() => compareVersions("latest", "1.0.0")).toThrow(
+      "Invalid version",
+    );
+  });
+
+  it("chooses the installer matching the current platform", () => {
+    const release = {
+      tag_name: "v1.0.0",
+      name: "PDF Studio 1.0.0",
+      body: null,
+      published_at: null,
+      html_url: "https://github.com/Mimmmooo/pdf-tools/releases/tag/v1.0.0",
+      prerelease: false,
+      draft: false,
+      assets: [
+        {
+          name: "PDF-Studio-setup.exe",
+          browser_download_url: "https://example.test/setup.exe",
+        },
+        {
+          name: "PDF-Studio.msi",
+          browser_download_url: "https://example.test/setup.msi",
+        },
+        {
+          name: "PDF-Studio.dmg",
+          browser_download_url: "https://example.test/setup.dmg",
+        },
+      ],
+    };
+    expect(findPlatformAsset(release, "windows")?.name).toBe("PDF-Studio.msi");
+    expect(findPlatformAsset(release, "macos")?.name).toBe("PDF-Studio.dmg");
+    expect(detectPlatform("Mozilla Windows NT")).toBe("windows");
+    expect(detectPlatform("Mozilla Macintosh")).toBe("macos");
+  });
+
+  it("records successful upgrades and downgrades locally", () => {
+    const values = new Map<string, string>([
+      [INSTALLED_VERSION_KEY, "1.2.0"],
+    ]);
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    };
+
+    const record = recordVersionChange(
+      storage,
+      "1.1.0",
+      "2026-11-26T00:00:00.000Z",
+    );
+    expect(record?.kind).toBe("rolled-back");
+    expect(record?.fromVersion).toBe("1.2.0");
+    expect(record?.toVersion).toBe("1.1.0");
+    expect(readUpdateHistory(storage)).toEqual([record]);
+    expect(values.get(INSTALLED_VERSION_KEY)).toBe("1.1.0");
+    expect(values.has(UPDATE_HISTORY_KEY)).toBe(true);
   });
 });
