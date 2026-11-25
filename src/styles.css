@@ -1,1 +1,204 @@
-@tailwind base;@tailwind components;@tailwind utilities;:root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#172033;background:#f8fafc}:root.dark{color:#e5eaf3;background:#101827}*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}.app{min-height:100vh;display:flex;flex-direction:column}header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;border-bottom:1px solid #e2e8f0}.dark header{border-color:#263247}button{display:grid;place-items:center;width:40px;height:40px;border:1px solid #cbd5e1;border-radius:10px;background:transparent;color:inherit}section{width:min(560px,calc(100% - 40px));margin:auto;text-align:center;padding:64px 0}.symbol{width:68px;height:68px;margin:0 auto 24px;display:grid;place-items:center;color:#315fe8;background:#eaf0ff;border-radius:20px}h1{font-size:clamp(25px,4vw,34px);letter-spacing:-.04em;margin:0 0 12px}p{color:#64748b;line-height:1.65}.dark p{color:#a5b1c5}.drop{border:1px dashed #aab8d0;border-radius:16px;padding:28px 18px;color:#64748b}footer{text-align:center;padding:20px;color:#94a3b8;font-size:12px}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #172033;
+  background: #f8fafc;
+}
+
+:root.dark {
+  color: #e5eaf3;
+  background: #101827;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 28px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dark header {
+  border-color: #263247;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+}
+
+.dark .icon-button {
+  border-color: #475569;
+}
+
+.home {
+  width: min(560px, calc(100% - 40px));
+  margin: auto;
+  text-align: center;
+  padding: 64px 0;
+}
+
+.symbol {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 24px;
+  display: grid;
+  place-items: center;
+  color: #315fe8;
+  background: #eaf0ff;
+  border-radius: 20px;
+}
+
+h1 {
+  font-size: clamp(25px, 4vw, 34px);
+  letter-spacing: -0.04em;
+  margin: 0 0 12px;
+}
+
+p {
+  color: #64748b;
+  line-height: 1.65;
+}
+
+.dark p {
+  color: #a5b1c5;
+}
+
+.file-input {
+  display: none;
+}
+
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 28px;
+  padding: 32px 18px;
+  border: 1px dashed #aab8d0;
+  border-radius: 16px;
+  color: #64748b;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.dark .drop-zone {
+  border-color: #475569;
+  color: #b8c4d8;
+}
+
+.drop-zone.is-dragging {
+  border-color: #315fe8;
+  background: #eaf0ff;
+}
+
+.dark .drop-zone.is-dragging {
+  background: #172b4c;
+}
+
+.primary-button {
+  margin-top: 8px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 10px;
+  background: #315fe8;
+  color: white;
+  font-weight: 600;
+}
+
+.primary-button:hover {
+  background: #244bc4;
+}
+
+.file-error {
+  margin: 14px 0 0;
+  color: #dc2626 !important;
+}
+
+.selected-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.dark .selected-file {
+  border-color: #475569;
+}
+
+.selected-file-details {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.selected-file-details strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected-file-details span,
+.privacy-note {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.remove-file {
+  flex: 0 0 auto;
+}
+
+.privacy-note {
+  margin-top: 22px;
+}
+
+footer {
+  text-align: center;
+  padding: 20px;
+  color: #94a3b8;
+  font-size: 12px;
+}
