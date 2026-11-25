@@ -10,6 +10,7 @@ import {
   ChevronRight,
   FileCheck2,
   FilePlus2,
+  Scissors,
   Search,
   Download,
   Moon,
@@ -23,6 +24,13 @@ import {
 import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 import { findTextMatches } from "./pdfSearch";
+import {
+  deletePdfPages,
+  extractPdfPages,
+  mergePdfs,
+  reorderPdfPages,
+  rotatePdfPage,
+} from "./pdfOperations";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
 
@@ -30,6 +38,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mergeInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSequence = useRef(0);
@@ -58,6 +67,7 @@ export default function App() {
   >([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [pageListInput, setPageListInput] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -262,6 +272,76 @@ export default function App() {
     }
   };
 
+  const applyPdfEdit = async (
+    operation: () => Promise<Uint8Array>,
+  ) => {
+    if (!pdfBytes) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      const updatedBytes = await operation();
+      const outputName = selectedName ?? "document.pdf";
+      const file = new File([updatedBytes], outputName, {
+        type: "application/pdf",
+      });
+      setSelectedFile(file);
+      setNativeDroppedPath(null);
+      setPdfBytes(updatedBytes);
+      setCurrentPage(1);
+      setPageListInput("");
+      setSearchResults([]);
+      setSearchQuery("");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not update this PDF.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleMergeFiles = async (files: FileList | null) => {
+    if (!files || files.length < 2) {
+      setError("Choose at least two PDF files to merge.");
+      return;
+    }
+    setIsLoading(true);
+    setError("");
+    try {
+      const documents = await Promise.all(
+        Array.from(files).map(async (file) => {
+          if (!isPdfFile(file.name, file.type)) {
+            throw new Error(`${file.name} is not a valid PDF file.`);
+          }
+          return new Uint8Array(await file.arrayBuffer());
+        }),
+      );
+      const mergedBytes = await mergePdfs(documents);
+      const mergedFile = new File([mergedBytes], "merged-document.pdf", {
+        type: "application/pdf",
+      });
+      setSelectedFile(mergedFile);
+      setNativeDroppedPath(null);
+      setPdfBytes(mergedBytes);
+      setCurrentPage(1);
+      setError("");
+      setActiveSection("Home");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not merge these PDFs.",
+      );
+    } finally {
+      setIsLoading(false);
+      if (mergeInputRef.current) mergeInputRef.current.value = "";
+    }
+  };
+
+  const getPageNumbers = () =>
+    pageListInput
+      .split(",")
+      .map((value) => Number(value.trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+
   const downloadOriginal = () => {
     if (!pdfBytes || !selectedName) return;
     const blob = new Blob([pdfBytes], { type: "application/pdf" });
@@ -448,7 +528,96 @@ export default function App() {
         </button>
       </header>
 
-      {activeSection === "Home" ? (
+      {activeSection === "Organize pages" ? (
+        <section className="tool-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">PAGE MANAGEMENT</span>
+            <h1>Organize your PDF</h1>
+            <p>Merge files, extract or remove pages, change page order and rotate pages.</p>
+          </div>
+          <div className="tool-workspace-card">
+            <h2>Merge PDF files</h2>
+            <p>Combine two or more PDF documents into one file.</p>
+            <input
+              ref={mergeInputRef}
+              className="file-input"
+              type="file"
+              accept=".pdf,application/pdf"
+              multiple
+              aria-label="Choose PDF files to merge"
+              onChange={(event) => void handleMergeFiles(event.currentTarget.files)}
+            />
+            <button
+              className="primary-button"
+              onClick={() => mergeInputRef.current?.click()}
+              disabled={isLoading}
+            >
+              <FilePlus2 size={16} /> Choose PDFs to merge
+            </button>
+          </div>
+          {pdfBytes ? (
+            <div className="tool-workspace-card">
+              <h2>Manage current document</h2>
+              <p>{selectedName} · {pageCount} pages</p>
+              <label className="page-list-label" htmlFor="page-list-input">
+                Page numbers (comma-separated)
+              </label>
+              <input
+                id="page-list-input"
+                className="page-list-input"
+                value={pageListInput}
+                onChange={(event) => setPageListInput(event.currentTarget.value)}
+                placeholder="Example: 1, 3, 5"
+              />
+              <div className="tool-action-grid">
+                <button
+                  className="secondary-button"
+                  disabled={isLoading || !getPageNumbers().length}
+                  onClick={() => void applyPdfEdit(() => extractPdfPages(pdfBytes, getPageNumbers()))}
+                >
+                  Extract pages
+                </button>
+                <button
+                  className="secondary-button danger-button"
+                  disabled={isLoading || !getPageNumbers().length}
+                  onClick={() => void applyPdfEdit(() => deletePdfPages(pdfBytes, getPageNumbers()))}
+                >
+                  Delete pages
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading || !getPageNumbers().length}
+                  onClick={() => void applyPdfEdit(() => reorderPdfPages(pdfBytes, getPageNumbers()))}
+                >
+                  Reorder all pages
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={() => void applyPdfEdit(() => rotatePdfPage(pdfBytes, currentPage, 90))}
+                >
+                  <RotateCw size={15} /> Rotate current page
+                </button>
+              </div>
+              <p className="tool-help">
+                Reorder requires every page number exactly once. Page edits update the open document in memory; use Download PDF to save a copy.
+              </p>
+              <button className="primary-button" onClick={() => setActiveSection("Home")}>
+                Return to document
+              </button>
+            </div>
+          ) : (
+            <div className="tool-workspace-card">
+              <h2>Open a PDF first</h2>
+              <p>Choose a document to extract, delete, reorder or rotate pages.</p>
+              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+                Open PDF
+              </button>
+            </div>
+          )}
+          {error && <p className="file-error" role="alert">{error}</p>}
+        </section>
+      ) : activeSection === "Home" ? (
       <section className={pdfBytes ? "viewer-home" : "home"}>
         {!pdfBytes && (
           <>
