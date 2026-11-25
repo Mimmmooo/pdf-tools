@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileCheck2, FilePlus2, Moon, Sun, Upload, X } from "lucide-react";
 import { getInitialDarkMode } from "./theme";
-import { isPdfFile } from "./pdfFiles";
+import { isPdfFile, isPdfPath } from "./pdfFiles";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
 
@@ -15,6 +17,7 @@ export default function App() {
     ),
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [nativeDroppedPath, setNativeDroppedPath] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
 
@@ -23,16 +26,56 @@ export default function App() {
     window.localStorage.setItem(THEME_STORAGE_KEY, dark ? "dark" : "light");
   }, [dark]);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type !== "drop") return;
+
+        const path = event.payload.paths[0];
+        if (!path) return;
+
+        if (!isPdfPath(path)) {
+          setSelectedFile(null);
+          setNativeDroppedPath(null);
+          setError("Please choose a valid PDF file.");
+          return;
+        }
+
+        setSelectedFile(null);
+        setNativeDroppedPath(path);
+        setError("");
+      })
+      .then((stopListening) => {
+        if (cancelled) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+
   const acceptFile = (file: File | undefined) => {
     if (!file) return;
 
     if (!isPdfFile(file.name, file.type)) {
       setSelectedFile(null);
+      setNativeDroppedPath(null);
       setError("Please choose a valid PDF file.");
       return;
     }
 
     setSelectedFile(file);
+    setNativeDroppedPath(null);
     setError("");
   };
 
@@ -41,6 +84,9 @@ export default function App() {
     setIsDragging(false);
     acceptFile(event.dataTransfer.files[0]);
   };
+
+  const selectedName =
+    nativeDroppedPath?.split(/[\\/]/).pop() ?? selectedFile?.name;
 
   return (
     <main className="app">
@@ -115,19 +161,24 @@ export default function App() {
           </p>
         )}
 
-        {selectedFile && (
+        {selectedName && (
           <div className="selected-file" aria-live="polite">
             <FileCheck2 size={21} />
             <div className="selected-file-details">
-              <strong>{selectedFile.name}</strong>
+              <strong>{selectedName}</strong>
               <span>
-                {(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected
+                {selectedFile
+                  ? `${(selectedFile.size / 1024 / 1024).toFixed(2)} MB · PDF selected`
+                  : "PDF selected"}
               </span>
             </div>
             <button
               className="icon-button remove-file"
               aria-label="Clear selected PDF"
-              onClick={() => setSelectedFile(null)}
+              onClick={() => {
+                setSelectedFile(null);
+                setNativeDroppedPath(null);
+              }}
             >
               <X size={18} />
             </button>
