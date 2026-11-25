@@ -31,7 +31,7 @@ export function compareVersions(left: string, right: string): number {
     const match = value.replace(/^v/i, "").match(
       /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/,
     );
-    if (!match) throw new Error(\`Invalid version: \${value}\`);
+    if (!match) throw new Error("Invalid version: " + value);
     return {
       major: Number(match[1]),
       minor: Number(match[2]),
@@ -67,7 +67,7 @@ export async function fetchStableReleases(
     throw new Error(
       response.status === 403
         ? "GitHub rate limit reached. Try again later."
-        : \`GitHub release check failed (HTTP \${response.status}).\`,
+        : "GitHub release check failed (HTTP " + response.status + ").",
     );
   }
   const releases = (await response.json()) as AppRelease[];
