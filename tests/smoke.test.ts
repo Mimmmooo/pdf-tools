@@ -15,6 +15,7 @@ import {
   listPdfFormFields,
 } from "../src/pdfForms";
 import { removePdfMetadata } from "../src/pdfSecurity";
+import { imagesToPdf } from "../src/pdfConvert";
 import {
   deletePdfPages,
   extractPdfPages,
@@ -296,5 +297,38 @@ describe("PDF metadata sanitization", () => {
     expect(result.getTitle()).toBeUndefined();
     expect(result.getAuthor()).toBeUndefined();
     expect(result.getSubject()).toBeUndefined();
+  });
+});
+
+
+describe("image to PDF conversion", () => {
+  it("creates a PDF page for each PNG image", async () => {
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZ8AAAAASUVORK5CYII=",
+      ),
+      (character) => character.charCodeAt(0),
+    );
+    const converted = await imagesToPdf([
+      { name: "pixel.png", mimeType: "image/png", bytes: png },
+    ]);
+    const result = await PDFDocument.load(converted);
+    expect(result.getPageCount()).toBe(1);
+  });
+
+  it("rejects an empty image selection", async () => {
+    await expect(imagesToPdf([])).rejects.toThrow("at least one");
+  });
+
+  it("rejects unsupported image formats", async () => {
+    await expect(
+      imagesToPdf([
+        {
+          name: "animation.gif",
+          mimeType: "image/gif",
+          bytes: new Uint8Array([1, 2, 3]),
+        },
+      ]),
+    ).rejects.toThrow("not a supported");
   });
 });
