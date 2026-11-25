@@ -5,7 +5,19 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readFile } from "@tauri-apps/plugin-fs";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { FileCheck2, FilePlus2, Moon, Sun, Upload, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileCheck2,
+  FilePlus2,
+  Moon,
+  RotateCw,
+  Sun,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 
@@ -29,6 +41,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [zoom, setZoom] = useState(1.35);
+  const [rotation, setRotation] = useState(0);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -42,6 +57,9 @@ export default function App() {
     setNativeDroppedPath(path);
     setPdfBytes(null);
     setPageCount(0);
+    setCurrentPage(1);
+    setZoom(1.35);
+    setRotation(0);
 
     try {
       const bytes = await readFile(path);
@@ -108,6 +126,9 @@ export default function App() {
     setNativeDroppedPath(null);
     setPdfBytes(null);
     setPageCount(0);
+    setCurrentPage(1);
+    setZoom(1.35);
+    setRotation(0);
     setError("");
 
     try {
@@ -126,16 +147,18 @@ export default function App() {
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
     let renderTask: pdfjsLib.RenderTask | undefined;
 
-    const renderFirstPage = async () => {
+    const renderCurrentPage = async () => {
       try {
         loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
         const pdf = await loadingTask.promise;
         if (cancelled) return;
 
-        const page = await pdf.getPage(1);
+        setPageCount(pdf.numPages);
+        const pageNumber = Math.min(currentPage, pdf.numPages);
+        const page = await pdf.getPage(pageNumber);
         if (cancelled) return;
 
-        const viewport = page.getViewport({ scale: 1.35 });
+        const viewport = page.getViewport({ scale: zoom, rotation });
         const canvas = canvasRef.current;
         const context = canvas?.getContext("2d");
         if (!canvas || !context) {
@@ -148,7 +171,6 @@ export default function App() {
         await renderTask.promise;
 
         if (!cancelled) {
-          setPageCount(pdf.numPages);
           setIsLoading(false);
         }
       } catch (cause) {
@@ -163,14 +185,14 @@ export default function App() {
       }
     };
 
-    void renderFirstPage();
+    void renderCurrentPage();
 
     return () => {
       cancelled = true;
       renderTask?.cancel();
       void loadingTask?.destroy();
     };
-  }, [pdfBytes]);
+  }, [pdfBytes, currentPage, zoom, rotation]);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -186,6 +208,9 @@ export default function App() {
     setNativeDroppedPath(null);
     setPdfBytes(null);
     setPageCount(0);
+    setCurrentPage(1);
+    setZoom(1.35);
+    setRotation(0);
     setError("");
     setIsLoading(false);
   };
@@ -302,7 +327,54 @@ export default function App() {
               <div className="viewer-file-name">
                 <FileCheck2 size={18} />
                 <strong>{selectedName}</strong>
-                {pageCount > 0 && <span>1 / {pageCount}</span>}
+                {pageCount > 0 && (
+                  <div className="page-controls">
+                    <button
+                      className="icon-button compact-button"
+                      aria-label="Previous page"
+                      disabled={currentPage <= 1 || isLoading}
+                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <span>{currentPage} / {pageCount}</span>
+                    <button
+                      className="icon-button compact-button"
+                      aria-label="Next page"
+                      disabled={currentPage >= pageCount || isLoading}
+                      onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                )}
+                <div className="zoom-controls">
+                  <button
+                    className="icon-button compact-button"
+                    aria-label="Zoom out"
+                    disabled={zoom <= 0.5 || isLoading}
+                    onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))))}
+                  >
+                    <ZoomOut size={16} />
+                  </button>
+                  <span>{Math.round((zoom / 1.35) * 100)}%</span>
+                  <button
+                    className="icon-button compact-button"
+                    aria-label="Zoom in"
+                    disabled={zoom >= 3 || isLoading}
+                    onClick={() => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))))}
+                  >
+                    <ZoomIn size={16} />
+                  </button>
+                  <button
+                    className="icon-button compact-button"
+                    aria-label="Rotate page"
+                    disabled={isLoading}
+                    onClick={() => setRotation((value) => (value + 90) % 360)}
+                  >
+                    <RotateCw size={16} />
+                  </button>
+                </div>
               </div>
               <button
                 className="icon-button"
