@@ -24,6 +24,11 @@ import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
 import { findTextMatches } from "./pdfSearch";
 import {
+  addPageNumbers,
+  addTextAnnotation,
+  addWatermark,
+} from "./pdfAnnotations";
+import {
   deletePdfPages,
   extractPdfPages,
   mergePdfs,
@@ -73,6 +78,8 @@ export default function App() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [pageListInput, setPageListInput] = useState("");
+  const [watermarkText, setWatermarkText] = useState("CONFIDENTIAL");
+  const [annotationText, setAnnotationText] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -554,7 +561,87 @@ export default function App() {
         }}
       />
 
-      {activeSection === "Organize pages" ? (
+      {activeSection === "Edit & annotate" ? (
+        <section className="tool-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">EDIT & ANNOTATE</span>
+            <h1>Make your PDF your own</h1>
+            <p>Add a watermark, page numbers or a text note. Changes stay on your device.</p>
+          </div>
+          {pdfBytes ? (
+            <>
+              <div className="tool-workspace-card">
+                <h2>Add a watermark</h2>
+                <p>Stamp a subtle diagonal watermark across every page.</p>
+                <input
+                  className="page-list-input"
+                  value={watermarkText}
+                  onChange={(event) => setWatermarkText(event.currentTarget.value)}
+                  aria-label="Watermark text"
+                  placeholder="Watermark text"
+                />
+                <button
+                  className="primary-button"
+                  disabled={isLoading || !watermarkText.trim()}
+                  onClick={() =>
+                    void applyPdfEdit(() => addWatermark(pdfBytes, watermarkText))
+                  }
+                >
+                  Apply watermark
+                </button>
+              </div>
+              <div className="tool-workspace-card">
+                <h2>Add page numbers</h2>
+                <p>Adds “Page x of y” at the bottom of every page.</p>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={() => void applyPdfEdit(() => addPageNumbers(pdfBytes))}
+                >
+                  Add page numbers
+                </button>
+              </div>
+              <div className="tool-workspace-card">
+                <h2>Add a text note</h2>
+                <p>Place a text note near the bottom of the current page ({currentPage}).</p>
+                <input
+                  className="page-list-input"
+                  value={annotationText}
+                  onChange={(event) => setAnnotationText(event.currentTarget.value)}
+                  aria-label="Annotation text"
+                  placeholder="Write a note…"
+                />
+                <button
+                  className="primary-button"
+                  disabled={isLoading || !annotationText.trim()}
+                  onClick={() =>
+                    void applyPdfEdit(() =>
+                      addTextAnnotation(pdfBytes, currentPage, annotationText),
+                    )
+                  }
+                >
+                  Add note to page
+                </button>
+              </div>
+              <p className="tool-help">
+                These actions add content to the PDF itself. Keep an untouched original if you need to preserve a clean copy.
+              </p>
+              <button className="secondary-button" onClick={() => setActiveSection("Home")}>
+                Return to document
+              </button>
+            </>
+          ) : (
+            <div className="tool-workspace-card">
+              <h2>Open a PDF first</h2>
+              <p>Choose a document before adding watermarks, page numbers or notes.</p>
+              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+                Open PDF
+              </button>
+            </div>
+          )}
+          {error && <p className="file-error" role="alert">{error}</p>}
+        </section>
+      ) : activeSection === "Organize pages" ? (
         <section className="tool-workspace">
           <div className="tool-workspace-heading">
             <span className="eyebrow">PAGE MANAGEMENT</span>
