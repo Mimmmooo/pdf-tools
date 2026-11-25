@@ -81,11 +81,15 @@ describe("findTextMatches", () => {
   });
 
   it("finds multiple matches on one page", () => {
-    expect(findTextMatches("PDF tools help with PDF files", "pdf", 2)).toHaveLength(2);
+    expect(
+      findTextMatches("PDF tools help with PDF files", "pdf", 2),
+    ).toHaveLength(2);
   });
 
   it("normalizes whitespace before matching", () => {
-    expect(findTextMatches("Search   across\nlines", "across lines", 4)).toHaveLength(1);
+    expect(
+      findTextMatches("Search   across\nlines", "across lines", 4),
+    ).toHaveLength(1);
   });
 
   it("returns no matches for blank queries or missing text", () => {
@@ -142,7 +146,9 @@ describe("PDF page operations", () => {
   });
 
   it("does not allow deleting every page", async () => {
-    await expect(deletePdfPages(await createTestPdf(2), [1, 2])).rejects.toThrow(
+    await expect(
+      deletePdfPages(await createTestPdf(2), [1, 2]),
+    ).rejects.toThrow(
       "at least one page",
     );
   });
