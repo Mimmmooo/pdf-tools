@@ -21,12 +21,12 @@
 | 6 Convert | not-started | 0/5 |
 | 7 Optimize & Security | not-started | 0/4 |
 | 8 OCR | not-started | 0/3 |
-| 9 Polish & Hardening | not-started | 0/7 |
+| 9 Polish & Hardening | in-progress | 2/7 |
 
 ## In Progress (resume here)
 - Task: PDF viewer search, local download, and page-management operations
 - Branch: autodev/pdfjs-first-page-viewer
-- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, lazy-loaded page thumbnails, PDF outline navigation, and selectable page-text extraction/copy. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Convert supports PNG/JPEG-to-PDF, PDF text export, and current-page PNG export. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- State: The viewer supports page navigation, zoom, rotation, full-document text search with page-result navigation, keyboard shortcuts, lazy-loaded page thumbnails, PDF outline navigation, and selectable page-text extraction/copy. The Updates workspace checks GitHub Releases only on explicit user action, displays update-available confirmation, selects platform installers, records local version changes, and offers older release installers for manual rollback. Tagged release publishing and release history instructions are in place. The modern workspace includes grouped navigation and responsive layouts. Organize Pages supports merging PDFs, extracting pages, deleting pages, reordering pages, and rotating a selected page using pdf-lib. Edit & Annotate supports text watermarks, page numbering, and page text notes. Forms & Signing detects common AcroForm text, checkbox and choice fields, supports batch filling and flattening. Security tools remove the document Info dictionary and XMP metadata, with a clear warning that this is not content redaction. Convert supports PNG/JPEG-to-PDF, PDF text export, and current-page PNG export. Automated tests cover search, page operations, annotations, forms, metadata sanitization and image conversion. Edits remain local and can be downloaded as a copy. Cross-platform CI currently fails before runner steps start and exposes no logs; manual GUI testing is deferred until a laptop is available. The repository is private, so unauthenticated installed clients need a public release feed or secure authenticated distribution service.
 - Next concrete step: Validate the viewer and page-operation tests on Ubuntu, Windows, and macOS; then add tool search, Save As/print dialogs, OCR, visible-content redaction, digital certificate signing, PDF/A, operation undo/history, and signed one-click updates with automatic rollback. The current source repo is private, so unauthenticated release checks will need a public release feed or a secure authenticated distribution service.
 
 ## Next Up (queue, in order)
@@ -34,6 +34,7 @@
 2. Complete signed native update installation and safe rollback after the owner creates and securely stores a Tauri updater signing key.
 3. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
 4. Add Save As and printing through native OS dialogs.
+5. Add split-by-range, page drag-reordering, undo history, and batch operations.
 6. Keep automatic hourly development paused unless the owner explicitly resumes it.
 
 ## Completed Log (newest first)
