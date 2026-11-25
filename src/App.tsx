@@ -30,6 +30,7 @@ import {
 } from "./pdfForms";
 import type { PdfFormFieldInfo } from "./pdfForms";
 import { removePdfMetadata } from "./pdfSecurity";
+import { imagesToPdf } from "./pdfConvert";
 import {
   addPageNumbers,
   addTextAnnotation,
@@ -50,6 +51,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mergeInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSequence = useRef(0);
@@ -393,6 +395,99 @@ export default function App() {
     }
   };
 
+  const handleImageFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      const images = await Promise.all(
+        Array.from(files).map(async (file) => ({
+          name: file.name,
+          mimeType: file.type,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        })),
+      );
+      const converted = await imagesToPdf(images);
+      const outputFile = new File(
+        [toArrayBuffer(converted)],
+        "images-converted.pdf",
+        { type: "application/pdf" },
+      );
+      setSelectedFile(outputFile);
+      setNativeDroppedPath(null);
+      setPdfBytes(converted);
+      setCurrentPage(1);
+      setActiveSection("Home");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not convert these images.",
+      );
+    } finally {
+      setIsLoading(false);
+      if (imageInputRef.current) imageInputRef.current.value = "";
+    }
+  };
+
+  const exportPdfText = async () => {
+    if (!pdfBytes) return;
+    setIsLoading(true);
+    setError("");
+    let loadingTask: pdfjsLib.PDFDocumentLoadingTask | undefined;
+    try {
+      loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+      const pdf = await loadingTask.promise;
+      const pages: string[] = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        pages.push(
+          content.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ")
+            .trim(),
+        );
+      }
+      const text = pages
+        .map((page, index) => `--- Page ${index + 1} ---\\n${page}`)
+        .join("\\n\\n");
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${(selectedName ?? "document").replace(/\\.pdf$/i, "")}.txt`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not export PDF text.",
+      );
+    } finally {
+      try {
+        await loadingTask?.destroy();
+      } catch {
+        // The PDF task may already be closed after an export error.
+      }
+      setIsLoading(false);
+    }
+  };
+
+  const exportCurrentPageAsPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !selectedName) return;
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setError("Could not export this page as an image.");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${selectedName.replace(/\\.pdf$/i, "")}-page-${currentPage}.png`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    }, "image/png");
+  };
+
   const getPageNumbers = () =>
     pageListInput
       .split(",")
@@ -609,7 +704,66 @@ export default function App() {
         }}
       />
 
-      {activeSection === "Security" ? (
+      {activeSection === "Convert PDF" ? (
+        <section className="tool-workspace">
+          <div className="tool-workspace-heading">
+            <span className="eyebrow">FILE CONVERSION</span>
+            <h1>Convert documents and images</h1>
+            <p>Convert common image formats into a PDF, or export readable PDF content locally.</p>
+          </div>
+          <div className="tool-workspace-card">
+            <h2>Images to PDF</h2>
+            <p>Combine PNG and JPEG images into a multi-page PDF.</p>
+            <input
+              ref={imageInputRef}
+              className="file-input"
+              type="file"
+              accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+              multiple
+              aria-label="Choose images to convert to PDF"
+              onChange={(event) => void handleImageFiles(event.currentTarget.files)}
+            />
+            <button
+              className="primary-button"
+              disabled={isLoading}
+              onClick={() => imageInputRef.current?.click()}
+            >
+              Choose images
+            </button>
+          </div>
+          {pdfBytes ? (
+            <div className="tool-workspace-card">
+              <h2>Export current PDF</h2>
+              <p>{selectedName} · {pageCount} pages</p>
+              <div className="tool-action-grid">
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={() => void exportPdfText()}
+                >
+                  Export all text (.txt)
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={isLoading}
+                  onClick={exportCurrentPageAsPng}
+                >
+                  Export current page (.png)
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="tool-workspace-card">
+              <h2>Open a PDF to convert it</h2>
+              <p>Text and page image export are available after opening a PDF.</p>
+              <button className="secondary-button" onClick={() => fileInputRef.current?.click()}>
+                Open PDF
+              </button>
+            </div>
+          )}
+          {error && <p className="file-error" role="alert">{error}</p>}
+        </section>
+      ) : activeSection === "Security" ? (
         <section className="tool-workspace">
           <div className="tool-workspace-heading">
             <span className="eyebrow">DOCUMENT PRIVACY</span>
