@@ -17,7 +17,9 @@ export default function App() {
     ),
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [nativeDroppedPath, setNativeDroppedPath] = useState<string | null>(null);
+  const [nativeDroppedPath, setNativeDroppedPath] = useState<
+    string | null
+  >(null);
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
 
