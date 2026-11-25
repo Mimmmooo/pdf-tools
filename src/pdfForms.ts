@@ -73,7 +73,7 @@ export async function fillPdfFormFields(
       if (value === "true") field.check();
       else field.uncheck();
     } else if (field.select) {
-      field.select(value);
+      if (value) field.select(value);
     } else {
       throw new Error(`The field “${name}” cannot be edited by this tool.`);
     }
