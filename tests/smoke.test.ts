@@ -10,6 +10,7 @@ import {
 } from "../src/pdfAnnotations";
 import {
   fillPdfFormField,
+  fillPdfFormFields,
   flattenPdfForm,
   listPdfFormFields,
 } from "../src/pdfForms";
@@ -238,15 +239,22 @@ describe("PDF forms", () => {
   it("discovers text and checkbox fields", async () => {
     const fields = await listPdfFormFields(await createFormPdf());
     expect(fields).toEqual([
-      { name: "contact.name", type: "text", options: [] },
-      { name: "contact.consent", type: "checkbox", options: [] },
+      { name: "contact.name", type: "text", options: [], value: "" },
+      {
+        name: "contact.consent",
+        type: "checkbox",
+        options: [],
+        value: "false",
+      },
     ]);
   });
 
   it("fills text fields and checks checkboxes", async () => {
     let bytes = await createFormPdf();
-    bytes = await fillPdfFormField(bytes, "contact.name", "Ada Lovelace");
-    bytes = await fillPdfFormField(bytes, "contact.consent", "true");
+    bytes = await fillPdfFormFields(bytes, {
+      "contact.name": "Ada Lovelace",
+      "contact.consent": "true",
+    });
     const document = await PDFDocument.load(bytes);
     const form = document.getForm();
     expect(form.getTextField("contact.name").getText()).toBe("Ada Lovelace");
