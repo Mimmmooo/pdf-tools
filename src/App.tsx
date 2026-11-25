@@ -35,7 +35,9 @@ export default function App() {
     ),
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [nativeDroppedPath, setNativeDroppedPath] = useState<string | null>(null);
+  const [nativeDroppedPath, setNativeDroppedPath] = useState<
+    string | null
+  >(null);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState("");
@@ -233,14 +235,18 @@ export default function App() {
         <nav className="side-nav" aria-label="Main navigation">
           <span className="nav-label">WORKSPACE</span>
           <button
-            className={activeSection === "Home" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Home" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Home")}
           >
             <FilePlus2 size={17} />
             Home
           </button>
           <button
-            className={activeSection === "Recent" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Recent" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Recent")}
           >
             <FileCheck2 size={17} />
@@ -275,7 +281,9 @@ export default function App() {
             Convert PDF
           </button>
           <button
-            className={activeSection === "Security" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Security" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Security")}
           >
             <FileCheck2 size={17} />
@@ -418,7 +426,9 @@ export default function App() {
                       className="icon-button compact-button"
                       aria-label="Previous page"
                       disabled={currentPage <= 1 || isLoading}
-                      onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                      onClick={() =>
+                        setCurrentPage((page) => Math.max(1, page - 1))
+                      }
                     >
                       <ChevronLeft size={16} />
                     </button>
