@@ -153,6 +153,10 @@ p {
   color: #dc2626 !important;
 }
 
+.loading-status {
+  margin: 14px 0 0;
+}
+
 .selected-file {
   display: flex;
   align-items: center;
@@ -196,9 +200,97 @@ p {
   margin-top: 22px;
 }
 
+.viewer-home {
+  width: min(1200px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 28px 0 48px;
+  flex: 1;
+}
+
+.pdf-viewer {
+  overflow: hidden;
+  border: 1px solid #dbe3ef;
+  border-radius: 14px;
+  background: #e9eef6;
+}
+
+.dark .pdf-viewer {
+  border-color: #334155;
+  background: #182337;
+}
+
+.viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #dbe3ef;
+  background: #fff;
+}
+
+.dark .viewer-toolbar {
+  border-color: #334155;
+  background: #101827;
+}
+
+.viewer-file-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.viewer-file-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-file-name span {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.page-stage {
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+  max-height: calc(100vh - 190px);
+  padding: 24px;
+}
+
+.page-stage canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: white;
+  box-shadow: 0 4px 18px rgb(15 23 42 / 14%);
+}
+
+.dark .page-stage {
+  background: #182337;
+}
+
 footer {
   text-align: center;
   padding: 20px;
   color: #94a3b8;
   font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  header {
+    padding: 0 16px;
+  }
+
+  .viewer-home {
+    width: calc(100% - 20px);
+    padding-top: 16px;
+  }
+
+  .page-stage {
+    padding: 12px;
+  }
 }
