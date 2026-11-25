@@ -253,13 +253,17 @@ export default function App() {
         const text = content.items
           .map((item) => ("str" in item ? item.str : ""))
           .join(" ");
-        results.push(...findTextMatches(text, query, pageNumber, 5000 - results.length));
+        results.push(
+          ...findTextMatches(text, query, pageNumber, 5000 - results.length),
+        );
         if (results.length >= 5000) break;
       }
 
       if (sequence === searchSequence.current) {
         setSearchResults(results);
-        if (results.length === 0) setSearchError("No matches found in this document.");
+        if (results.length === 0) {
+          setSearchError("No matches found in this document.");
+        }
       }
     } catch (cause) {
       if (sequence === searchSequence.current) {
@@ -322,9 +326,13 @@ export default function App() {
         }),
       );
       const mergedBytes = await mergePdfs(documents);
-      const mergedFile = new File([toArrayBuffer(mergedBytes)], "merged-document.pdf", {
-        type: "application/pdf",
-      });
+      const mergedFile = new File(
+        [toArrayBuffer(mergedBytes)],
+        "merged-document.pdf",
+        {
+          type: "application/pdf",
+        },
+      );
       setSelectedFile(mergedFile);
       setNativeDroppedPath(null);
       setPdfBytes(mergedBytes);
@@ -349,7 +357,9 @@ export default function App() {
 
   const downloadOriginal = () => {
     if (!pdfBytes || !selectedName) return;
-    const blob = new Blob([toArrayBuffer(pdfBytes)], { type: "application/pdf" });
+    const blob = new Blob([toArrayBuffer(pdfBytes)], {
+      type: "application/pdf",
+    });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -549,7 +559,10 @@ export default function App() {
           <div className="tool-workspace-heading">
             <span className="eyebrow">PAGE MANAGEMENT</span>
             <h1>Organize your PDF</h1>
-            <p>Merge files, extract or remove pages, change page order and rotate pages.</p>
+            <p>
+              Merge files, extract or remove pages, change page order and rotate
+              pages.
+            </p>
           </div>
           <div className="tool-workspace-card">
             <h2>Merge PDF files</h2>
@@ -561,7 +574,9 @@ export default function App() {
               accept=".pdf,application/pdf"
               multiple
               aria-label="Choose PDF files to merge"
-              onChange={(event) => void handleMergeFiles(event.currentTarget.files)}
+              onChange={(event) =>
+                void handleMergeFiles(event.currentTarget.files)
+              }
             />
             <button
               className="primary-button"
@@ -582,7 +597,9 @@ export default function App() {
                 id="page-list-input"
                 className="page-list-input"
                 value={pageListInput}
-                onChange={(event) => setPageListInput(event.currentTarget.value)}
+                onChange={(event) =>
+                  setPageListInput(event.currentTarget.value)
+                }
                 placeholder="Example: 1, 3, 5"
               />
               <div className="tool-action-grid">
@@ -632,18 +649,27 @@ export default function App() {
                 </button>
               </div>
               <p className="tool-help">
-                Reorder requires every page number exactly once. Page edits update
-                the open document in memory; use Download PDF to save a copy.
+                Reorder requires every page number exactly once. Page edits
+                update the open document in memory; use Download PDF to save a
+                copy.
               </p>
-              <button className="primary-button" onClick={() => setActiveSection("Home")}>
+              <button
+                className="primary-button"
+                onClick={() => setActiveSection("Home")}
+              >
                 Return to document
               </button>
             </div>
           ) : (
             <div className="tool-workspace-card">
               <h2>Open a PDF first</h2>
-              <p>Choose a document to extract, delete, reorder or rotate pages.</p>
-              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+              <p>
+                Choose a document to extract, delete, reorder or rotate pages.
+              </p>
+              <button
+                className="primary-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 Open PDF
               </button>
             </div>
@@ -826,7 +852,9 @@ export default function App() {
                 <input
                   ref={searchInputRef}
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                  onChange={(event) =>
+                    setSearchQuery(event.currentTarget.value)
+                  }
                   placeholder="Find text in this PDF…"
                   aria-label="Find text in this PDF"
                 />
@@ -838,7 +866,11 @@ export default function App() {
                   {isSearching ? "Searching…" : "Find"}
                 </button>
               </form>
-              {searchError && <p className="search-feedback" role="status">{searchError}</p>}
+              {searchError && (
+                <p className="search-feedback" role="status">
+                  {searchError}
+                </p>
+              )}
               {searchResults.length > 0 && (
                 <div className="search-results" aria-live="polite">
                   <strong>
