@@ -248,21 +248,27 @@ export default function App() {
           </button>
           <span className="nav-label">PDF TOOLS</span>
           <button
-            className={activeSection === "Organize pages" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Organize pages" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Organize pages")}
           >
             <Upload size={17} />
             Organize pages
           </button>
           <button
-            className={activeSection === "Edit & annotate" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Edit & annotate" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Edit & annotate")}
           >
             <FileCheck2 size={17} />
             Edit & annotate
           </button>
           <button
-            className={activeSection === "Convert PDF" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "Convert PDF" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("Convert PDF")}
           >
             <FilePlus2 size={17} />
@@ -276,7 +282,9 @@ export default function App() {
             Security
           </button>
           <button
-            className={activeSection === "OCR & scan" ? "nav-item active" : "nav-item"}
+            className={
+              activeSection === "OCR & scan" ? "nav-item active" : "nav-item"
+            }
             onClick={() => setActiveSection("OCR & scan")}
           >
             <FilePlus2 size={17} />
@@ -421,7 +429,9 @@ export default function App() {
                       className="icon-button compact-button"
                       aria-label="Next page"
                       disabled={currentPage >= pageCount || isLoading}
-                      onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                      onClick={() =>
+                        setCurrentPage((page) => Math.min(pageCount, page + 1))
+                      }
                     >
                       <ChevronRight size={16} />
                     </button>
@@ -432,7 +442,11 @@ export default function App() {
                     className="icon-button compact-button"
                     aria-label="Zoom out"
                     disabled={zoom <= 0.5 || isLoading}
-                    onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.25).toFixed(2))))}
+                    onClick={() =>
+                      setZoom((value) =>
+                        Math.max(0.5, Number((value - 0.25).toFixed(2))),
+                      )
+                    }
                   >
                     <ZoomOut size={16} />
                   </button>
@@ -441,7 +455,11 @@ export default function App() {
                     className="icon-button compact-button"
                     aria-label="Zoom in"
                     disabled={zoom >= 3 || isLoading}
-                    onClick={() => setZoom((value) => Math.min(3, Number((value + 0.25).toFixed(2))))}
+                    onClick={() =>
+                      setZoom((value) =>
+                        Math.min(3, Number((value + 0.25).toFixed(2))),
+                      )
+                    }
                   >
                     <ZoomIn size={16} />
                   </button>
