@@ -768,7 +768,9 @@ export default function App() {
                 <button
                   className="secondary-button"
                   disabled={isLoading || formFields.length === 0}
-                  onClick={() => void applyPdfEdit(() => flattenPdfForm(pdfBytes))}
+                  onClick={() =>
+                    void applyPdfEdit(() => flattenPdfForm(pdfBytes))
+                  }
                 >
                   Flatten form fields
                 </button>
@@ -778,7 +780,10 @@ export default function App() {
             <div className="tool-workspace-card">
               <h2>Open a PDF first</h2>
               <p>Choose a fillable PDF form to see and edit its fields.</p>
-              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+              <button
+                className="primary-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 Open PDF
               </button>
             </div>
@@ -876,7 +881,8 @@ export default function App() {
             <div className="tool-workspace-card">
               <h2>Open a PDF first</h2>
               <p>
-                Choose a document before adding watermarks, page numbers or notes.
+                Choose a document before adding watermarks, page numbers or
+                notes.
               </p>
               <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
                 Open PDF
