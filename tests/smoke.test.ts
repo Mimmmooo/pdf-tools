@@ -14,6 +14,7 @@ import {
   flattenPdfForm,
   listPdfFormFields,
 } from "../src/pdfForms";
+import { removePdfMetadata } from "../src/pdfSecurity";
 import {
   deletePdfPages,
   extractPdfPages,
@@ -279,5 +280,21 @@ describe("PDF forms", () => {
     await expect(
       fillPdfFormField(await document.save(), "submit", "go"),
     ).rejects.toThrow("cannot be edited");
+  });
+});
+
+
+describe("PDF metadata sanitization", () => {
+  it("removes document information metadata", async () => {
+    const document = await PDFDocument.create();
+    document.addPage();
+    document.setTitle("Private title");
+    document.setAuthor("Private author");
+    document.setSubject("Private subject");
+    const sanitized = await removePdfMetadata(await document.save());
+    const result = await PDFDocument.load(sanitized);
+    expect(result.getTitle()).toBeUndefined();
+    expect(result.getAuthor()).toBeUndefined();
+    expect(result.getSubject()).toBeUndefined();
   });
 });
