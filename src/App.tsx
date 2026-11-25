@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { getInitialDarkMode } from "./theme";
 import { isPdfFile, isPdfPath } from "./pdfFiles";
+import { findTextMatches } from "./pdfSearch";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
 
@@ -65,6 +66,9 @@ export default function App() {
 
   const openNativePdf = useCallback(async (path: string) => {
     setIsLoading(true);
+    searchSequence.current += 1;
+    setSearchResults([]);
+    setSearchError("");
     setError("");
     setSelectedFile(null);
     setNativeDroppedPath(path);
@@ -136,6 +140,9 @@ export default function App() {
       return;
     }
 
+    searchSequence.current += 1;
+    setSearchResults([]);
+    setSearchError("");
     setIsLoading(true);
     setSelectedFile(file);
     setNativeDroppedPath(null);
@@ -230,21 +237,9 @@ export default function App() {
         const content = await page.getTextContent();
         const text = content.items
           .map((item) => ("str" in item ? item.str : ""))
-          .join(" ")
-          .replace(/\\s+/g, " ")
-          .trim();
-        const lowerText = text.toLocaleLowerCase();
-        let position = lowerText.indexOf(query);
-
-        while (position !== -1) {
-          const start = Math.max(0, position - 65);
-          const end = Math.min(text.length, position + query.length + 95);
-          results.push({
-            page: pageNumber,
-            snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
-          });
-          position = lowerText.indexOf(query, position + query.length);
-        }
+          .join(" ");
+        results.push(...findTextMatches(text, query, pageNumber, 5000 - results.length));
+        if (results.length >= 5000) break;
       }
 
       if (sequence === searchSequence.current) {
