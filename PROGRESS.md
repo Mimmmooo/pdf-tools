@@ -26,11 +26,11 @@
 ## In Progress (resume here)
 - Task: PDF.js first-page rendering with browser file selection and scoped Tauri desktop file access
 - Branch: autodev/pdfjs-first-page-viewer
-- State: PDF.js renders the selected page from browser file-picker/drop or native Tauri desktop drop. The arbitrary 100 MB cap has been removed. Native file access remains scoped to a PDF path delivered by Tauri's trusted drop event. Page navigation, zoom in/out, and page rotation controls are now implemented on the viewer branch. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
+- State: PDF.js viewer supports page navigation, zoom and rotation. The app shell has been redesigned with a grouped sidebar, workspace navigation, quick-tool cards, document toolbar, responsive layout, dark/light appearance and local/offline status. Tool destinations are labelled as in-progress until their functionality is implemented. Cross-platform CI is validating the latest changes; manual GUI testing is deferred until a laptop is available.
 - Next concrete step: Get the viewer and controls through all three CI jobs, then add document search, text selection/copy, thumbnails, outline navigation, and robust loading/cancellation tests.
 
 ## Next Up (queue, in order)
-1. Add document search, text selection/copy, thumbnails, and outline navigation.
+1. Add functional tool search, document search, text selection/copy, thumbnails, and outline navigation.
 2. Add loading/error and memory cleanup tests; verify large PDFs do not freeze the UI.
 3. Add Save As and printing through native OS dialogs.
 4. Begin page operations: merge, split, extract, reorder, rotate, and delete.
