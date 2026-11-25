@@ -621,13 +621,16 @@ export default function App() {
               <div className="tool-workspace-card">
                 <h2>Remove PDF metadata</h2>
                 <p>
-                  Removes the document information dictionary and embedded XMP metadata,
+                  Removes the document information dictionary and embedded XMP
+                  metadata,
                   including author, title and subject fields.
                 </p>
                 <button
                   className="primary-button"
                   disabled={isLoading}
-                  onClick={() => void applyPdfEdit(() => removePdfMetadata(pdfBytes))}
+                  onClick={() =>
+                    void applyPdfEdit(() => removePdfMetadata(pdfBytes))
+                  }
                 >
                   Remove metadata
                 </button>
@@ -635,19 +638,23 @@ export default function App() {
               <div className="tool-workspace-card">
                 <h2>Flatten interactive form fields</h2>
                 <p>
-                  Turns form field appearances into page content so the fields can no
+                  Turns form field appearances into page content so the fields can
+                  no
                   longer be edited as interactive controls.
                 </p>
                 <button
                   className="secondary-button"
                   disabled={isLoading}
-                  onClick={() => void applyPdfEdit(() => flattenPdfForm(pdfBytes))}
+                  onClick={() =>
+                    void applyPdfEdit(() => flattenPdfForm(pdfBytes))
+                  }
                 >
                   Flatten form fields
                 </button>
               </div>
               <p className="tool-help">
-                Metadata removal is not content redaction. It does not hide visible text,
+                Metadata removal is not content redaction. It does not hide
+                visible text,
                 images or sensitive information printed on the pages.
               </p>
             </>
@@ -655,7 +662,10 @@ export default function App() {
             <div className="tool-workspace-card">
               <h2>Open a PDF first</h2>
               <p>Choose a PDF to inspect and remove its document metadata.</p>
-              <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
+              <button
+                className="primary-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
                 Open PDF
               </button>
             </div>
@@ -667,7 +677,10 @@ export default function App() {
           <div className="tool-workspace-heading">
             <span className="eyebrow">FORMS & SIGNING</span>
             <h1>Fill interactive PDF forms</h1>
-            <p>Enter form values locally, then flatten fields when you are ready to share a completed copy.</p>
+            <p>
+              Enter form values locally, then flatten fields when you are ready
+              to share a completed copy.
+            </p>
           </div>
           {pdfBytes ? (
             <div className="tool-workspace-card">
@@ -715,7 +728,9 @@ export default function App() {
                         >
                           <option value="">Choose an option</option>
                           {field.options.map((option) => (
-                            <option key={option} value={option}>{option}</option>
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
                           ))}
                         </select>
                       ) : (
@@ -728,7 +743,10 @@ export default function App() {
               <div className="tool-action-grid">
                 <button
                   className="primary-button"
-                  disabled={isLoading || !formFields.some((field) => field.type !== "unsupported")}
+                  disabled={
+                    isLoading ||
+                    !formFields.some((field) => field.type !== "unsupported")
+                  }
                   onClick={() =>
                     void applyPdfEdit(() =>
                       fillPdfFormFields(
@@ -772,7 +790,10 @@ export default function App() {
           <div className="tool-workspace-heading">
             <span className="eyebrow">EDIT & ANNOTATE</span>
             <h1>Make your PDF your own</h1>
-            <p>Add a watermark, page numbers or a text note. Changes stay on your device.</p>
+            <p>
+              Add a watermark, page numbers or a text note. Changes stay on your
+              device.
+            </p>
           </div>
           {pdfBytes ? (
             <>
@@ -782,7 +803,9 @@ export default function App() {
                 <input
                   className="page-list-input"
                   value={watermarkText}
-                  onChange={(event) => setWatermarkText(event.currentTarget.value)}
+                  onChange={(event) =>
+                    setWatermarkText(event.currentTarget.value)
+                  }
                   aria-label="Watermark text"
                   placeholder="Watermark text"
                 />
@@ -790,7 +813,9 @@ export default function App() {
                   className="primary-button"
                   disabled={isLoading || !watermarkText.trim()}
                   onClick={() =>
-                    void applyPdfEdit(() => addWatermark(pdfBytes, watermarkText))
+                    void applyPdfEdit(() =>
+                      addWatermark(pdfBytes, watermarkText)
+                    )
                   }
                 >
                   Apply watermark
@@ -802,18 +827,25 @@ export default function App() {
                 <button
                   className="secondary-button"
                   disabled={isLoading}
-                  onClick={() => void applyPdfEdit(() => addPageNumbers(pdfBytes))}
+                  onClick={() =>
+                    void applyPdfEdit(() => addPageNumbers(pdfBytes))
+                  }
                 >
                   Add page numbers
                 </button>
               </div>
               <div className="tool-workspace-card">
                 <h2>Add a text note</h2>
-                <p>Place a text note near the bottom of the current page ({currentPage}).</p>
+                <p>
+                  Place a text note near the bottom of the current page (
+                  {currentPage}).
+                </p>
                 <input
                   className="page-list-input"
                   value={annotationText}
-                  onChange={(event) => setAnnotationText(event.currentTarget.value)}
+                  onChange={(event) =>
+                    setAnnotationText(event.currentTarget.value)
+                  }
                   aria-label="Annotation text"
                   placeholder="Write a note…"
                 />
@@ -830,16 +862,22 @@ export default function App() {
                 </button>
               </div>
               <p className="tool-help">
-                These actions add content to the PDF itself. Keep an untouched original if you need to preserve a clean copy.
+                These actions add content to the PDF itself. Keep an untouched
+                original if you need to preserve a clean copy.
               </p>
-              <button className="secondary-button" onClick={() => setActiveSection("Home")}>
+              <button
+                className="secondary-button"
+                onClick={() => setActiveSection("Home")}
+              >
                 Return to document
               </button>
             </>
           ) : (
             <div className="tool-workspace-card">
               <h2>Open a PDF first</h2>
-              <p>Choose a document before adding watermarks, page numbers or notes.</p>
+              <p>
+                Choose a document before adding watermarks, page numbers or notes.
+              </p>
               <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
                 Open PDF
               </button>
@@ -1077,7 +1115,11 @@ export default function App() {
                       aria-label="Current PDF page"
                       onChange={(event) => {
                         const page = Number(event.currentTarget.value);
-                        if (Number.isInteger(page) && page >= 1 && page <= pageCount) {
+                        if (
+                          Number.isInteger(page) &&
+                          page >= 1 &&
+                          page <= pageCount
+                        ) {
                           setCurrentPage(page);
                         }
                       }}
