@@ -1,0 +1,45 @@
+name: Repair Prettier Formatting
+
+on:
+  push:
+    branches:
+      - autodev/pdfjs-first-page-viewer
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: prettier-repair-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: autodev/pdfjs-first-page-viewer
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install formatter dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Format TypeScript sources
+        run: npx prettier --write "src/**/*.{ts,tsx}" package.json vite.config.ts
+      - name: Commit formatting repair
+        run: |
+          if git diff --quiet; then
+            echo "No formatting changes were needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src package.json vite.config.ts
+          git commit -m "style: apply Prettier formatting"
+          git push origin HEAD:autodev/pdfjs-first-page-viewer
+      - name: Dispatch full cross-platform CI for formatted head
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ci.yml --ref autodev/pdfjs-first-page-viewer
