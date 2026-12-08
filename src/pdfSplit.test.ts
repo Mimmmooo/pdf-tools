@@ -5,7 +5,7 @@ import { splitPdfByPageRanges } from "./pdfSplit";
 async function createPdf(pageCount: number): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   for (let page = 0; page < pageCount; page += 1) {
-    document.addPage([300, 400]);
+    document.addPage([300 + page, 400]);
   }
   return document.save();
 }
@@ -22,15 +22,14 @@ describe("splitPdfByPageRanges", () => {
     expect(second.getPageCount()).toBe(2);
   });
 
-  it("preserves the requested page order and removes duplicates", async () => {
+  it("preserves page order and removes duplicate page numbers", async () => {
     const source = await createPdf(4);
     const [output] = await splitPdfByPageRanges(source, ["3, 1, 3-4"]);
     const extracted = await PDFDocument.load(output);
 
-    expect(extracted.getPageCount()).toBe(3);
-    expect(extracted.getPages().map((page) => page.getWidth())).toEqual([
-      300, 300, 300,
-    ]);
+    expect(
+      extracted.getPages().map((page) => page.getWidth()),
+    ).toEqual([302, 300, 303]);
   });
 
   it("rejects an empty selection list", async () => {
