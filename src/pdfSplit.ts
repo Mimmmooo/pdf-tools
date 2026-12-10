@@ -12,27 +12,40 @@ export async function splitPdfByPageRanges(
   sourceBytes: Uint8Array,
   selections: string[],
 ): Promise<Uint8Array[]> {
-  if (selections.length === 0) {
+  if (!(sourceBytes instanceof Uint8Array) || sourceBytes.byteLength === 0) {
+    throw new Error("Choose a non-empty PDF before splitting.");
+  }
+  if (!Array.isArray(selections) || selections.length === 0) {
     throw new Error("Enter at least one page range to split.");
+  }
+  if (
+    selections.some(
+      (selection) => typeof selection !== "string" || !selection.trim(),
+    )
+  ) {
+    throw new Error("Each page range must contain a page number or range.");
   }
 
   const source = await PDFDocument.load(sourceBytes);
   const pageCount = source.getPageCount();
-
-  return Promise.all(
-    selections.map(async (selection) => {
-      const pageNumbers = parsePageRanges(selection, pageCount);
-      const output = await PDFDocument.create();
-      const copiedPages = await output.copyPages(
-        source,
-        pageNumbers.map((pageNumber) => pageNumber - 1),
-      );
-
-      for (const page of copiedPages) {
-        output.addPage(page);
-      }
-
-      return output.save();
-    }),
+  const parsedSelections = selections.map((selection) =>
+    parsePageRanges(selection, pageCount),
   );
+
+  const outputs: Uint8Array[] = [];
+  for (const pageNumbers of parsedSelections) {
+    const output = await PDFDocument.create();
+    const copiedPages = await output.copyPages(
+      source,
+      pageNumbers.map((pageNumber) => pageNumber - 1),
+    );
+
+    for (const page of copiedPages) {
+      output.addPage(page);
+    }
+
+    outputs.push(await output.save());
+  }
+
+  return outputs;
 }
