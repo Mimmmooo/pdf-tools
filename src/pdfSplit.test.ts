@@ -27,9 +27,11 @@ describe("splitPdfByPageRanges", () => {
     const [output] = await splitPdfByPageRanges(source, ["3, 1, 3-4"]);
     const extracted = await PDFDocument.load(output);
 
-    expect(
-      extracted.getPages().map((page) => page.getWidth()),
-    ).toEqual([302, 300, 303]);
+    expect(extracted.getPages().map((page) => page.getWidth())).toEqual([
+      302,
+      300,
+      303,
+    ]);
   });
 
   it("rejects an empty selection list", async () => {
