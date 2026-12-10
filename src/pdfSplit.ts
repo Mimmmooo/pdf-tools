@@ -8,6 +8,26 @@ import { parsePageRanges } from "./pdfPageRanges";
  * Each returned Uint8Array is a complete PDF and remains entirely in memory;
  * callers can save it with the normal OS file workflow.
  */
+function copyDocumentMetadata(source: PDFDocument, output: PDFDocument): void {
+  const title = source.getTitle();
+  const author = source.getAuthor();
+  const subject = source.getSubject();
+  const keywords = source.getKeywords();
+  const creator = source.getCreator();
+  const producer = source.getProducer();
+  const creationDate = source.getCreationDate();
+  const modificationDate = source.getModificationDate();
+
+  if (title) output.setTitle(title);
+  if (author) output.setAuthor(author);
+  if (subject) output.setSubject(subject);
+  if (keywords) output.setKeywords(keywords);
+  if (creator) output.setCreator(creator);
+  if (producer) output.setProducer(producer);
+  if (creationDate) output.setCreationDate(creationDate);
+  if (modificationDate) output.setModificationDate(modificationDate);
+}
+
 export async function splitPdfByPageRanges(
   sourceBytes: Uint8Array,
   selections: string[],
@@ -35,6 +55,7 @@ export async function splitPdfByPageRanges(
   const outputs: Uint8Array[] = [];
   for (const pageNumbers of parsedSelections) {
     const output = await PDFDocument.create();
+    copyDocumentMetadata(source, output);
     const copiedPages = await output.copyPages(
       source,
       pageNumbers.map((pageNumber) => pageNumber - 1),
