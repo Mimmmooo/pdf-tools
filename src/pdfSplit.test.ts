@@ -67,7 +67,9 @@ describe("splitPdfByPageRanges", () => {
 
   it("rejects blank selections with a clear validation message", async () => {
     const source = await createPdf(2);
-    await expect(splitPdfByPageRanges(source, ["1", "  "])).rejects.toThrow(
+    await expect(
+      splitPdfByPageRanges(source, ["1", "  "]),
+    ).rejects.toThrow(
       "Each page range must contain a page number or range.",
     );
   });
