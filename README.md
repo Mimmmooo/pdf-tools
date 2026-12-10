@@ -24,3 +24,11 @@ The agent works on branches and opens pull requests. It does not bypass failing 
 ## Project status
 
 Phase 1 foundation is in progress. PDF viewing and editing features are not yet available.
+
+## PDF split utility (in development)
+
+The `src/pdfSplit.ts` module provides an offline, in-memory split operation for the page-management workflow. It accepts one-based selections such as `["1-3", "4, 6-8"]` and returns one standalone PDF byte array for each selection. Page order is preserved and duplicate page numbers within a selection are removed by the shared page-range parser.
+
+The split operation validates empty input and blank selections before creating outputs, validates every requested range against the source document, and processes output documents sequentially to reduce peak temporary memory use. Standard document information metadata (title, author, subject, keywords, creator, producer, and dates) is copied to each output. No file-size limit or remote document processing is introduced.
+
+This is currently a reusable module with automated tests; the Organize Pages interface and native Save As integration are still follow-up work.
