@@ -32,6 +32,26 @@ describe("splitPdfByPageRanges", () => {
     ).toEqual([302, 300, 303]);
   });
 
+  it("preserves standard document metadata in each split PDF", async () => {
+    const document = await PDFDocument.create();
+    document.addPage();
+    document.addPage();
+    document.setTitle("Quarterly report");
+    document.setAuthor("PDF Studio");
+    document.setSubject("Financial review");
+    document.setKeywords(["quarterly", "finance"]);
+    const source = await document.save();
+
+    const [first, second] = await splitPdfByPageRanges(source, ["1", "2"]);
+    for (const bytes of [first, second]) {
+      const output = await PDFDocument.load(bytes);
+      expect(output.getTitle()).toBe("Quarterly report");
+      expect(output.getAuthor()).toBe("PDF Studio");
+      expect(output.getSubject()).toBe("Financial review");
+      expect(output.getKeywords()).toBe("quarterly, finance");
+    }
+  });
+
   it("rejects an empty selection list", async () => {
     const source = await createPdf(2);
     await expect(splitPdfByPageRanges(source, [])).rejects.toThrow(
