@@ -39,6 +39,19 @@ describe("splitPdfByPageRanges", () => {
     );
   });
 
+  it("rejects an empty source before attempting to parse it", async () => {
+    await expect(
+      splitPdfByPageRanges(new Uint8Array(), ["1"]),
+    ).rejects.toThrow("Choose a non-empty PDF before splitting.");
+  });
+
+  it("rejects blank selections with a clear validation message", async () => {
+    const source = await createPdf(2);
+    await expect(splitPdfByPageRanges(source, ["1", "  "])).rejects.toThrow(
+      "Each page range must contain a page number or range.",
+    );
+  });
+
   it("rejects ranges outside the source document", async () => {
     const source = await createPdf(2);
     await expect(splitPdfByPageRanges(source, ["1-3"])).rejects.toThrow(
