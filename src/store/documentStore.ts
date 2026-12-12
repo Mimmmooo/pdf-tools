@@ -1,12 +1,21 @@
 import { create } from "zustand";
 import type { OpenedFile } from "../lib/platform";
 
+/** How many earlier versions of a document are kept for undo. */
+export const UNDO_LIMIT = 20;
+
 export interface PdfDocumentEntry {
   id: string;
   name: string;
-  /** Path on disk when opened on the desktop; null for browser uploads. */
+  /** Path on disk when opened or saved on the desktop; null for browser uploads. */
   path: string | null;
   bytes: Uint8Array;
+  /** Earlier versions, most recent last. */
+  history: Uint8Array[];
+  /** Versions undone, most recent last. */
+  future: Uint8Array[];
+  /** True when there are changes that have not been saved. */
+  dirty: boolean;
 }
 
 interface DocumentState {
@@ -19,10 +28,27 @@ interface DocumentState {
   setActive: (id: string) => void;
   setError: (message: string) => void;
   setBusy: (busy: boolean) => void;
+  /** Replace a document's contents with an edited version (undoable). */
+  applyEdit: (id: string, bytes: Uint8Array) => void;
+  undo: (id: string) => void;
+  redo: (id: string) => void;
+  markSaved: (id: string, path: string | null, name: string) => void;
 }
 
 let nextId = 1;
 const createId = () => `doc-${nextId++}`;
+
+function updateDocument(
+  documents: PdfDocumentEntry[],
+  id: string,
+  update: (doc: PdfDocumentEntry) => Partial<PdfDocumentEntry> | null,
+): PdfDocumentEntry[] {
+  return documents.map((doc) => {
+    if (doc.id !== id) return doc;
+    const changes = update(doc);
+    return changes ? { ...doc, ...changes } : doc;
+  });
+}
 
 export const useDocumentStore = create<DocumentState>()((set) => ({
   documents: [],
@@ -43,7 +69,13 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
           activeId = existing.id;
           continue;
         }
-        const entry: PdfDocumentEntry = { id: createId(), ...file };
+        const entry: PdfDocumentEntry = {
+          id: createId(),
+          ...file,
+          history: [],
+          future: [],
+          dirty: false,
+        };
         documents.push(entry);
         activeId = entry.id;
       }
@@ -66,6 +98,49 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   setActive: (id) => set({ activeId: id }),
   setError: (error) => set({ error }),
   setBusy: (busy) => set({ busy }),
+
+  applyEdit: (id, bytes) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, (doc) => ({
+        bytes,
+        history: [...doc.history, doc.bytes].slice(-UNDO_LIMIT),
+        future: [],
+        dirty: true,
+      })),
+    })),
+
+  undo: (id) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, (doc) => {
+        const previous = doc.history.at(-1);
+        if (!previous) return null;
+        return {
+          bytes: previous,
+          history: doc.history.slice(0, -1),
+          future: [...doc.future, doc.bytes],
+          dirty: true,
+        };
+      }),
+    })),
+
+  redo: (id) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, (doc) => {
+        const next = doc.future.at(-1);
+        if (!next) return null;
+        return {
+          bytes: next,
+          history: [...doc.history, doc.bytes].slice(-UNDO_LIMIT),
+          future: doc.future.slice(0, -1),
+          dirty: true,
+        };
+      }),
+    })),
+
+  markSaved: (id, path, name) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, () => ({ path, name, dirty: false })),
+    })),
 }));
 
 export const selectActiveDocument = (state: DocumentState): PdfDocumentEntry | null =>

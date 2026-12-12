@@ -24,21 +24,21 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, shadcn/ui/Radix, lucide-react, Zu
 
 ## Phase 2: Viewer
 - [ ] Open PDFs by dialog, drag/drop, CLI argument, file association
-- [ ] pdf.js worker rendering with lazy/virtualized pages
+- [x] pdf.js worker rendering with lazy/virtualized pages
 - [ ] Thumbnails, outline/bookmarks, page navigation
-- [ ] Zoom, fit modes, rotate view, continuous/single-page modes
+- [x] Zoom, fit modes, rotate view, continuous/single-page modes
 - [ ] Text selection, copy, search highlights, password prompt
 - [ ] Tabs, recent files, print
 - [ ] Verify a 500+ page PDF opens without freezing
 
 ## Phase 3: Page Operations
-- [ ] Merge with drag reorder
+- [x] Merge with drag reorder
 - [ ] Split by range, every N pages, and bookmarks
-- [ ] Extract, delete, reorder pages
-- [ ] Rotate one, selected, or all pages
+- [x] Extract, delete, reorder pages
+- [x] Rotate one, selected, or all pages
 - [ ] Insert blank pages or pages from another PDF
-- [ ] Undo/redo page operations
-- [ ] Safe Save/Save As using temporary files and atomic rename
+- [x] Undo/redo page operations
+- [x] Safe Save/Save As using temporary files and atomic rename
 
 ## Phase 4: Annotation & Editing
 - [ ] Highlight, underline, strikethrough, sticky notes

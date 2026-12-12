@@ -1,21 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadPdf, PasswordRequiredError } from "../lib/pdfjs";
-import type { PDFDocumentProxy } from "../lib/pdfjs";
+import type { LoadedPdf, PDFDocumentProxy } from "../lib/pdfjs";
 
 export type PdfLoadState =
   | { status: "loading" }
-  | { status: "ready"; pdf: PDFDocumentProxy }
+  | { status: "ready"; pdf: PDFDocumentProxy; reloading: boolean }
   | { status: "password"; incorrect: boolean }
   | { status: "error"; message: string };
 
-/** Load `bytes` with pdf.js and release the document when it changes or unmounts. */
+/**
+ * Load `bytes` with pdf.js. When the bytes change after an edit, the previous
+ * document stays on screen until the new one is ready, then it is released.
+ */
 export function usePdfDocument(bytes: Uint8Array, password: string | undefined): PdfLoadState {
   const [state, setState] = useState<PdfLoadState>({ status: "loading" });
+  const current = useRef<LoadedPdf | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    let destroy: (() => Promise<void>) | undefined;
-    setState({ status: "loading" });
+    setState((previous) =>
+      previous.status === "ready" ? { ...previous, reloading: true } : { status: "loading" },
+    );
 
     loadPdf(bytes, password)
       .then((loaded) => {
@@ -23,8 +28,11 @@ export function usePdfDocument(bytes: Uint8Array, password: string | undefined):
           void loaded.destroy();
           return;
         }
-        destroy = loaded.destroy;
-        setState({ status: "ready", pdf: loaded.pdf });
+        const previous = current.current;
+        current.current = loaded;
+        setState({ status: "ready", pdf: loaded.pdf, reloading: false });
+        // Let React switch to the new document before the old one goes away.
+        if (previous) setTimeout(() => void previous.destroy(), 0);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -38,9 +46,17 @@ export function usePdfDocument(bytes: Uint8Array, password: string | undefined):
 
     return () => {
       cancelled = true;
-      void destroy?.();
     };
   }, [bytes, password]);
+
+  // Release the document when the viewer closes.
+  useEffect(
+    () => () => {
+      void current.current?.destroy();
+      current.current = null;
+    },
+    [],
+  );
 
   return state;
 }
