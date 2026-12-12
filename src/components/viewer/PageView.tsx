@@ -11,7 +11,10 @@ export interface PageSize {
 interface PageViewProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
+  /** Zoom used for the page's size on screen; follows a pinch gesture live. */
   zoom: number;
+  /** Zoom the canvas is drawn at; catches up with `zoom` when a gesture pauses. */
+  renderZoom: number;
   rotation: number;
   /** Size used before the page has loaded (usually page 1's size). */
   estimatedSize: PageSize;
@@ -29,13 +32,15 @@ export default function PageView({
   pdf,
   pageNumber,
   zoom,
+  renderZoom,
   rotation,
   estimatedSize,
   visible,
   registerElement,
 }: PageViewProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasHostRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
+  /** The page's size at 100% zoom, once known. */
   const [size, setSize] = useState<PageSize | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -50,20 +55,21 @@ export default function PageView({
       try {
         const page = await pdf.getPage(pageNumber);
         if (cancelled) return;
-        const viewport = page.getViewport({
-          scale: zoom,
-          rotation: (page.rotate + rotation) % 360,
-        });
-        setSize({ width: viewport.width, height: viewport.height });
+        const angle = (page.rotate + rotation) % 360;
+        const base = page.getViewport({ scale: 1, rotation: angle });
+        setSize({ width: base.width, height: base.height });
+        const viewport = page.getViewport({ scale: renderZoom, rotation: angle });
 
-        const canvas = canvasRef.current;
-        const context = canvas?.getContext("2d");
-        if (!canvas || !context) return;
+        // Draw into a new canvas and swap it in when done, so the old drawing stays on screen
+        // (stretched to the new size) while the sharper one renders.
+        const host = canvasHostRef.current;
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        if (!host || !context) return;
+        canvas.className = "pdf-page-canvas";
         const ratio = window.devicePixelRatio || 1;
         canvas.width = Math.floor(viewport.width * ratio);
         canvas.height = Math.floor(viewport.height * ratio);
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
 
         const task = page.render({
           canvasContext: context,
@@ -73,6 +79,7 @@ export default function PageView({
         renderTask = task;
         await task.promise;
         if (cancelled) return;
+        host.replaceChildren(canvas);
 
         const container = textLayerRef.current;
         if (container) {
@@ -101,10 +108,10 @@ export default function PageView({
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [pdf, pageNumber, zoom, rotation, visible]);
+  }, [pdf, pageNumber, renderZoom, rotation, visible]);
 
-  const width = size?.width ?? estimatedSize.width * zoom;
-  const height = size?.height ?? estimatedSize.height * zoom;
+  const width = (size ?? estimatedSize).width * zoom;
+  const height = (size ?? estimatedSize).height * zoom;
 
   return (
     <div
@@ -122,7 +129,7 @@ export default function PageView({
       }
       aria-label={`Page ${pageNumber}`}
     >
-      {visible && <canvas ref={canvasRef} className="pdf-page-canvas" />}
+      {visible && <div ref={canvasHostRef} className="pdf-page-canvas-host" />}
       {visible && <div ref={textLayerRef} className="textLayer" />}
       {failed && <span className="pdf-page-error">This page could not be displayed.</span>}
     </div>
