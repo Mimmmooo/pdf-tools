@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { logError } from "../lib/log";
 import { saveBytes } from "../lib/platform";
 import { fileNameFromPath } from "../pdfFiles";
 import { useDocumentStore } from "../store/documentStore";
@@ -26,6 +27,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
       try {
         return await task();
       } catch (error) {
+        logError("Task failed:", error);
         setError(errorMessage(error));
         return undefined;
       } finally {

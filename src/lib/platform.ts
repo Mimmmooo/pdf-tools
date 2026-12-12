@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { fileNameFromPath, isPdfFile, looksLikePdf } from "../pdfFiles";
+import { logInfo } from "./log";
 
 /** A file loaded into memory, with its path when it came from the desktop. */
 export interface OpenedFile {
@@ -53,9 +54,15 @@ export async function saveBytes(bytes: Uint8Array, suggestedName: string): Promi
     return suggestedName;
   }
 
+  logInfo(`Save dialog opening for "${suggestedName}" (${bytes.byteLength} bytes)`);
   const path = await save({ defaultPath: suggestedName, filters: [PDF_FILTER] });
-  if (!path) return null;
+  if (!path) {
+    logInfo("Save dialog cancelled");
+    return null;
+  }
+  logInfo(`Writing ${bytes.byteLength} bytes to ${path}`);
   await invoke("write_file", bytes, { headers: { "x-path": encodeURIComponent(path) } });
+  logInfo(`Saved ${path}`);
   return path;
 }
 
