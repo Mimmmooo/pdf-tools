@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import {
+  Redo2,
+  Save,
+  Undo2,
   ChevronLeft,
   ChevronRight,
   MoveHorizontal,
@@ -11,7 +14,18 @@ import {
 } from "lucide-react";
 import { formatZoom } from "../../lib/zoom";
 
+export type ViewerMode = "view" | "organize";
+
 interface ViewerToolbarProps {
+  mode: ViewerMode;
+  onModeChange: (mode: ViewerMode) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  dirty: boolean;
+  busy: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onSave: () => void;
   pageNumber: number;
   pageCount: number;
   zoom: number;
@@ -26,6 +40,15 @@ interface ViewerToolbarProps {
 }
 
 export default function ViewerToolbar({
+  mode,
+  onModeChange,
+  canUndo,
+  canRedo,
+  dirty,
+  busy,
+  onUndo,
+  onRedo,
+  onSave,
   pageNumber,
   pageCount,
   zoom,
@@ -52,67 +75,113 @@ export default function ViewerToolbar({
 
   return (
     <div className="viewer-toolbar" role="toolbar" aria-label="Viewer controls">
-      <button
-        className="tool-button"
-        aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-        aria-pressed={sidebarOpen}
-        onClick={onToggleSidebar}
-      >
-        <PanelLeft size={17} />
-      </button>
-
-      <div className="toolbar-group">
-        <button
-          className="tool-button"
-          aria-label="Previous page"
-          disabled={pageNumber <= 1}
-          onClick={() => onGoToPage(pageNumber - 1)}
-        >
-          <ChevronLeft size={17} />
+      <div className="mode-switch" role="tablist" aria-label="Mode">
+        <button role="tab" aria-selected={mode === "view"} onClick={() => onModeChange("view")}>
+          View
         </button>
-        <input
-          className="page-input"
-          value={pageInput}
-          inputMode="numeric"
-          aria-label="Page number"
-          onChange={(event) => setPageInput(event.target.value)}
-          onBlur={submitPage}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submitPage();
-          }}
-        />
-        <span className="page-total">/ {pageCount}</span>
         <button
-          className="tool-button"
-          aria-label="Next page"
-          disabled={pageNumber >= pageCount}
-          onClick={() => onGoToPage(pageNumber + 1)}
+          role="tab"
+          aria-selected={mode === "organize"}
+          onClick={() => onModeChange("organize")}
         >
-          <ChevronRight size={17} />
+          Organize pages
         </button>
       </div>
 
-      <div className="toolbar-group">
-        <button className="tool-button" aria-label="Zoom out" onClick={onZoomOut}>
-          <ZoomOut size={17} />
-        </button>
-        <button className="zoom-label" aria-label="Reset zoom to 100%" onClick={onResetZoom}>
-          {formatZoom(zoom)}
-        </button>
-        <button className="tool-button" aria-label="Zoom in" onClick={onZoomIn}>
-          <ZoomIn size={17} />
-        </button>
-        <button className="tool-button" aria-label="Fit to width" onClick={onFitWidth}>
-          <MoveHorizontal size={17} />
-        </button>
-      </div>
+      {mode === "view" && (
+        <>
+          <button
+            className="tool-button"
+            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            aria-pressed={sidebarOpen}
+            onClick={onToggleSidebar}
+          >
+            <PanelLeft size={17} />
+          </button>
 
-      <div className="toolbar-group">
-        <button className="tool-button" aria-label="Rotate left" onClick={() => onRotate(-90)}>
-          <RotateCcw size={17} />
+          <div className="toolbar-group">
+            <button
+              className="tool-button"
+              aria-label="Previous page"
+              disabled={pageNumber <= 1}
+              onClick={() => onGoToPage(pageNumber - 1)}
+            >
+              <ChevronLeft size={17} />
+            </button>
+            <input
+              className="page-input"
+              value={pageInput}
+              inputMode="numeric"
+              aria-label="Page number"
+              onChange={(event) => setPageInput(event.target.value)}
+              onBlur={submitPage}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") submitPage();
+              }}
+            />
+            <span className="page-total">/ {pageCount}</span>
+            <button
+              className="tool-button"
+              aria-label="Next page"
+              disabled={pageNumber >= pageCount}
+              onClick={() => onGoToPage(pageNumber + 1)}
+            >
+              <ChevronRight size={17} />
+            </button>
+          </div>
+
+          <div className="toolbar-group">
+            <button className="tool-button" aria-label="Zoom out" onClick={onZoomOut}>
+              <ZoomOut size={17} />
+            </button>
+            <button className="zoom-label" aria-label="Reset zoom to 100%" onClick={onResetZoom}>
+              {formatZoom(zoom)}
+            </button>
+            <button className="tool-button" aria-label="Zoom in" onClick={onZoomIn}>
+              <ZoomIn size={17} />
+            </button>
+            <button className="tool-button" aria-label="Fit to width" onClick={onFitWidth}>
+              <MoveHorizontal size={17} />
+            </button>
+          </div>
+
+          <div className="toolbar-group">
+            <button className="tool-button" aria-label="Rotate left" onClick={() => onRotate(-90)}>
+              <RotateCcw size={17} />
+            </button>
+            <button className="tool-button" aria-label="Rotate right" onClick={() => onRotate(90)}>
+              <RotateCw size={17} />
+            </button>
+          </div>
+        </>
+      )}
+
+      <div className="toolbar-group toolbar-end">
+        <button
+          className="tool-button"
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          disabled={!canUndo || busy}
+          onClick={onUndo}
+        >
+          <Undo2 size={17} />
         </button>
-        <button className="tool-button" aria-label="Rotate right" onClick={() => onRotate(90)}>
-          <RotateCw size={17} />
+        <button
+          className="tool-button"
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+          disabled={!canRedo || busy}
+          onClick={onRedo}
+        >
+          <Redo2 size={17} />
+        </button>
+        <button
+          className={dirty ? "primary-button compact" : "secondary-button"}
+          title="Save as (Ctrl+S)"
+          disabled={busy}
+          onClick={onSave}
+        >
+          <Save size={15} /> {dirty ? "Save as…" : "Save a copy"}
         </button>
       </div>
     </div>

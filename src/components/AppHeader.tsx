@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FilePlus2, FolderOpen, Moon, Sun, X } from "lucide-react";
 import { useDocumentStore } from "../store/documentStore";
 
@@ -12,6 +13,7 @@ export default function AppHeader({ dark, onToggleTheme, onOpen }: AppHeaderProp
   const activeId = useDocumentStore((state) => state.activeId);
   const setActive = useDocumentStore((state) => state.setActive);
   const closeDocument = useDocumentStore((state) => state.closeDocument);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   return (
     <header className="app-header">
@@ -28,15 +30,31 @@ export default function AppHeader({ dark, onToggleTheme, onOpen }: AppHeaderProp
               aria-current={doc.id === activeId ? "page" : undefined}
               onClick={() => setActive(doc.id)}
             >
+              {doc.dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}
               {doc.name}
             </button>
-            <button
-              className="tab-close"
-              aria-label={`Close ${doc.name}`}
-              onClick={() => closeDocument(doc.id)}
-            >
-              <X size={14} />
-            </button>
+            {confirmingId === doc.id ? (
+              <span className="tab-confirm" role="alert">
+                Discard changes?
+                <button
+                  onClick={() => {
+                    setConfirmingId(null);
+                    closeDocument(doc.id);
+                  }}
+                >
+                  Close
+                </button>
+                <button onClick={() => setConfirmingId(null)}>Keep</button>
+              </span>
+            ) : (
+              <button
+                className="tab-close"
+                aria-label={`Close ${doc.name}`}
+                onClick={() => (doc.dirty ? setConfirmingId(doc.id) : closeDocument(doc.id))}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
         ))}
       </nav>

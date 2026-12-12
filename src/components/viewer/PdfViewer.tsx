@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useDocumentActions } from "../../hooks/useDocumentActions";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
 import { visiblePageRange } from "../../lib/pageWindow";
 import { fitWidthZoom, nextRotation, stepZoom } from "../../lib/zoom";
 import type { PdfDocumentEntry } from "../../store/documentStore";
+import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
 import type { PageSize } from "./PageView";
 import SearchPanel from "./SearchPanel";
 import Thumbnail from "./Thumbnail";
 import ViewerToolbar from "./ViewerToolbar";
+import type { ViewerMode } from "./ViewerToolbar";
 
 /** Pages within this many pixels of the viewport are rendered ahead of time. */
 const RENDER_MARGIN = 1500;
@@ -20,7 +23,9 @@ interface PdfViewerProps {
 
 export default function PdfViewer({ document }: PdfViewerProps) {
   const [password, setPassword] = useState<string | undefined>();
+  const [mode, setMode] = useState<ViewerMode>("view");
   const state = usePdfDocument(document.bytes, password);
+  const actions = useDocumentActions(document);
 
   if (state.status === "loading") {
     return <div className="viewer-message">Opening {document.name}…</div>;
@@ -35,7 +40,15 @@ export default function PdfViewer({ document }: PdfViewerProps) {
   if (state.status === "password") {
     return <PasswordPrompt incorrect={state.incorrect} onSubmit={setPassword} />;
   }
-  return <LoadedViewer pdf={state.pdf} />;
+  return (
+    <LoadedViewer
+      pdf={state.pdf}
+      doc={document}
+      actions={actions}
+      mode={mode}
+      onModeChange={setMode}
+    />
+  );
 }
 
 function PasswordPrompt({
@@ -74,7 +87,15 @@ function PasswordPrompt({
   );
 }
 
-function LoadedViewer({ pdf }: { pdf: PDFDocumentProxy }) {
+interface LoadedViewerProps {
+  pdf: PDFDocumentProxy;
+  doc: PdfDocumentEntry;
+  actions: ReturnType<typeof useDocumentActions>;
+  mode: ViewerMode;
+  onModeChange: (mode: ViewerMode) => void;
+}
+
+function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageElements = useRef(new Map<number, HTMLDivElement>());
   const [baseSize, setBaseSize] = useState<PageSize>({ width: 612, height: 792 });
@@ -143,7 +164,7 @@ function LoadedViewer({ pdf }: { pdf: PDFDocumentProxy }) {
       container.removeEventListener("scroll", onScroll);
       resizeObserver.disconnect();
     };
-  }, [updateFromScroll]);
+  }, [updateFromScroll, mode]);
 
   const goToPage = useCallback((pageNumber: number) => {
     const element = pageElements.current.get(pageNumber);
@@ -198,6 +219,15 @@ function LoadedViewer({ pdf }: { pdf: PDFDocumentProxy }) {
   return (
     <section className="viewer">
       <ViewerToolbar
+        mode={mode}
+        onModeChange={onModeChange}
+        canUndo={actions.canUndo}
+        canRedo={actions.canRedo}
+        dirty={doc.dirty}
+        busy={actions.busy}
+        onUndo={actions.undo}
+        onRedo={actions.redo}
+        onSave={() => void actions.saveAs()}
         pageNumber={currentPage}
         pageCount={pdf.numPages}
         zoom={zoom}
@@ -211,60 +241,69 @@ function LoadedViewer({ pdf }: { pdf: PDFDocumentProxy }) {
         onRotate={rotate}
       />
 
-      <div className="viewer-body">
-        {sidebar && (
-          <aside className="viewer-sidebar">
-            <div className="sidebar-tabs" role="tablist">
-              <button
-                role="tab"
-                aria-selected={sidebar === "pages"}
-                onClick={() => setSidebar("pages")}
-              >
-                Pages
-              </button>
-              <button
-                role="tab"
-                aria-selected={sidebar === "search"}
-                onClick={() => setSidebar("search")}
-              >
-                Search
-              </button>
-            </div>
-            {sidebar === "pages" ? (
-              <div className="thumbnail-list">
-                {pageNumbers.map((pageNumber) => (
-                  <Thumbnail
-                    key={pageNumber}
-                    pdf={pdf}
-                    pageNumber={pageNumber}
-                    rotation={rotation}
-                    aspectRatio={baseSize.width / baseSize.height}
-                    active={pageNumber === currentPage}
-                    onSelect={goToPage}
-                  />
-                ))}
+      {mode === "organize" ? (
+        <OrganizeView
+          pdf={pdf}
+          doc={doc}
+          actions={actions}
+          aspectRatio={baseSize.width / baseSize.height}
+        />
+      ) : (
+        <div className="viewer-body">
+          {sidebar && (
+            <aside className="viewer-sidebar">
+              <div className="sidebar-tabs" role="tablist">
+                <button
+                  role="tab"
+                  aria-selected={sidebar === "pages"}
+                  onClick={() => setSidebar("pages")}
+                >
+                  Pages
+                </button>
+                <button
+                  role="tab"
+                  aria-selected={sidebar === "search"}
+                  onClick={() => setSidebar("search")}
+                >
+                  Search
+                </button>
               </div>
-            ) : (
-              <SearchPanel pdf={pdf} onSelectPage={goToPage} />
-            )}
-          </aside>
-        )}
+              {sidebar === "pages" ? (
+                <div className="thumbnail-list">
+                  {pageNumbers.map((pageNumber) => (
+                    <Thumbnail
+                      key={pageNumber}
+                      pdf={pdf}
+                      pageNumber={pageNumber}
+                      rotation={rotation}
+                      aspectRatio={baseSize.width / baseSize.height}
+                      active={pageNumber === currentPage}
+                      onSelect={goToPage}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <SearchPanel pdf={pdf} onSelectPage={goToPage} />
+              )}
+            </aside>
+          )}
 
-        <div className="page-scroller" ref={scrollRef}>
-          {pageNumbers.map((pageNumber) => (
-            <PageView
-              key={pageNumber}
-              pdf={pdf}
-              pageNumber={pageNumber}
-              zoom={zoom}
-              rotation={rotation}
-              estimatedSize={baseSize}
-              visible={pageNumber >= range.first && pageNumber <= range.last}
-              registerElement={registerElement}
-            />
-          ))}
+          <div className="page-scroller" ref={scrollRef}>
+            {pageNumbers.map((pageNumber) => (
+              <PageView
+                key={pageNumber}
+                pdf={pdf}
+                pageNumber={pageNumber}
+                zoom={zoom}
+                rotation={rotation}
+                estimatedSize={baseSize}
+                visible={pageNumber >= range.first && pageNumber <= range.last}
+                registerElement={registerElement}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
