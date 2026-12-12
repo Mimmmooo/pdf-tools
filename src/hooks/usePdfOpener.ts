@@ -1,0 +1,101 @@
+import { useCallback, useEffect } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  getLaunchPdfPaths,
+  isDesktop,
+  pickPdfPaths,
+  readBrowserFile,
+  readPdfPath,
+} from "../lib/platform";
+import type { OpenedFile } from "../lib/platform";
+import { isPdfPath } from "../pdfFiles";
+import { useDocumentStore } from "../store/documentStore";
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : "Something went wrong while opening the file.";
+}
+
+/**
+ * Loads PDFs into the document store from every supported source: the native
+ * Open dialog, browser file inputs, desktop drag-and-drop, and launch arguments.
+ */
+export function usePdfOpener() {
+  const addDocuments = useDocumentStore((state) => state.addDocuments);
+  const setError = useDocumentStore((state) => state.setError);
+  const setBusy = useDocumentStore((state) => state.setBusy);
+
+  const load = useCallback(
+    async (loaders: Array<() => Promise<OpenedFile>>) => {
+      if (loaders.length === 0) return;
+      setBusy(true);
+      const opened: OpenedFile[] = [];
+      const failures: string[] = [];
+      for (const loader of loaders) {
+        try {
+          opened.push(await loader());
+        } catch (error) {
+          failures.push(errorMessage(error));
+        }
+      }
+      addDocuments(opened);
+      setError(failures.join(" "));
+      setBusy(false);
+    },
+    [addDocuments, setBusy, setError],
+  );
+
+  const openPaths = useCallback(
+    (paths: string[]) => {
+      const pdfPaths = paths.filter(isPdfPath);
+      if (pdfPaths.length < paths.length) {
+        setError("Only PDF files can be opened.");
+      }
+      return load(pdfPaths.map((path) => () => readPdfPath(path)));
+    },
+    [load, setError],
+  );
+
+  const openBrowserFiles = useCallback(
+    (files: FileList | File[]) => load(Array.from(files, (file) => () => readBrowserFile(file))),
+    [load],
+  );
+
+  const openFromDialog = useCallback(async () => {
+    try {
+      await openPaths(await pickPdfPaths());
+    } catch (error) {
+      setError(errorMessage(error));
+    }
+  }, [openPaths, setError]);
+
+  // Desktop only: native drag-and-drop and files passed on the command line.
+  useEffect(() => {
+    if (!isDesktop()) return;
+
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+
+    void getLaunchPdfPaths()
+      .then((paths) => {
+        if (!cancelled) void openPaths(paths);
+      })
+      .catch((error: unknown) => setError(errorMessage(error)));
+
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop") void openPaths(event.payload.paths);
+      })
+      .then((stopListening) => {
+        if (cancelled) stopListening();
+        else unlisten = stopListening;
+      });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [openPaths, setError]);
+
+  return { openFromDialog, openBrowserFiles };
+}

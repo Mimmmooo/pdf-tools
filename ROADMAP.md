@@ -13,13 +13,13 @@ Offline-first desktop PDF workspace for Windows, Ubuntu/Linux, and macOS. Follow
 Tauri 2, React 18, TypeScript, Vite, Tailwind, shadcn/ui/Radix, lucide-react, Zustand, pdf.js worker, pdf-lib, Rust commands, optional Tesseract and LibreOffice. Tests: Vitest, Playwright, cargo test. Quality: ESLint, Prettier, rustfmt, clippy.
 
 ## Phase 1: Foundation
-- [ ] Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + shadcn/ui
-- [ ] Configure ESLint, Prettier, clippy, rustfmt, strict TypeScript
-- [ ] CI: lint, tests, and builds on Ubuntu, Windows, macOS
+- [x] Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + shadcn/ui
+- [x] Configure ESLint, Prettier, clippy, rustfmt, strict TypeScript
+- [x] CI: lint, tests, and builds on Ubuntu, Windows, macOS
 - [ ] Release workflow publishes .deb, .AppImage, .msi/.exe, .dmg
 - [ ] Ubuntu install script
-- [ ] App shell: window, theme, empty state, error boundary, local logging
-- [ ] PROGRESS.md and minimal README
+- [x] App shell: window, theme, empty state, error boundary, local logging
+- [x] PROGRESS.md and minimal README
 - [ ] Hourly auto-dev workflow and setup script
 
 ## Phase 2: Viewer

@@ -11,7 +11,9 @@ npm install
 npm run dev
 ```
 
-Build with `npm run tauri -- build`.
+Run the desktop app with `npm run tauri dev`, or open http://localhost:1420 after
+`npm run dev` to try the interface in a normal browser. Build installers with
+`npm run tauri -- build`.
 
 ## Automatic development
 
@@ -23,4 +25,5 @@ The agent works on branches and opens pull requests. It does not bypass failing 
 
 ## Project status
 
-Phase 1 foundation is in progress. PDF viewing and editing features are not yet available.
+Working towards v0.1.0: open, view, organize pages, and save. See PROGRESS.md for the
+current step.
