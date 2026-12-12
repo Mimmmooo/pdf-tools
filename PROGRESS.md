@@ -12,7 +12,7 @@
 | ---- | --------------------------------------------------------------------- | ----------- |
 | 1    | Foundation: native open/save, atomic writes, document store, tabs     | done        |
 | 2    | Viewer: pdf.js rendering, lazy pages, thumbnails, zoom, search        | in review   |
-| 3    | Page operations: merge, split, extract, delete, rotate, reorder, undo | not started |
+| 3    | Page operations: merge, split, extract, delete, rotate, reorder, undo | in review   |
 | 4    | Release v0.1.0 installers for Windows, Linux, macOS                   | not started |
 
 ## Step 1 details
@@ -32,6 +32,23 @@
 - Selectable text layer, lazy thumbnails, full-document search with page links.
 - Toolbar: page number box, previous/next, zoom presets, Ctrl +/-/0, fit width, rotate view.
 - Password-protected PDFs ask for the password in the app; it is never stored.
+
+## Step 3 details
+
+- "Organize pages" mode: page grid with click / Shift-click selection and drag-to-reorder.
+- Rotate, delete, extract (saved as a new file), split by ranges (`1-3; 4-6`), and add pages
+  from other PDFs. Edits run in a background worker so large files do not freeze the window.
+- Undo/redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y) keeps the last 20 versions in memory.
+- Nothing touches the disk until "Save as" (Ctrl+S); the desktop save is atomic. Tabs show
+  a dot for unsaved changes and closing one asks first.
+- Edited PDFs are rebuilt page by page, so removed content really leaves the file. Trade-off:
+  bookmarks and fillable form fields are not carried over yet.
+
+## Testing without a laptop
+
+Steps 2 and 3 were exercised in headless Chromium with generated PDFs (open, 600-page
+document, zoom, page jump, search, select, delete, rotate, undo/redo, drag, extract, split,
+add PDFs, save) with no console errors.
 
 ## Superseded work
 
