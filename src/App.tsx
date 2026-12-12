@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import AppHeader from "./components/AppHeader";
-import DocumentWorkspace from "./components/DocumentWorkspace";
 import HomeScreen from "./components/HomeScreen";
+import PdfViewer from "./components/viewer/PdfViewer";
 import { usePdfOpener } from "./hooks/usePdfOpener";
 import { useTheme } from "./hooks/useTheme";
 import { isDesktop } from "./lib/platform";
@@ -50,7 +50,7 @@ export default function App() {
       )}
 
       {activeDocument ? (
-        <DocumentWorkspace document={activeDocument} />
+        <PdfViewer key={activeDocument.id} document={activeDocument} />
       ) : (
         <HomeScreen
           busy={busy}
@@ -59,7 +59,7 @@ export default function App() {
         />
       )}
 
-      <footer>Offline-first · Private by design</footer>
+      {!activeDocument && <footer>Offline-first · Private by design</footer>}
     </main>
   );
 }
