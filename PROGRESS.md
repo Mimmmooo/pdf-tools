@@ -11,9 +11,9 @@
 | Step | Scope                                                                 | Status      |
 | ---- | --------------------------------------------------------------------- | ----------- |
 | 1    | Foundation: native open/save, atomic writes, document store, tabs     | done        |
-| 2    | Viewer: pdf.js rendering, lazy pages, thumbnails, zoom, search        | in review   |
-| 3    | Page operations: merge, split, extract, delete, rotate, reorder, undo | in review   |
-| 4    | Release v0.1.0 installers for Windows, Linux, macOS                   | not started |
+| 2    | Viewer: pdf.js rendering, lazy pages, thumbnails, zoom, search        | done        |
+| 3    | Page operations: merge, split, extract, delete, rotate, reorder, undo | done        |
+| 4    | Release v0.1.0 installers for Windows, Linux, macOS                   | in progress |
 
 ## Step 1 details
 
@@ -58,4 +58,5 @@ Open autodev PRs #4, #6, #7, #8 are closed in favour of this plan. Their tested 
 ## Known limits
 
 - GUI has not been tested by a person yet; use `npm run dev` in a browser to try it.
-- Release installers have not been produced yet (Step 4).
+- Installers are not code-signed; README explains how to open them on Windows and macOS.
+- The repository is private, so only signed-in collaborators can download releases.
