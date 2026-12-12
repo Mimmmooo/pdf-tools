@@ -1,3 +1,4 @@
+import { logError, logInfo } from "./log";
 import { operations } from "./pdfOperationTable";
 import type {
   OperationArgs,
@@ -25,7 +26,8 @@ function getWorker(): Worker | null {
     worker = new Worker(new URL("../workers/pdfOps.worker.ts", import.meta.url), {
       type: "module",
     });
-  } catch {
+  } catch (error) {
+    logError("PDF worker could not start; using the main thread.", error);
     workerUnavailable = true;
     return null;
   }
@@ -34,10 +36,12 @@ function getWorker(): Worker | null {
     const entry = pending.get(response.id);
     if (!entry) return;
     pending.delete(response.id);
+    logInfo(`PDF operation #${response.id} ${"error" in response ? "failed" : "finished"}`);
     if ("error" in response) entry.reject(new Error(response.error));
     else entry.resolve(response.result);
   };
-  worker.onerror = () => {
+  worker.onerror = (event) => {
+    logError("PDF worker crashed:", event.message || event);
     failAll("The PDF operation stopped unexpectedly.");
     worker?.terminate();
     worker = null;
@@ -62,6 +66,7 @@ export function runPdfOperation<K extends OperationName>(
   }
 
   const id = nextId++;
+  logInfo(`PDF operation ${name} #${id} started`);
   return new Promise<OperationResult<K>>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
     const request: OperationRequest = { id, name, args };

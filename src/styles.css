@@ -824,3 +824,32 @@ footer {
   border-radius: 2px;
   background: #315fe8;
 }
+
+.organize-tile {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.organize-grid.is-dragging {
+  cursor: grabbing;
+}
+
+.organize-grid.is-dragging .organize-tile {
+  cursor: grabbing;
+}
+
+.organize-tile.is-dragged {
+  opacity: 0.45;
+}
+
+.organize-tile.drop-after::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: -11px;
+  bottom: 8px;
+  width: 4px;
+  border-radius: 2px;
+  background: #315fe8;
+}

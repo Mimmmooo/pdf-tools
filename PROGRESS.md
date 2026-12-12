@@ -50,6 +50,15 @@ Steps 2 and 3 were exercised in headless Chromium with generated PDFs (open, 600
 document, zoom, page jump, search, select, delete, rotate, undo/redo, drag, extract, split,
 add PDFs, save) with no console errors.
 
+## v0.1.1 fixes (from first desktop testing)
+
+- Drag-to-reorder now uses pointer events. The desktop window takes over native drag-and-drop
+  (for dropping files), so HTML drag events never reached the page on macOS.
+- The split box starts filled with a two-part split; before, the example looked like a value
+  but the box was empty, so "Split and save" stayed disabled.
+- Uncaught errors, PDF worker problems and each save step are written to the app log
+  (macOS: ~/Library/Logs/com.pdfstudio.desktop/pdf-studio.log).
+
 ## Superseded work
 
 Open autodev PRs #4, #6, #7, #8 are closed in favour of this plan. Their tested utilities
