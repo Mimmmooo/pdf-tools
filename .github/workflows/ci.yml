@@ -19,11 +19,16 @@ jobs:
             runner: ubuntu-22.04
           - platform: windows-latest
             runner: windows-latest
-          # macOS runs on the owner's own Mac (self-hosted runner "Mimmoos-MacBook-Air").
+          # macOS runs on the owner's own Mac (self-hosted runner "Mimmoos-MacBook-Air"),
+          # except for pull requests from forks: the repository is public, so code from
+          # other people must never run on the owner's computer.
           - platform: macos
             runner: self-hosted
     name: quality (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: >-
+      ${{ (matrix.runner == 'self-hosted' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository) &&
+      'macos-latest' || matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,11 +40,11 @@ jobs:
       # The self-hosted Mac keeps its own build folder between runs, so it does not use the
       # shared cache (a cache from another Mac's Rust version breaks the build).
       - uses: Swatinem/rust-cache@v2
-        if: matrix.runner != 'self-hosted'
+        if: matrix.runner != 'self-hosted' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
         with:
           workspaces: src-tauri
       - name: Clean Rust build folder after a toolchain change (self-hosted)
-        if: matrix.runner == 'self-hosted'
+        if: matrix.runner == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         shell: bash
         run: |
           version="$(rustc -V)"
