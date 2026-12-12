@@ -28,3 +28,18 @@ export function nextRotation(rotation: number, delta: 90 | -90): number {
 export function formatZoom(zoom: number): string {
   return `${Math.round(zoom * 100)}%`;
 }
+
+/** Zoom after one wheel step of a pinch (or Ctrl + wheel); negative deltaY zooms in. */
+export function zoomFromWheel(current: number, deltaY: number): number {
+  // A mouse-wheel notch (deltaY ~100) is capped to about 22%; trackpad pinch steps are tiny.
+  const delta = Math.max(-40, Math.min(40, deltaY));
+  return clampZoom(current * Math.exp(-delta * 0.005));
+}
+
+/**
+ * Scroll offset that keeps the content point `content` (measured at the old zoom) under the
+ * pointer at `pointer` pixels from the viewport edge, after zooming by `ratio`.
+ */
+export function anchoredScroll(content: number, pointer: number, ratio: number): number {
+  return Math.max(0, content * ratio - pointer);
+}

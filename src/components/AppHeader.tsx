@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { FilePlus2, FolderOpen, Moon, Sun, X } from "lucide-react";
 import { useDocumentStore } from "../store/documentStore";
 
@@ -6,14 +5,14 @@ interface AppHeaderProps {
   dark: boolean;
   onToggleTheme: () => void;
   onOpen: () => void;
+  /** Close a tab; asks first when it has unsaved changes. */
+  onRequestClose: (id: string) => void;
 }
 
-export default function AppHeader({ dark, onToggleTheme, onOpen }: AppHeaderProps) {
+export default function AppHeader({ dark, onToggleTheme, onOpen, onRequestClose }: AppHeaderProps) {
   const documents = useDocumentStore((state) => state.documents);
   const activeId = useDocumentStore((state) => state.activeId);
   const setActive = useDocumentStore((state) => state.setActive);
-  const closeDocument = useDocumentStore((state) => state.closeDocument);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   return (
     <header className="app-header">
@@ -33,28 +32,13 @@ export default function AppHeader({ dark, onToggleTheme, onOpen }: AppHeaderProp
               {doc.dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}
               {doc.name}
             </button>
-            {confirmingId === doc.id ? (
-              <span className="tab-confirm" role="alert">
-                Discard changes?
-                <button
-                  onClick={() => {
-                    setConfirmingId(null);
-                    closeDocument(doc.id);
-                  }}
-                >
-                  Close
-                </button>
-                <button onClick={() => setConfirmingId(null)}>Keep</button>
-              </span>
-            ) : (
-              <button
-                className="tab-close"
-                aria-label={`Close ${doc.name}`}
-                onClick={() => (doc.dirty ? setConfirmingId(doc.id) : closeDocument(doc.id))}
-              >
-                <X size={14} />
-              </button>
-            )}
+            <button
+              className="tab-close"
+              aria-label={`Close ${doc.name}`}
+              onClick={() => onRequestClose(doc.id)}
+            >
+              <X size={14} />
+            </button>
           </div>
         ))}
       </nav>
