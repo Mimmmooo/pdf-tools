@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { usePdfDocument } from "../../hooks/usePdfDocument";
+import type { PDFDocumentProxy } from "../../lib/pdfjs";
+import { visiblePageRange } from "../../lib/pageWindow";
+import { fitWidthZoom, nextRotation, stepZoom } from "../../lib/zoom";
+import type { PdfDocumentEntry } from "../../store/documentStore";
+import PageView from "./PageView";
+import type { PageSize } from "./PageView";
+import SearchPanel from "./SearchPanel";
+import Thumbnail from "./Thumbnail";
+import ViewerToolbar from "./ViewerToolbar";
+
+/** Pages within this many pixels of the viewport are rendered ahead of time. */
+const RENDER_MARGIN = 1500;
+
+interface PdfViewerProps {
+  document: PdfDocumentEntry;
+}
+
+export default function PdfViewer({ document }: PdfViewerProps) {
+  const [password, setPassword] = useState<string | undefined>();
+  const state = usePdfDocument(document.bytes, password);
+
+  if (state.status === "loading") {
+    return <div className="viewer-message">Opening {document.name}…</div>;
+  }
+  if (state.status === "error") {
+    return (
+      <div className="viewer-message is-error" role="alert">
+        {state.message}
+      </div>
+    );
+  }
+  if (state.status === "password") {
+    return <PasswordPrompt incorrect={state.incorrect} onSubmit={setPassword} />;
+  }
+  return <LoadedViewer pdf={state.pdf} />;
+}
+
+function PasswordPrompt({
+  incorrect,
+  onSubmit,
+}: {
+  incorrect: boolean;
+  onSubmit: (password: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit(value);
+  };
+
+  return (
+    <form className="password-prompt" onSubmit={submit}>
+      <h2>This PDF is password protected</h2>
+      <p>Enter the password to open it. The password is not stored.</p>
+      <input
+        type="password"
+        value={value}
+        autoFocus
+        aria-label="PDF password"
+        onChange={(event) => setValue(event.target.value)}
+      />
+      {incorrect && (
+        <p className="password-error" role="alert">
+          Incorrect password. Try again.
+        </p>
+      )}
+      <button className="primary-button" type="submit">
+        Open
+      </button>
+    </form>
+  );
+}
+
+function LoadedViewer({ pdf }: { pdf: PDFDocumentProxy }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pageElements = useRef(new Map<number, HTMLDivElement>());
+  const [baseSize, setBaseSize] = useState<PageSize>({ width: 612, height: 792 });
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [range, setRange] = useState({ first: 1, last: Math.min(pdf.numPages, 3) });
+  const [sidebar, setSidebar] = useState<"pages" | "search" | null>("pages");
+  const pendingScrollPage = useRef<number | null>(null);
+
+  // Page 1's size is used for placeholders and for "fit width".
+  useEffect(() => {
+    let cancelled = false;
+    void pdf.getPage(1).then((page) => {
+      if (cancelled) return;
+      const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
+      setBaseSize({ width: viewport.width, height: viewport.height });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, rotation]);
+
+  const registerElement = useCallback((pageNumber: number, element: HTMLDivElement | null) => {
+    if (element) pageElements.current.set(pageNumber, element);
+    else pageElements.current.delete(pageNumber);
+  }, []);
+
+  const updateFromScroll = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const offsets: Array<{ top: number; bottom: number }> = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const element = pageElements.current.get(pageNumber);
+      const top = element?.offsetTop ?? 0;
+      offsets.push({ top, bottom: top + (element?.offsetHeight ?? 0) });
+    }
+    const next = visiblePageRange(
+      offsets,
+      container.scrollTop,
+      container.clientHeight,
+      RENDER_MARGIN,
+    );
+    setRange((previous) =>
+      previous.first === next.first && previous.last === next.last
+        ? previous
+        : { first: next.first, last: next.last },
+    );
+    setCurrentPage(next.current);
+  }, [pdf]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateFromScroll);
+    };
+    container.addEventListener("scroll", onScroll, { passive: true });
+    const resizeObserver = new ResizeObserver(onScroll);
+    resizeObserver.observe(container);
+    onScroll();
+    return () => {
+      cancelAnimationFrame(frame);
+      container.removeEventListener("scroll", onScroll);
+      resizeObserver.disconnect();
+    };
+  }, [updateFromScroll]);
+
+  const goToPage = useCallback((pageNumber: number) => {
+    const element = pageElements.current.get(pageNumber);
+    const container = scrollRef.current;
+    if (element && container) container.scrollTop = element.offsetTop - 16;
+  }, []);
+
+  // Keep the current page in view when the zoom or rotation changes layout.
+  const changeLayout = (update: () => void) => {
+    pendingScrollPage.current = currentPage;
+    update();
+  };
+  useLayoutEffect(() => {
+    if (pendingScrollPage.current === null) return;
+    goToPage(pendingScrollPage.current);
+    pendingScrollPage.current = null;
+    updateFromScroll();
+  }, [zoom, rotation, baseSize, goToPage, updateFromScroll]);
+
+  const zoomIn = () => changeLayout(() => setZoom((value) => stepZoom(value, 1)));
+  const zoomOut = () => changeLayout(() => setZoom((value) => stepZoom(value, -1)));
+  const resetZoom = () => changeLayout(() => setZoom(1));
+  const fitWidth = () =>
+    changeLayout(() => setZoom(fitWidthZoom(scrollRef.current?.clientWidth ?? 0, baseSize.width)));
+  const rotate = (delta: 90 | -90) =>
+    changeLayout(() => setRotation((value) => nextRotation(value, delta)));
+
+  // Ctrl/Cmd + plus, minus, and 0 control the zoom like in other viewers.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key === "=" || event.key === "+") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom((value) => stepZoom(value, 1));
+      } else if (event.key === "-") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom((value) => stepZoom(value, -1));
+      } else if (event.key === "0") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentPage]);
+
+  const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+
+  return (
+    <section className="viewer">
+      <ViewerToolbar
+        pageNumber={currentPage}
+        pageCount={pdf.numPages}
+        zoom={zoom}
+        sidebarOpen={sidebar !== null}
+        onToggleSidebar={() => setSidebar((value) => (value ? null : "pages"))}
+        onGoToPage={goToPage}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onResetZoom={resetZoom}
+        onFitWidth={fitWidth}
+        onRotate={rotate}
+      />
+
+      <div className="viewer-body">
+        {sidebar && (
+          <aside className="viewer-sidebar">
+            <div className="sidebar-tabs" role="tablist">
+              <button
+                role="tab"
+                aria-selected={sidebar === "pages"}
+                onClick={() => setSidebar("pages")}
+              >
+                Pages
+              </button>
+              <button
+                role="tab"
+                aria-selected={sidebar === "search"}
+                onClick={() => setSidebar("search")}
+              >
+                Search
+              </button>
+            </div>
+            {sidebar === "pages" ? (
+              <div className="thumbnail-list">
+                {pageNumbers.map((pageNumber) => (
+                  <Thumbnail
+                    key={pageNumber}
+                    pdf={pdf}
+                    pageNumber={pageNumber}
+                    rotation={rotation}
+                    aspectRatio={baseSize.width / baseSize.height}
+                    active={pageNumber === currentPage}
+                    onSelect={goToPage}
+                  />
+                ))}
+              </div>
+            ) : (
+              <SearchPanel pdf={pdf} onSelectPage={goToPage} />
+            )}
+          </aside>
+        )}
+
+        <div className="page-scroller" ref={scrollRef}>
+          {pageNumbers.map((pageNumber) => (
+            <PageView
+              key={pageNumber}
+              pdf={pdf}
+              pageNumber={pageNumber}
+              zoom={zoom}
+              rotation={rotation}
+              estimatedSize={baseSize}
+              visible={pageNumber >= range.first && pageNumber <= range.last}
+              registerElement={registerElement}
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
