@@ -3,6 +3,7 @@ mod files;
 use std::path::PathBuf;
 
 use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::Manager;
 use tauri_plugin_log::{Target, TargetKind};
 
 /// Header that carries the percent-encoded destination path for `write_file`.
@@ -43,6 +44,76 @@ fn launch_pdf_paths() -> Vec<String> {
         .collect()
 }
 
+/// Menu id of the app's own Quit item (see `app_menu`).
+const QUIT_MENU_ID: &str = "quit";
+
+/// The standard macOS menu, except that Quit asks the window to close instead of ending the
+/// process. The page then gets a chance to ask about unsaved changes before the app exits.
+#[cfg(target_os = "macos")]
+fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+    let quit = MenuItem::with_id(
+        handle,
+        QUIT_MENU_ID,
+        "Quit PDF Studio",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    let app = Submenu::with_items(
+        handle,
+        "PDF Studio",
+        true,
+        &[
+            &PredefinedMenuItem::about(handle, None, None)?,
+            &PredefinedMenuItem::separator(handle)?,
+            &PredefinedMenuItem::services(handle, None)?,
+            &PredefinedMenuItem::separator(handle)?,
+            &PredefinedMenuItem::hide(handle, None)?,
+            &PredefinedMenuItem::hide_others(handle, None)?,
+            &PredefinedMenuItem::show_all(handle, None)?,
+            &PredefinedMenuItem::separator(handle)?,
+            &quit,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        handle,
+        "File",
+        true,
+        &[&PredefinedMenuItem::close_window(handle, None)?],
+    )?;
+    let edit = Submenu::with_items(
+        handle,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(handle, None)?,
+            &PredefinedMenuItem::redo(handle, None)?,
+            &PredefinedMenuItem::separator(handle)?,
+            &PredefinedMenuItem::cut(handle, None)?,
+            &PredefinedMenuItem::copy(handle, None)?,
+            &PredefinedMenuItem::paste(handle, None)?,
+            &PredefinedMenuItem::select_all(handle, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        handle,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(handle, None)?],
+    )?;
+    let window = Submenu::with_items(
+        handle,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(handle, None)?,
+            &PredefinedMenuItem::maximize(handle, None)?,
+        ],
+    )?;
+    Menu::with_items(handle, &[&app, &file, &edit, &view, &window])
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let log_plugin = tauri_plugin_log::Builder::new()
@@ -55,6 +126,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(log_plugin)
         .plugin(tauri_plugin_dialog::init())
+        .setup(|_app| {
+            #[cfg(target_os = "macos")]
+            _app.set_menu(app_menu(_app.handle())?)?;
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == QUIT_MENU_ID {
+                if let Some(window) = app.get_webview_window("main") {
+                    // Goes through the page's close handler, which asks about unsaved changes.
+                    let _ = window.close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             read_pdf,
             write_file,

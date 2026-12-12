@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { visiblePageRange } from "../src/lib/pageWindow";
-import { clampZoom, fitWidthZoom, formatZoom, nextRotation, stepZoom } from "../src/lib/zoom";
+import {
+  anchoredScroll,
+  clampZoom,
+  fitWidthZoom,
+  formatZoom,
+  nextRotation,
+  stepZoom,
+  zoomFromWheel,
+} from "../src/lib/zoom";
 
 // 100 pages, each 1000px tall with a 20px gap.
 const offsets = Array.from({ length: 100 }, (_, index) => ({
@@ -63,5 +71,25 @@ describe("zoom helpers", () => {
 
   it("formats zoom as a percentage", () => {
     expect(formatZoom(1.25)).toBe("125%");
+  });
+});
+
+describe("pinch zoom helpers", () => {
+  it("zooms in for negative wheel deltas and out for positive ones", () => {
+    expect(zoomFromWheel(1, -10)).toBeGreaterThan(1);
+    expect(zoomFromWheel(1, 10)).toBeLessThan(1);
+    expect(zoomFromWheel(1, 0)).toBe(1);
+  });
+
+  it("limits a single large wheel jump and stays in range", () => {
+    expect(zoomFromWheel(1, -10000)).toBeCloseTo(Math.exp(0.2));
+    expect(zoomFromWheel(5, -100)).toBe(5);
+    expect(zoomFromWheel(0.25, 100)).toBe(0.25);
+  });
+
+  it("keeps the point under the pointer in place", () => {
+    // Point 600px into the content, pointer 200px from the edge, zoom doubles.
+    expect(anchoredScroll(600, 200, 2)).toBe(1000);
+    expect(anchoredScroll(100, 300, 0.5)).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react";
 import { logError } from "../lib/log";
 import { saveBytes } from "../lib/platform";
-import { fileNameFromPath } from "../pdfFiles";
+import { saveDocumentAs } from "../lib/saveDocument";
 import { useDocumentStore } from "../store/documentStore";
 import type { PdfDocumentEntry } from "../store/documentStore";
 
@@ -14,7 +14,6 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
   const applyEdit = useDocumentStore((state) => state.applyEdit);
   const undo = useDocumentStore((state) => state.undo);
   const redo = useDocumentStore((state) => state.redo);
-  const markSaved = useDocumentStore((state) => state.markSaved);
   const setBusy = useDocumentStore((state) => state.setBusy);
   const setError = useDocumentStore((state) => state.setError);
   const busy = useDocumentStore((state) => state.busy);
@@ -53,12 +52,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
     [runTask],
   );
 
-  const saveAs = useCallback(async () => {
-    const savedPath = await runTask(() => saveBytes(doc.bytes, doc.name));
-    if (!savedPath) return;
-    const isPath = /[\\/]/.test(savedPath);
-    markSaved(doc.id, isPath ? savedPath : doc.path, fileNameFromPath(savedPath));
-  }, [doc.bytes, doc.id, doc.name, doc.path, markSaved, runTask]);
+  const saveAs = useCallback(() => saveDocumentAs(doc.id), [doc.id]);
 
   const canUndo = doc.history.length > 0;
   const canRedo = doc.future.length > 0;

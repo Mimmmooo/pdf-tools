@@ -1,9 +1,11 @@
 import { useRef } from "react";
 import AppHeader from "./components/AppHeader";
 import HomeScreen from "./components/HomeScreen";
+import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
 import PdfViewer from "./components/viewer/PdfViewer";
 import { usePdfOpener } from "./hooks/usePdfOpener";
 import { useTheme } from "./hooks/useTheme";
+import { useUnsavedChangesGuard } from "./hooks/useUnsavedChangesGuard";
 import { isDesktop } from "./lib/platform";
 import { selectActiveDocument, useDocumentStore } from "./store/documentStore";
 
@@ -11,6 +13,7 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { dark, toggleTheme } = useTheme();
   const { openFromDialog, openBrowserFiles } = usePdfOpener();
+  const guard = useUnsavedChangesGuard();
   const activeDocument = useDocumentStore(selectActiveDocument);
   const error = useDocumentStore((state) => state.error);
   const busy = useDocumentStore((state) => state.busy);
@@ -24,7 +27,12 @@ export default function App() {
 
   return (
     <main className="app">
-      <AppHeader dark={dark} onToggleTheme={toggleTheme} onOpen={openFiles} />
+      <AppHeader
+        dark={dark}
+        onToggleTheme={toggleTheme}
+        onOpen={openFiles}
+        onRequestClose={guard.requestCloseDocument}
+      />
 
       <input
         ref={fileInputRef}
@@ -56,6 +64,16 @@ export default function App() {
           busy={busy}
           onOpen={openFiles}
           onDropFiles={(files) => void openBrowserFiles(files)}
+        />
+      )}
+
+      {guard.prompt && (
+        <UnsavedChangesDialog
+          prompt={guard.prompt}
+          busy={guard.saving}
+          onSave={guard.save}
+          onDiscard={guard.discard}
+          onCancel={guard.cancel}
         />
       )}
 
