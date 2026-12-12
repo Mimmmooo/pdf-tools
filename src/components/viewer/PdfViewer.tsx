@@ -4,7 +4,14 @@ import { useDocumentActions } from "../../hooks/useDocumentActions";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
 import { visiblePageRange } from "../../lib/pageWindow";
-import { fitWidthZoom, nextRotation, stepZoom } from "../../lib/zoom";
+import {
+  anchoredScroll,
+  clampZoom,
+  fitWidthZoom,
+  nextRotation,
+  stepZoom,
+  zoomFromWheel,
+} from "../../lib/zoom";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
@@ -106,6 +113,30 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   const [sidebar, setSidebar] = useState<"pages" | "search" | null>("pages");
   const pendingScrollPage = useRef<number | null>(null);
 
+  // Pinch zoom: `zoom` follows the fingers for layout, `renderZoom` (what canvases are drawn
+  // at) catches up once the gesture pauses, so pinching stays smooth on long documents.
+  const [renderZoom, setRenderZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pinching = useRef(false);
+  const pinchTimer = useRef<number | undefined>(undefined);
+  /** Point under the fingers, kept still while zooming (content coordinates at `baseZoom`). */
+  const pinchAnchor = useRef<{
+    x: number;
+    y: number;
+    contentX: number;
+    contentY: number;
+    baseZoom: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (pinching.current) {
+      const timer = window.setTimeout(() => setRenderZoom(zoom), 180);
+      return () => window.clearTimeout(timer);
+    }
+    setRenderZoom(zoom);
+  }, [zoom]);
+
   // Page 1's size is used for placeholders and for "fit width".
   useEffect(() => {
     let cancelled = false;
@@ -178,6 +209,16 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     update();
   };
   useLayoutEffect(() => {
+    const anchor = pinchAnchor.current;
+    const container = scrollRef.current;
+    if (anchor && container) {
+      const ratio = zoom / anchor.baseZoom;
+      container.scrollLeft = anchoredScroll(anchor.contentX, anchor.x, ratio);
+      container.scrollTop = anchoredScroll(anchor.contentY, anchor.y, ratio);
+      pinchAnchor.current = null;
+      updateFromScroll();
+      return;
+    }
     if (pendingScrollPage.current === null) return;
     goToPage(pendingScrollPage.current);
     pendingScrollPage.current = null;
@@ -191,6 +232,78 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     changeLayout(() => setZoom(fitWidthZoom(scrollRef.current?.clientWidth ?? 0, baseSize.width)));
   const rotate = (delta: 90 | -90) =>
     changeLayout(() => setRotation((value) => nextRotation(value, delta)));
+
+  // Two-finger pinch on a trackpad (and Ctrl + mouse wheel) zooms around the pointer.
+  // Chromium-based webviews report a pinch as a wheel event with ctrlKey set; Safari's
+  // WebKit (the macOS app) reports it as gesture events with a scale.
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    const markPinching = () => {
+      pinching.current = true;
+      window.clearTimeout(pinchTimer.current);
+      pinchTimer.current = window.setTimeout(() => {
+        pinching.current = false;
+      }, 250);
+    };
+    const zoomAt = (next: number, clientX: number, clientY: number) => {
+      const target = clampZoom(next);
+      if (Math.abs(target - zoomRef.current) < 0.001) return;
+      if (!pinchAnchor.current) {
+        const rect = container.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        pinchAnchor.current = {
+          x,
+          y,
+          contentX: container.scrollLeft + x,
+          contentY: container.scrollTop + y,
+          baseZoom: zoomRef.current,
+        };
+      }
+      zoomRef.current = target;
+      setZoom(target);
+    };
+
+    let gestureActive = false;
+    let gestureStartZoom = 1;
+    type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
+
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || gestureActive) return;
+      event.preventDefault();
+      markPinching();
+      zoomAt(zoomFromWheel(zoomRef.current, event.deltaY), event.clientX, event.clientY);
+    };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureActive = true;
+      gestureStartZoom = zoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const gesture = event as GestureEvent;
+      markPinching();
+      zoomAt(gestureStartZoom * gesture.scale, gesture.clientX, gesture.clientY);
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+      gestureActive = false;
+    };
+
+    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("gesturestart", onGestureStart);
+    container.addEventListener("gesturechange", onGestureChange);
+    container.addEventListener("gestureend", onGestureEnd);
+    return () => {
+      container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("gesturestart", onGestureStart);
+      container.removeEventListener("gesturechange", onGestureChange);
+      container.removeEventListener("gestureend", onGestureEnd);
+      window.clearTimeout(pinchTimer.current);
+    };
+  }, [mode]);
 
   // Ctrl/Cmd + plus, minus, and 0 control the zoom like in other viewers.
   useEffect(() => {
@@ -295,6 +408,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
                 pdf={pdf}
                 pageNumber={pageNumber}
                 zoom={zoom}
+                renderZoom={renderZoom}
                 rotation={rotation}
                 estimatedSize={baseSize}
                 visible={pageNumber >= range.first && pageNumber <= range.last}

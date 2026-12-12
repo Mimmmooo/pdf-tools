@@ -59,6 +59,14 @@ add PDFs, save) with no console errors.
 - Uncaught errors, PDF worker problems and each save step are written to the app log
   (macOS: ~/Library/Logs/com.pdfstudio.desktop/pdf-studio.log).
 
+## v0.1.2
+
+- Pinch to zoom with two fingers on a trackpad (and Ctrl + mouse wheel), centred on the
+  pointer. The page grows live during the gesture and is redrawn sharply when it pauses.
+- "Save changes?" before quitting (window close, Cmd+Q, Alt+F4) or closing a tab with unsaved
+  changes: Save / Don't Save / Cancel. On macOS, Quit now closes the window first so the app
+  can ask.
+
 ## Superseded work
 
 Open autodev PRs #4, #6, #7, #8 are closed in favour of this plan. Their tested utilities
