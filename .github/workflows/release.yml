@@ -44,6 +44,16 @@ jobs:
             exit 1
           fi
       - run: npm test
+      # A "PDF Studio" disk image left mounted on the Mac (for example after installing a
+      # previous release) or a half-built image from a failed run makes the .dmg step fail.
+      - name: Detach leftover PDF Studio disk images (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for volume in /Volumes/PDF\ Studio*; do
+            if [[ -d "$volume" ]]; then hdiutil detach "$volume" -force || true; fi
+          done
+          find src-tauri/target -name 'rw.*.dmg' -delete 2>/dev/null || true
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
