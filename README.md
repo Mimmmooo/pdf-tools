@@ -37,6 +37,13 @@ Run the desktop app with `npm run tauri dev`, or open http://localhost:1420 afte
 `npm run dev` to try the interface in a normal browser. Build installers with
 `npm run tauri -- build`.
 
+## CI runners
+
+Ubuntu and Windows jobs run on GitHub-hosted runners. macOS jobs (CI and the release `.dmg`)
+run on the owner's Mac through the self-hosted runner **Mimmoos-MacBook-Air** (label
+`self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode
+Command Line Tools installed; otherwise macOS jobs wait in the queue until it comes back.
+
 ## Automatic development
 
 Automatic development is currently paused. The GitHub Actions Codex workflow has no hourly schedule and can only be started manually from the Actions tab. Do not enable scheduled runs or add an OpenAI API key until automatic development is explicitly resumed.

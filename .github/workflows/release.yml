@@ -11,13 +11,18 @@ jobs:
       matrix:
         include:
           - platform: ubuntu-22.04
+            runner: ubuntu-22.04
             args: ""
           - platform: windows-latest
+            runner: windows-latest
             args: ""
-          # One macOS build that runs on both Apple Silicon and Intel Macs.
-          - platform: macos-latest
+          # One macOS build for Apple Silicon and Intel Macs, built on the owner's own Mac
+          # (self-hosted runner "Mimmoos-MacBook-Air").
+          - platform: macos
+            runner: self-hosted
             args: "--target universal-apple-darwin"
-    runs-on: ${{ matrix.platform }}
+    name: publish (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +30,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file
