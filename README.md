@@ -5,9 +5,7 @@ Offline-first PDF workspace for Windows, Ubuntu/Linux, and macOS. Built with Tau
 ## Install
 
 Download the installer for your system from the latest
-[GitHub Release](https://github.com/Mimmmooo/pdf-tools/releases). The repository is private, so
-you need to be signed in to GitHub with access to it. On Ubuntu you can also run
-`scripts/install.sh` (needs the GitHub CLI, signed in with `gh auth login`).
+[GitHub Release](https://github.com/Mimmmooo/pdf-tools/releases).
 
 The installers are not code-signed yet:
 
@@ -43,6 +41,8 @@ Ubuntu and Windows jobs run on GitHub-hosted runners. macOS jobs (CI and the rel
 run on the owner's Mac through the self-hosted runner **Mimmoos-MacBook-Air** (label
 `self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode
 Command Line Tools installed; otherwise macOS jobs wait in the queue until it comes back.
+Pull requests from forks never run on the owner's Mac; their macOS job uses a GitHub-hosted
+runner instead.
 
 ## Automatic development
 
