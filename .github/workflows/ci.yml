@@ -14,8 +14,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-22.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.platform }}
+        include:
+          - platform: ubuntu-22.04
+            runner: ubuntu-22.04
+          - platform: windows-latest
+            runner: windows-latest
+          # macOS runs on the owner's own Mac (self-hosted runner "Mimmoos-MacBook-Air").
+          - platform: macos
+            runner: self-hosted
+    name: quality (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
