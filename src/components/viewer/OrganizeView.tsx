@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { DragEvent } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   CheckSquare,
   FilePlus,
@@ -42,7 +42,13 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
   const [dragging, setDragging] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<number | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
-  const [splitInput, setSplitInput] = useState("");
+  const half = Math.ceil(pageCount / 2);
+  const [splitInput, setSplitInput] = useState(
+    pageCount > 1 ? `1-${half}; ${half + 1}-${pageCount}` : "1",
+  );
+  /** Pointer drag in progress: the page being dragged and where it started. */
+  const drag = useRef<{ page: number; x: number; y: number; active: boolean } | null>(null);
+  const suppressClick = useRef(false);
 
   const selection = [...selected].filter((page) => page <= pageCount).sort((a, b) => a - b);
   const hasSelection = selection.length > 0;
@@ -128,14 +134,68 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
     }
   };
 
-  const onDrop = (event: DragEvent, beforePage: number | null) => {
-    event.preventDefault();
-    const dragged = dragging;
-    setDragging(null);
-    setDropTarget(null);
-    if (dragged === null) return;
+  // Reordering uses pointer events, not HTML drag-and-drop: the desktop window takes over
+  // native drag-and-drop for dropping files, so HTML drag events never reach the page.
+  const finishDrag = useRef<(dragged: number, before: number) => void>(() => undefined);
+  finishDrag.current = (dragged, before) => {
     const moving = selected.has(dragged) ? selection : [dragged];
-    tryEdits(() => moveEdits(pageCount, moving, beforePage));
+    tryEdits(() => moveEdits(pageCount, moving, before > pageCount ? null : before));
+  };
+
+  useEffect(() => {
+    /** Page to insert before (pageCount + 1 = the end), or undefined outside the grid. */
+    const targetAt = (x: number, y: number): number | undefined => {
+      const element = document.elementFromPoint(x, y);
+      const tile = element?.closest<HTMLElement>("[data-organize-page]");
+      if (tile) {
+        const page = Number(tile.dataset.organizePage);
+        const rect = tile.getBoundingClientRect();
+        return x > rect.left + rect.width / 2 ? page + 1 : page;
+      }
+      return element?.closest(".organize-grid") ? Number.MAX_SAFE_INTEGER : undefined;
+    };
+    const clampTarget = (target: number | undefined) =>
+      target === undefined ? null : Math.min(target, pageCount + 1);
+
+    const onMove = (event: PointerEvent) => {
+      const current = drag.current;
+      if (!current) return;
+      if (!current.active) {
+        if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
+        current.active = true;
+        setDragging(current.page);
+      }
+      setDropTarget(clampTarget(targetAt(event.clientX, event.clientY)));
+    };
+    const onUp = (event: PointerEvent) => {
+      const current = drag.current;
+      drag.current = null;
+      if (!current?.active) return;
+      suppressClick.current = true;
+      setDragging(null);
+      setDropTarget(null);
+      const target = clampTarget(targetAt(event.clientX, event.clientY));
+      if (target !== null) finishDrag.current(current.page, target);
+    };
+    const onCancel = () => {
+      drag.current = null;
+      setDragging(null);
+      setDropTarget(null);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+  }, [pageCount]);
+
+  const startDrag = (page: number, event: ReactPointerEvent) => {
+    if (event.button !== 0 || actions.busy) return;
+    drag.current = { page, x: event.clientX, y: event.clientY, active: false };
   };
 
   const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
@@ -227,13 +287,7 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
         Ctrl+Z and are only written to disk when you save.
       </p>
 
-      <div
-        className="organize-grid"
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          if (event.target === event.currentTarget) onDrop(event, null);
-        }}
-      >
+      <div className={`organize-grid${dragging !== null ? " is-dragging" : ""}`}>
         {pages.map((page) => (
           <OrganizeTile
             key={page}
@@ -241,15 +295,20 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
             pageNumber={page}
             aspectRatio={aspectRatio}
             selected={selected.has(page)}
+            dragged={
+              dragging !== null &&
+              (dragging === page || (selected.has(dragging) && selected.has(page)))
+            }
             dropBefore={dropTarget === page}
-            onToggle={toggle}
-            onDragStart={() => setDragging(page)}
-            onDragEnd={() => {
-              setDragging(null);
-              setDropTarget(null);
+            dropAfter={page === pageCount && dropTarget === pageCount + 1}
+            onToggle={(clicked, shiftKey) => {
+              if (suppressClick.current) {
+                suppressClick.current = false;
+                return;
+              }
+              toggle(clicked, shiftKey);
             }}
-            onDragOver={() => setDropTarget(page)}
-            onDrop={(event) => onDrop(event, page)}
+            onPointerDown={(event) => startDrag(page, event)}
           />
         ))}
       </div>
@@ -262,12 +321,11 @@ interface OrganizeTileProps {
   pageNumber: number;
   aspectRatio: number;
   selected: boolean;
+  dragged: boolean;
   dropBefore: boolean;
+  dropAfter: boolean;
   onToggle: (page: number, shiftKey: boolean) => void;
-  onDragStart: () => void;
-  onDragEnd: () => void;
-  onDragOver: () => void;
-  onDrop: (event: DragEvent) => void;
+  onPointerDown: (event: ReactPointerEvent) => void;
 }
 
 function OrganizeTile({
@@ -275,35 +333,31 @@ function OrganizeTile({
   pageNumber,
   aspectRatio,
   selected,
+  dragged,
   dropBefore,
+  dropAfter,
   onToggle,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
+  onPointerDown,
 }: OrganizeTileProps) {
   const { elementRef, canvasRef } = usePageThumbnail<HTMLButtonElement>(pdf, pageNumber, 0, 150);
+  const classes = [
+    "organize-tile",
+    selected && "is-selected",
+    dragged && "is-dragged",
+    dropBefore && "drop-before",
+    dropAfter && "drop-after",
+  ].filter(Boolean);
 
   return (
     <button
       ref={elementRef}
-      className={`organize-tile${selected ? " is-selected" : ""}${dropBefore ? " drop-before" : ""}`}
+      className={classes.join(" ")}
       aria-pressed={selected}
       aria-label={`Page ${pageNumber}`}
-      draggable
+      data-organize-page={pageNumber}
       onClick={(event) => onToggle(pageNumber, event.shiftKey)}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", String(pageNumber));
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-        onDragOver();
-      }}
-      onDrop={onDrop}
+      onPointerDown={onPointerDown}
+      onDragStart={(event) => event.preventDefault()}
     >
       <span className="thumbnail-frame" style={{ aspectRatio }}>
         <canvas ref={canvasRef} />
