@@ -59,4 +59,3 @@ Open autodev PRs #4, #6, #7, #8 are closed in favour of this plan. Their tested 
 
 - GUI has not been tested by a person yet; use `npm run dev` in a browser to try it.
 - Installers are not code-signed; README explains how to open them on Windows and macOS.
-- The repository is private, so only signed-in collaborators can download releases.
