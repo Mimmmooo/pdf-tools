@@ -27,9 +27,9 @@ describe("splitPdfByPageRanges", () => {
     const [output] = await splitPdfByPageRanges(source, ["3, 1, 3-4"]);
     const extracted = await PDFDocument.load(output);
 
-    expect(
-      extracted.getPages().map((page) => page.getWidth()),
-    ).toEqual([302, 300, 303]);
+    expect(extracted.getPages().map((page) => page.getWidth())).toEqual([
+      302, 300, 303,
+    ]);
   });
 
   it("preserves standard document metadata in each split PDF", async () => {
@@ -69,9 +69,7 @@ describe("splitPdfByPageRanges", () => {
     const source = await createPdf(2);
     await expect(
       splitPdfByPageRanges(source, ["1", "  "]),
-    ).rejects.toThrow(
-      "Each page range must contain a page number or range.",
-    );
+    ).rejects.toThrow("Each page range must contain a page number or range.");
   });
 
   it("rejects ranges outside the source document", async () => {
