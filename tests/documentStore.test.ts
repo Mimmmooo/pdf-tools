@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { selectActiveDocument, useDocumentStore } from "../src/store/documentStore";
+import { selectActiveDocument, UNDO_LIMIT, useDocumentStore } from "../src/store/documentStore";
 
 const file = (name: string, path: string | null = null) => ({
   name,
@@ -49,5 +49,51 @@ describe("document store", () => {
     state().addDocuments([file("a.pdf")]);
     state().closeDocument("missing");
     expect(state().documents).toHaveLength(1);
+  });
+
+  it("applies edits with undo and redo", () => {
+    state().addDocuments([file("a.pdf", "/docs/a.pdf")]);
+    const id = state().activeId!;
+    const original = state().documents[0].bytes;
+    const edited = new Uint8Array([1, 2, 3]);
+
+    state().applyEdit(id, edited);
+    expect(state().documents[0].bytes).toBe(edited);
+    expect(state().documents[0].dirty).toBe(true);
+
+    state().undo(id);
+    expect(state().documents[0].bytes).toBe(original);
+    state().redo(id);
+    expect(state().documents[0].bytes).toBe(edited);
+
+    // Undo with no history and redo with no future change nothing.
+    state().redo(id);
+    expect(state().documents[0].bytes).toBe(edited);
+  });
+
+  it("drops the redo list after a new edit and caps the undo history", () => {
+    state().addDocuments([file("a.pdf")]);
+    const id = state().activeId!;
+    state().applyEdit(id, new Uint8Array([1]));
+    state().undo(id);
+    state().applyEdit(id, new Uint8Array([2]));
+    expect(state().documents[0].future).toHaveLength(0);
+
+    for (let index = 0; index < UNDO_LIMIT + 5; index += 1) {
+      state().applyEdit(id, new Uint8Array([index]));
+    }
+    expect(state().documents[0].history).toHaveLength(UNDO_LIMIT);
+  });
+
+  it("marks a document saved under its new name", () => {
+    state().addDocuments([file("a.pdf")]);
+    const id = state().activeId!;
+    state().applyEdit(id, new Uint8Array([1]));
+    state().markSaved(id, "/docs/b.pdf", "b.pdf");
+    expect(state().documents[0]).toMatchObject({
+      name: "b.pdf",
+      path: "/docs/b.pdf",
+      dirty: false,
+    });
   });
 });

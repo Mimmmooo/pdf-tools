@@ -83,7 +83,7 @@ export default function SearchPanel({ pdf, onSelectPage }: SearchPanelProps) {
         <p className="search-status">
           {results.length === 0
             ? "No matches found. Scanned PDFs have no searchable text."
-            : `${results.length}${results.length >= MAX_RESULTS ? "+" : ""} matches`}
+            : `${results.length}${results.length >= MAX_RESULTS ? "+" : ""} ${results.length === 1 ? "match" : "matches"}`}
         </p>
       )}
 
