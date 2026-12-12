@@ -13,4 +13,5 @@ tauri-build = { version = "2" }
 [dependencies]
 log = "0.4"
 tauri = { version = "2" }
+tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
