@@ -10,7 +10,12 @@ export interface OpenedFile {
   bytes: Uint8Array;
 }
 
-const PDF_FILTER = { name: "PDF documents", extensions: ["pdf"] };
+export interface FileFilter {
+  name: string;
+  extensions: string[];
+}
+
+const PDF_FILTER: FileFilter = { name: "PDF documents", extensions: ["pdf"] };
 
 export const isDesktop = (): boolean => isTauri();
 
@@ -24,6 +29,65 @@ export async function pickPdfPaths(multiple = true): Promise<string[]> {
 export async function readPdfPath(path: string): Promise<OpenedFile> {
   const buffer = await invoke<ArrayBuffer>("read_pdf", { path });
   return { name: fileNameFromPath(path), path, bytes: new Uint8Array(buffer) };
+}
+
+/** Show the native Open dialog for any of the given file types. */
+export async function pickFilePaths(filters: FileFilter[], multiple = true): Promise<string[]> {
+  const result = await open({ multiple, directory: false, filters });
+  if (result === null) return [];
+  return Array.isArray(result) ? result : [result];
+}
+
+/** Show the native folder picker. Returns null when cancelled. */
+export async function pickFolder(): Promise<string | null> {
+  const result = await open({ multiple: false, directory: true });
+  return typeof result === "string" ? result : null;
+}
+
+/** Read a document or image to convert (desktop). */
+export async function readDocumentPath(path: string): Promise<OpenedFile> {
+  const buffer = await invoke<ArrayBuffer>("read_document", { path });
+  return { name: fileNameFromPath(path), path, bytes: new Uint8Array(buffer) };
+}
+
+/** Read any file chosen in a browser file input. */
+export async function readAnyBrowserFile(file: File): Promise<OpenedFile> {
+  return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()) };
+}
+
+export type OfficeStatus = "bundled" | "system" | null;
+
+/** Whether LibreOffice is available for document conversion (desktop only). */
+export async function getOfficeStatus(): Promise<OfficeStatus> {
+  if (!isDesktop()) return null;
+  return (await invoke<OfficeStatus>("office_status")) ?? null;
+}
+
+/** Convert a document with LibreOffice: "pdf", "docx", "odt", "pptx", or "xlsx" (from CSV). */
+export async function officeConvert(
+  bytes: Uint8Array,
+  name: string,
+  target: string,
+): Promise<Uint8Array> {
+  if (!isDesktop()) {
+    throw new Error("Converting Office documents works in the PDF Studio desktop app.");
+  }
+  logInfo(`Office conversion of "${name}" to ${target} (${bytes.byteLength} bytes)`);
+  const result = await invoke<ArrayBuffer>("office_convert", bytes, {
+    headers: { "x-name": encodeURIComponent(name), "x-target": target },
+  });
+  return new Uint8Array(result);
+}
+
+/** Join a folder and a file name with the platform's separator. */
+export function joinPath(folder: string, name: string): string {
+  const separator = folder.includes("\\") && !folder.includes("/") ? "\\" : "/";
+  return folder.endsWith(separator) ? folder + name : folder + separator + name;
+}
+
+/** Write a file to a path chosen earlier (desktop), atomically. */
+export async function writeFileAt(path: string, bytes: Uint8Array): Promise<void> {
+  await invoke("write_file", bytes, { headers: { "x-path": encodeURIComponent(path) } });
 }
 
 export async function readBrowserFile(file: File): Promise<OpenedFile> {
@@ -48,14 +112,18 @@ export async function getLaunchPdfPaths(): Promise<string[]> {
  * is used and the file is written atomically; in a browser it is downloaded.
  * Returns the saved path or file name, or null when the user cancelled.
  */
-export async function saveBytes(bytes: Uint8Array, suggestedName: string): Promise<string | null> {
+export async function saveBytes(
+  bytes: Uint8Array,
+  suggestedName: string,
+  filter: FileFilter = PDF_FILTER,
+): Promise<string | null> {
   if (!isDesktop()) {
     downloadBytes(bytes, suggestedName);
     return suggestedName;
   }
 
   logInfo(`Save dialog opening for "${suggestedName}" (${bytes.byteLength} bytes)`);
-  const path = await save({ defaultPath: suggestedName, filters: [PDF_FILTER] });
+  const path = await save({ defaultPath: suggestedName, filters: [filter] });
   if (!path) {
     logInfo("Save dialog cancelled");
     return null;
@@ -66,8 +134,8 @@ export async function saveBytes(bytes: Uint8Array, suggestedName: string): Promi
   return path;
 }
 
-function downloadBytes(bytes: Uint8Array, fileName: string): void {
-  const blob = new Blob([bytes as BlobPart], { type: "application/pdf" });
+export function downloadBytes(bytes: Uint8Array, fileName: string): void {
+  const blob = new Blob([bytes as BlobPart], { type: "application/octet-stream" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
