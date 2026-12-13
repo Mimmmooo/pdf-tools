@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.3.1 (latest published release: v0.3.0, macOS Apple Silicon build missing)
+- Current app version on `main`: 0.4.1 (latest published release: v0.3.0, macOS Apple Silicon build missing; the v0.4.0 tag points at 0.3.1 code and has no release)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.3.1
+## Shipped through v0.4.1
 
 ### Foundation and file access
 
@@ -53,6 +53,22 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.4.1 New look and Convert screen
+
+- New logo (a folded page with a spark on an iris tile) for the app icon (`.icns`, `.ico`,
+  PNGs) and the header.
+- Light glass design: soft iris/violet wash behind translucent header, toolbars, sidebar and
+  dialogs; one set of colour tokens for light and dark mode; system font.
+- Home screen: a stack of sheets that fans in once and lifts when a file is dragged over.
+- **Convert** is now a screen of its own (header button) with a tile for each conversion
+  (Word/PowerPoint/Excel/Images/Other files to PDF; PDF to Word/PowerPoint/Excel/images/text).
+  Each tile opens a focused workspace with a drop area, the options that matter and one
+  button. Files dropped on the window go to the open tool. The open document stays as it
+  was (zoom, mode) while Convert is showing.
+- Motion: screens fade and rise in, tiles and file rows enter in sequence, dialogs scale in,
+  buttons press, the logo's spark twinkles on hover. All of it is turned off when the system
+  asks for reduced motion.
 
 ### v0.3.1 PDF to Word keeps the formatting
 
