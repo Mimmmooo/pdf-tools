@@ -19,7 +19,7 @@ jobs:
           - platform: ubuntu-22.04
             runner: ubuntu-22.04
             office: linux-x86_64
-            args: "--bundles deb,appimage --config src-tauri/tauri.libreoffice.conf.json"
+            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
             bundle: src-tauri/target/release/bundle
           - platform: windows-latest
             runner: windows-latest
@@ -70,6 +70,12 @@ jobs:
       - name: Build installer
         shell: bash
         run: npm run tauri -- build ${{ matrix.args }}
+      - name: Build the AppImage and add LibreOffice to it
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm run tauri -- build --bundles appimage
+          scripts/add-libreoffice-to-appimage.sh "$(find ${{ matrix.bundle }}/appimage -name '*.AppImage' | head -n 1)" src-tauri/libreoffice
       - name: Check the bundled LibreOffice
         shell: bash
         run: |
