@@ -1105,7 +1105,10 @@ footer {
 }
 
 .ann-editor.is-note {
-  resize: vertical;
+  min-width: 160px;
+  max-width: 480px;
+  min-height: 60px;
+  resize: both;
   font-family: inherit;
   white-space: pre-wrap;
 }
