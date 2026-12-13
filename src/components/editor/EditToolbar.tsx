@@ -14,7 +14,14 @@ import {
   Type,
   Underline,
 } from "lucide-react";
-import { FONT_SIZES, STROKE_TOOLS, STROKE_WIDTHS, SWATCHES, TOOL_HINTS } from "./tools";
+import {
+  FONT_SIZES,
+  NOTE_COLORS,
+  STROKE_TOOLS,
+  STROKE_WIDTHS,
+  SWATCHES,
+  TOOL_HINTS,
+} from "./tools";
 import type { EditTool, ToolStyle } from "./tools";
 
 const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
@@ -69,7 +76,7 @@ export default function EditToolbar({
 
       {showColor && (
         <div className="toolbar-group" role="radiogroup" aria-label="Colour">
-          {SWATCHES.map((color) => (
+          {(tool === "note" ? NOTE_COLORS : SWATCHES).map((color) => (
             <button
               key={color}
               className="color-swatch"
