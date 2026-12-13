@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { formatZoom } from "../../lib/zoom";
 
-export type ViewerMode = "view" | "organize";
+export type ViewerMode = "view" | "edit" | "organize";
 
 interface ViewerToolbarProps {
   mode: ViewerMode;
@@ -79,6 +79,9 @@ export default function ViewerToolbar({
         <button role="tab" aria-selected={mode === "view"} onClick={() => onModeChange("view")}>
           View
         </button>
+        <button role="tab" aria-selected={mode === "edit"} onClick={() => onModeChange("edit")}>
+          Edit
+        </button>
         <button
           role="tab"
           aria-selected={mode === "organize"}
@@ -88,7 +91,7 @@ export default function ViewerToolbar({
         </button>
       </div>
 
-      {mode === "view" && (
+      {mode !== "organize" && (
         <>
           <button
             className="tool-button"
