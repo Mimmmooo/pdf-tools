@@ -7,20 +7,21 @@ Offline-first PDF workspace for Windows, Ubuntu/Linux, and macOS. Built with Tau
 Download the installer for your system from the latest
 [GitHub Release](https://github.com/Mimmmooo/pdf-tools/releases).
 
-The installers are not code-signed yet:
+The v0.1.2 installers are not code-signed yet:
 
 - **Windows:** if SmartScreen warns, choose **More info → Run anyway**.
 - **macOS:** the first time, right-click the app and choose **Open**. If macOS says the app is
   damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
 
-## Features (v0.1.0)
+## Features (v0.1.2)
 
-- Open PDFs from the Open dialog, drag-and-drop, or "Open with"; several at once in tabs.
-- Fast continuous viewer with thumbnails, zoom, page jump, text search and selectable text.
-- Organize pages: reorder by dragging, rotate, delete, extract, split by ranges, add pages from
-  other PDFs, with undo/redo.
-- Files stay on your device. Edits are only written when you choose **Save as**, and saving
-  never leaves a half-written file.
+- Open PDFs from the Open dialog, desktop drag-and-drop, or operating-system launch arguments; several at once in tabs.
+- Continuous PDF.js viewer with lazy thumbnails, zoom and trackpad pinch zoom, page navigation, text search, selectable text, and password prompts.
+- Organize pages: reorder by dragging, rotate, delete, extract, split by page ranges, and add pages from other PDFs, with undo/redo.
+- Unsaved-change prompts before closing a modified tab or quitting the desktop app.
+- Files stay on your device. Edits are only written when you choose **Save as**, and desktop saving uses an atomic write.
+
+See [PROGRESS.md](PROGRESS.md) for shipped details and known limitations, and [ROADMAP.md](ROADMAP.md) for remaining work.
 
 ## Development
 
@@ -51,8 +52,3 @@ Automatic development is currently paused. The GitHub Actions Codex workflow has
 If resumed later, the setup script can securely add the OpenAI API key as a GitHub repository secret. OpenAI API usage is billed separately from a ChatGPT subscription, and GitHub Actions minutes may also be consumed.
 
 The agent works on branches and opens pull requests. It does not bypass failing CI or force-push to main. GUI behavior and visual polish still require manual testing.
-
-## Project status
-
-Working towards v0.1.0: open, view, organize pages, and save. See PROGRESS.md for the
-current step.
