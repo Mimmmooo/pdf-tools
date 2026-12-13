@@ -13,7 +13,7 @@ jobs:
           - platform: ubuntu-22.04
             runner: ubuntu-22.04
             office: linux-x86_64
-            args: "--bundles deb,appimage --config src-tauri/tauri.libreoffice.conf.json"
+            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
             bundle: src-tauri/target/release/bundle
           - platform: windows-latest
             runner: windows-latest
@@ -91,6 +91,21 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+      # Tauri's AppImage tool cannot process LibreOffice, so the AppImage is built without it,
+      # LibreOffice is added afterwards, and the finished file is uploaded to the release.
+      - name: Build the AppImage with LibreOffice and upload it
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run tauri -- build --bundles appimage
+          built="$(find ${{ matrix.bundle }}/appimage -name '*.AppImage' | head -n 1)"
+          scripts/add-libreoffice-to-appimage.sh "$built" src-tauri/libreoffice
+          version="$(node -p "require('./package.json').version")"
+          upload="${{ matrix.bundle }}/appimage/PDF.Studio_${version}_amd64.AppImage"
+          if [[ "$built" != "$upload" ]]; then cp "$built" "$upload"; fi
+          gh release upload "${{ github.ref_name }}" "$upload" --clobber
       - name: Check the bundled LibreOffice
         shell: bash
         run: |
