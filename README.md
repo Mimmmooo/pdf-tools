@@ -7,13 +7,13 @@ Offline-first PDF workspace for Windows, Ubuntu/Linux, and macOS. Built with Tau
 Download the installer for your system from the latest
 [GitHub Release](https://github.com/Mimmmooo/pdf-tools/releases).
 
-The v0.1.2 installers are not code-signed yet:
+The installers are not code-signed yet:
 
 - **Windows:** if SmartScreen warns, choose **More info → Run anyway**.
 - **macOS:** the first time, right-click the app and choose **Open**. If macOS says the app is
   damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
 
-## Features (v0.1.2)
+## Features
 
 - Open PDFs from the Open dialog, desktop drag-and-drop, or operating-system launch arguments; several at once in tabs.
 - Continuous PDF.js viewer with lazy thumbnails, zoom and trackpad pinch zoom, page navigation, text search, selectable text, and password prompts.
