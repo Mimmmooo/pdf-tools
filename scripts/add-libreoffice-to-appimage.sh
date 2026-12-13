@@ -34,6 +34,10 @@ fi
 rm -rf "$resources/libreoffice"
 cp -a "$libreoffice" "$resources/libreoffice"
 
+# Unpacking leaves folders readable only by the current user; every user must be able to run it.
+chmod -R a+rX "$root"
+chmod 755 "$root"
+
 # appimagetool is itself an AppImage; extract-and-run avoids needing FUSE on build machines.
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$root" "$work/out.AppImage" >/dev/null
 mv "$work/out.AppImage" "$appimage"
