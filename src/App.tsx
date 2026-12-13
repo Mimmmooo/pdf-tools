@@ -1,5 +1,7 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import AppHeader from "./components/AppHeader";
+import ConvertDialog from "./components/convert/ConvertDialog";
+import type { ConvertTab } from "./components/convert/ConvertDialog";
 import HomeScreen from "./components/HomeScreen";
 import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
 import PdfViewer from "./components/viewer/PdfViewer";
@@ -18,6 +20,8 @@ export default function App() {
   const error = useDocumentStore((state) => state.error);
   const busy = useDocumentStore((state) => state.busy);
   const setError = useDocumentStore((state) => state.setError);
+  const addDocuments = useDocumentStore((state) => state.addDocuments);
+  const [convertTab, setConvertTab] = useState<ConvertTab | null>(null);
 
   // The desktop app uses the native dialog so files keep their path for saving.
   const openFiles = () => {
@@ -31,6 +35,7 @@ export default function App() {
         dark={dark}
         onToggleTheme={toggleTheme}
         onOpen={openFiles}
+        onConvert={() => setConvertTab(activeDocument ? "from" : "to")}
         onRequestClose={guard.requestCloseDocument}
       />
 
@@ -63,7 +68,17 @@ export default function App() {
         <HomeScreen
           busy={busy}
           onOpen={openFiles}
+          onConvert={() => setConvertTab("to")}
           onDropFiles={(files) => void openBrowserFiles(files)}
+        />
+      )}
+
+      {convertTab && (
+        <ConvertDialog
+          initialTab={convertTab}
+          activeDocument={activeDocument}
+          onOpenPdfs={addDocuments}
+          onClose={() => setConvertTab(null)}
         />
       )}
 

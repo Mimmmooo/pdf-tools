@@ -5,10 +5,11 @@ import { FilePlus2, Upload } from "lucide-react";
 interface HomeScreenProps {
   busy: boolean;
   onOpen: () => void;
+  onConvert: () => void;
   onDropFiles: (files: FileList) => void;
 }
 
-export default function HomeScreen({ busy, onOpen, onDropFiles }: HomeScreenProps) {
+export default function HomeScreen({ busy, onOpen, onConvert, onDropFiles }: HomeScreenProps) {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -50,6 +51,9 @@ export default function HomeScreen({ busy, onOpen, onDropFiles }: HomeScreenProp
           {busy ? "Opening…" : "Open PDF"}
         </button>
       </div>
+      <button className="link-button home-convert" onClick={onConvert}>
+        Convert Word, PowerPoint, Excel or images to PDF
+      </button>
     </section>
   );
 }
