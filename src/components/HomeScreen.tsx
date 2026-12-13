@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { DragEvent } from "react";
-import { ArrowRightLeft, FolderOpen } from "lucide-react";
+import { ArrowRightLeft, FilePlus2, FolderOpen } from "lucide-react";
 
 interface HomeScreenProps {
   busy: boolean;
   onOpen: () => void;
   onConvert: () => void;
+  onCreate: () => void;
   onDropFiles: (files: FileList) => void;
 }
 
@@ -27,7 +28,13 @@ function PageStack() {
   );
 }
 
-export default function HomeScreen({ busy, onOpen, onConvert, onDropFiles }: HomeScreenProps) {
+export default function HomeScreen({
+  busy,
+  onOpen,
+  onConvert,
+  onCreate,
+  onDropFiles,
+}: HomeScreenProps) {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDrop = (event: DragEvent<HTMLElement>) => {
@@ -57,10 +64,13 @@ export default function HomeScreen({ busy, onOpen, onConvert, onDropFiles }: Hom
     >
       <PageStack />
       <h1>{isDragging ? "Drop to open" : "Drop a PDF anywhere"}</h1>
-      <p>Read, mark up, reorder and convert PDFs. Everything happens on this computer.</p>
+      <p>Read, mark up, create and convert PDFs. Everything happens on this computer.</p>
       <div className="home-actions">
         <button className="primary-button" onClick={onOpen} disabled={busy}>
           <FolderOpen size={17} /> {busy ? "Opening…" : "Open PDF"}
+        </button>
+        <button className="secondary-button" onClick={onCreate}>
+          <FilePlus2 size={17} /> Create PDF
         </button>
         <button className="secondary-button" onClick={onConvert}>
           <ArrowRightLeft size={17} /> Convert files

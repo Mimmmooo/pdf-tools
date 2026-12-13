@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   CheckSquare,
   FilePlus,
+  FileUp,
   FileOutput,
   RotateCcw,
   RotateCw,
@@ -109,6 +110,15 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
       }
       setSplitOpen(false);
     });
+
+  /** One blank page after the last selected page (or at the end), the size of its neighbour. */
+  const insertBlank = async () => {
+    const position = selection.length > 0 ? Math.max(...selection) : pageCount;
+    const ok = await actions.edit((bytes) =>
+      runPdfOperation("insertBlankPages", bytes, position, 1),
+    );
+    if (ok) setSelected(new Set());
+  };
 
   const addPdfs = async () => {
     let others: Uint8Array[] = [];
@@ -247,6 +257,14 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
           aria-expanded={splitOpen}
         >
           <Scissors size={15} /> Split
+        </button>
+        <button
+          className="secondary-button"
+          disabled={actions.busy}
+          title={selection.length > 0 ? "After the last selected page" : "At the end"}
+          onClick={() => void insertBlank()}
+        >
+          <FileUp size={15} /> Blank page
         </button>
         <button className="secondary-button" disabled={actions.busy} onClick={() => void addPdfs()}>
           <FilePlus size={15} /> Add PDFs
