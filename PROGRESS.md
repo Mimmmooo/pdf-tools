@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.3.0 (latest published release: v0.2.1)
+- Current app version on `main`: 0.3.1 (latest published release: v0.3.0, macOS Apple Silicon build missing)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.3.0
+## Shipped through v0.3.1
 
 ### Foundation and file access
 
@@ -53,6 +53,20 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.3.1 PDF to Word keeps the formatting
+
+- PDF to Word (and OpenDocument) now rebuilds the document as editable content instead of
+  LibreOffice's PDF import, which placed every line in its own text box. Text is read with
+  its font, size, bold/italic and colour (colours come from the drawing operations); lines are
+  joined into paragraphs (with alignment, indents, spacing and hyphen joins), large or bold
+  short lines become headings, bullet glyphs and numbers become real lists, aligned columns
+  become tables with their column widths (including header rows), and pictures are cropped
+  from the page and placed where they were. Page size, margins and page breaks are kept. The
+  result is written as HTML and turned into .docx/.odt by LibreOffice.
+- The old behaviour is still available as Layout → "Exact".
+- Limits: multi-column pages flow as one column; text over pictures is part of the picture;
+  rotated text is left out.
 
 ### v0.3.0 Convert
 

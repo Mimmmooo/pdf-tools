@@ -92,7 +92,7 @@ export const FROM_PDF_OPTIONS: FromPdfOption[] = [
   {
     id: "docx",
     label: "Word",
-    description: "Editable .docx. Layout is kept as closely as possible.",
+    description: "Editable .docx with the fonts, headings, lists, tables and pictures.",
     extension: "docx",
     office: true,
   },
