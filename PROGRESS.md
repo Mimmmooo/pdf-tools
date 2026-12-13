@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.3.0 (latest published release: v0.2.1)
+- Current app version on `main`: 0.3.1 (latest published release: v0.3.0, macOS Apple Silicon build missing)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.3.0
+## Shipped through v0.3.1
 
 ### Foundation and file access
 
@@ -53,6 +53,20 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.3.1 PDF to Word keeps the formatting
+
+- PDF to Word (and OpenDocument) now rebuilds the document as editable content instead of
+  LibreOffice's PDF import, which placed every line in its own text box. Text is read with
+  its font, size, bold/italic and colour (colours come from the drawing operations); lines are
+  joined into paragraphs (with alignment, indents, spacing and hyphen joins), large or bold
+  short lines become headings, bullet glyphs and numbers become real lists, aligned columns
+  become tables with their column widths (including header rows), and pictures are cropped
+  from the page and placed where they were. Page size, margins and page breaks are kept. The
+  result is written as HTML and turned into .docx/.odt by LibreOffice.
+- The old behaviour is still available as Layout → "Exact".
+- Limits: multi-column pages flow as one column; text over pictures is part of the picture;
+  rotated text is left out.
 
 ### v0.3.0 Convert
 
@@ -114,6 +128,15 @@
   awake to record a green result.
 - macOS jobs queue (and can look stuck "in progress") whenever the self-hosted Mac is asleep or
   offline.
+
+## Release status (December 2026)
+
+- Windows and Linux builds are paused while the app is finished on macOS: releases build only
+  the two macOS disk images, CI skips Windows, and Ubuntu CI runs the checks without building
+  installers. Restore the matrix entries from v0.3.0 to bring them back.
+- macOS disk images are made with `scripts/make-dmg.sh` (`hdiutil create -srcfolder`) instead of
+  Tauri's dmg step, which could not eject its working image once LibreOffice made the app ~1 GB
+  ("Resource busy"). `scripts/github-release.sh` creates the release and uploads the files.
 
 ## Remaining high-priority work
 

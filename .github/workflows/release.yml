@@ -5,35 +5,25 @@ on:
 permissions:
   contents: write
 jobs:
+  # Windows and Linux releases are paused while the app is finished on macOS. To bring them
+  # back, restore the Windows/Ubuntu entries from git history (v0.3.0) next to these two.
   publish:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-22.04
-            runner: ubuntu-22.04
-            office: linux-x86_64
-            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
-            bundle: src-tauri/target/release/bundle
-          - platform: windows-latest
-            runner: windows-latest
-            office: windows-x86_64
-            args: "--config src-tauri/tauri.libreoffice.conf.json"
-            bundle: src-tauri/target/release/bundle
           # Two Mac builds, each with the matching LibreOffice, built on the owner's own Mac
           # (self-hosted runner "Mimmoos-MacBook-Air").
           - platform: macos-apple-silicon
-            runner: self-hosted
             office: macos-aarch64
-            args: "--target aarch64-apple-darwin --config src-tauri/tauri.libreoffice.conf.json"
-            bundle: src-tauri/target/aarch64-apple-darwin/release/bundle
+            target: aarch64-apple-darwin
+            dmg_arch: aarch64
           - platform: macos-intel
-            runner: self-hosted
             office: macos-x86_64
-            args: "--target x86_64-apple-darwin --config src-tauri/tauri.libreoffice.conf.json"
-            bundle: src-tauri/target/x86_64-apple-darwin/release/bundle
+            target: x86_64-apple-darwin
+            dmg_arch: x64
     name: publish (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,10 +31,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: npm install
       - name: Check that the tag matches the app version
         shell: bash
@@ -55,61 +42,54 @@ jobs:
             exit 1
           fi
       - run: npm test
-      # A "PDF Studio" disk image left mounted on the Mac (for example after installing a
-      # previous release) or a half-built image from a failed run makes the .dmg step fail.
-      - name: Detach leftover PDF Studio disk images (macOS)
-        if: runner.os == 'macOS'
+      # A "PDF Studio" disk image left mounted (for example after installing a previous
+      # release) or a half-built image from a failed run gets in the way of a new one.
+      - name: Detach leftover PDF Studio disk images
         shell: bash
         run: |
           for volume in /Volumes/PDF\ Studio*; do
             if [[ -d "$volume" ]]; then hdiutil detach "$volume" -force || true; fi
           done
-          find src-tauri/target -name 'rw.*.dmg' -delete 2>/dev/null || true
+          find src-tauri/target -name '*.dmg' -delete 2>/dev/null || true
       # LibreOffice is bundled for Word/PowerPoint/Excel conversion (see scripts/fetch-libreoffice.sh).
-      - uses: actions/cache@v4
-        if: matrix.runner != 'self-hosted'
-        with:
-          path: ~/.cache/pdf-studio-libreoffice
-          key: libreoffice-${{ matrix.office }}-v1
       - name: Download LibreOffice
         shell: bash
         run: scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "PDF Studio ${{ github.ref_name }}"
-          releaseBody: |
-            Download the installer for your platform from the assets below.
-
-            - **Windows:** `.msi` or `-setup.exe`. The installer is not code-signed, so Windows SmartScreen may warn: choose **More info → Run anyway**.
-            - **macOS:** `aarch64.dmg` for Apple Silicon (M1 and newer), `x64.dmg` for Intel Macs. The app is not signed, so the first time right-click the app and choose **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
-            - **Ubuntu/Debian:** `.deb` (`sudo apt install ./file.deb`) or the portable `.AppImage`.
-
-            Everything is included: the document converter (Word, PowerPoint and Excel) is built into every installer, so there is nothing else to install.
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
-      # Tauri's AppImage tool cannot process LibreOffice, so the AppImage is built without it,
-      # LibreOffice is added afterwards, and the finished file is uploaded to the release.
-      - name: Build the AppImage with LibreOffice and upload it
-        if: runner.os == 'Linux'
+      - name: Build the app
         shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          npm run tauri -- build --target ${{ matrix.target }} --bundles app
+          --config src-tauri/tauri.libreoffice.conf.json
+      - name: Make the disk image
+        shell: bash
         run: |
-          npm run tauri -- build --bundles appimage
-          built="$(find ${{ matrix.bundle }}/appimage -name '*.AppImage' | head -n 1)"
-          scripts/add-libreoffice-to-appimage.sh "$built" src-tauri/libreoffice
           version="$(node -p "require('./package.json').version")"
-          upload="${{ matrix.bundle }}/appimage/PDF.Studio_${version}_amd64.AppImage"
-          if [[ "$built" != "$upload" ]]; then cp "$built" "$upload"; fi
-          gh release upload "${{ github.ref_name }}" "$upload" --clobber
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir -p "$bundle/dmg"
+          scripts/make-dmg.sh "$bundle/macos/PDF Studio.app" \
+            "$bundle/dmg/PDF.Studio_${version}_${{ matrix.dmg_arch }}.dmg"
       - name: Check the bundled LibreOffice
         shell: bash
+        run: >-
+          scripts/smoke-test-office.sh "${{ matrix.office }}"
+          "src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+      - name: Publish
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
-          if [[ "${{ runner.os }}" == "Linux" ]]; then
-            scripts/smoke-test-office.sh linux-appimage "${{ matrix.bundle }}"
-          fi
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Download the disk image for your Mac from the assets below.
+
+          - **Apple Silicon (M1 and newer):** `aarch64.dmg`
+          - **Intel Macs:** `x64.dmg`
+
+          Open the disk image and drag **PDF Studio** to **Applications**. The app is not signed, so the first time right-click it and choose **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
+
+          Everything is included: the document converter (Word, PowerPoint and Excel) is built in, so there is nothing else to install.
+
+          Windows and Linux builds are paused for now and will return in a later release.
+          NOTES
+          sed -i '' 's/^          //' "$RUNNER_TEMP/notes.md"
+          scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/notes.md" src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg

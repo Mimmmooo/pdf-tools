@@ -4,6 +4,8 @@ import type { FromPdfFormat } from "./formats";
 import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
 import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
+import { readPagesForWord } from "./pdfToWord";
+import { buildWordHtml } from "./wordLayout";
 import { toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
 
 export interface OutputFile {
@@ -12,6 +14,12 @@ export interface OutputFile {
 }
 
 export type Progress = (message: string) => void;
+
+/**
+ * "flow" rebuilds the document as editable paragraphs, headings, lists, tables and pictures;
+ * "exact" places every line where it was on the page (harder to edit).
+ */
+export type WordLayout = "flow" | "exact";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -43,14 +51,31 @@ export async function convertFromPdf(
   bytes: Uint8Array,
   name: string,
   format: FromPdfFormat,
-  options: { dpi: number },
+  options: { dpi: number; wordLayout?: WordLayout },
   progress: Progress = () => undefined,
 ): Promise<OutputFile[]> {
   const base = baseName(name);
   switch (format) {
     case "docx":
-    case "pptx":
     case "odt":
+      if (options.wordLayout !== "exact") {
+        const pages = await readPagesForWord(bytes, (done, total) =>
+          progress(`Reading page ${done} of ${total}…`),
+        );
+        progress("Creating the document…");
+        const html = encode(buildWordHtml(pages, base));
+        return [
+          {
+            name: `${base}.${format}`,
+            bytes: await officeConvert(html, `${base}.html`, format),
+          },
+        ];
+      }
+      progress("Converting with LibreOffice…");
+      return [
+        { name: `${base}.${format}`, bytes: await officeConvert(bytes, `${base}.pdf`, format) },
+      ];
+    case "pptx":
       progress("Converting with LibreOffice…");
       return [
         { name: `${base}.${format}`, bytes: await officeConvert(bytes, `${base}.pdf`, format) },

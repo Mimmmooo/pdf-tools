@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { convertFromPdf, documentToPdf, imageFilesToPdf } from "../../lib/convert/convert";
-import type { OutputFile } from "../../lib/convert/convert";
+import type { OutputFile, WordLayout } from "../../lib/convert/convert";
 import {
   baseName,
   FROM_PDF_OPTIONS,
@@ -99,6 +99,7 @@ export default function ConvertDialog({
   const [source, setSource] = useState<OpenedFile | null>(null);
   const [format, setFormat] = useState<FromPdfFormat>("docx");
   const [dpi, setDpi] = useState(150);
+  const [wordLayout, setWordLayout] = useState<WordLayout>("flow");
   const fromInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -266,7 +267,13 @@ export default function ConvertDialog({
       if (!source && activeDocument && activeDocument.annotations.length > 0) {
         bytes = await runPdfOperation("applyAnnotations", bytes, activeDocument.annotations);
       }
-      const outputs = await convertFromPdf(bytes, fromSource.name, format, { dpi }, setStatus);
+      const outputs = await convertFromPdf(
+        bytes,
+        fromSource.name,
+        format,
+        { dpi, wordLayout },
+        setStatus,
+      );
       return saveOutputs(outputs);
     });
 
@@ -485,6 +492,21 @@ export default function ConvertDialog({
               })}
             </div>
             <p className="convert-intro">{selected.description}</p>
+
+            {(format === "docx" || format === "odt") && (
+              <div className="convert-row">
+                <label>
+                  Layout
+                  <select
+                    value={wordLayout}
+                    onChange={(event) => setWordLayout(event.target.value as WordLayout)}
+                  >
+                    <option value="flow">Editable – keeps fonts, headings, tables, pictures</option>
+                    <option value="exact">Exact – every line where it was (hard to edit)</option>
+                  </select>
+                </label>
+              </div>
+            )}
 
             {selected.perPage && (
               <div className="convert-row">
