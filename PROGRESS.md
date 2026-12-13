@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.2.1 (latest published release: v0.2.0)
+- Current app version on `main`: 0.2.2 (latest published release: v0.2.1)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.2.1
+## Shipped through v0.2.2
 
 ### Foundation and file access
 
@@ -53,6 +53,15 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.2.2 sticky note redesign
+
+- Notes open as a compact 208 px card beside the icon (flipping left or below near the page
+  edge) with six paper colours, Delete and Done buttons in a slim bar, and text that grows
+  with its content up to a limit; drag its corner to make it wider. Ctrl/Cmd+Enter saves,
+  Escape cancels.
+- Hovering a note shows a read-only preview in Edit and View mode; the selected note keeps it.
+- New folded-corner note icon, drawn the same way in the app and in saved PDFs.
 
 ### v0.2.1 sticky note fixes
 
