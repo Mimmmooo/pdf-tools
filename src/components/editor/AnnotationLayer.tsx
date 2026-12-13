@@ -7,6 +7,7 @@ import {
   cssFontFamily,
   fontFamilyFromCss,
   hitTest,
+  hitsAnnotation,
   isMeaningful,
   lineBaseline,
   LINE_HEIGHT,
@@ -190,9 +191,21 @@ export default function AnnotationLayer({
     setEditing({ annotation, isNew, value: annotation.text });
   };
 
+  // The latest editing state, so a commit runs once even if several events end the edit.
+  const editingRef = useRef<Editing | null>(null);
+  editingRef.current = editing;
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  const cancelEditing = () => {
+    editingRef.current = null;
+    setEditing(null);
+  };
+
   const commitEditing = () => {
-    if (!editing) return;
-    const { annotation, isNew, value } = editing;
+    const current = editingRef.current;
+    if (!current) return;
+    editingRef.current = null;
+    const { annotation, isNew, value } = current;
     setEditing(null);
     if (annotation.kind === "text") {
       const next: TextAnnotation = {
@@ -214,6 +227,25 @@ export default function AnnotationLayer({
       else if (text !== annotation.text) onChange({ ...annotation, text });
     }
   };
+
+  const commitRef = useRef(commitEditing);
+  commitRef.current = commitEditing;
+
+  // A click anywhere outside the open editor saves it. The click only finishes the edit: it
+  // does not also start a new note or text box (on this page or another). This does not rely
+  // on the editor's blur event, which some webviews do not fire for such clicks.
+  const isEditing = editing !== null;
+  useEffect(() => {
+    if (!isEditing) return;
+    const onPointerDownOutside = (event: globalThis.PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target && editorRef.current?.contains(target)) return;
+      commitRef.current();
+      if (target?.closest(".annotation-layer")) event.stopPropagation();
+    };
+    document.addEventListener("pointerdown", onPointerDownOutside, true);
+    return () => document.removeEventListener("pointerdown", onPointerDownOutside, true);
+  }, [isEditing]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
@@ -259,8 +291,18 @@ export default function AnnotationLayer({
           true,
         );
         break;
-      case "note":
+      case "note": {
         event.preventDefault();
+        // Clicking an existing note opens it instead of adding another one on top.
+        const existingNote = lastWhere(
+          annotations,
+          (annotation) =>
+            annotation.kind === "note" && hitsAnnotation(annotation, point, tolerance),
+        );
+        if (existingNote?.kind === "note") {
+          startEditing(existingNote, false);
+          break;
+        }
         startEditing(
           {
             ...base,
@@ -272,6 +314,7 @@ export default function AnnotationLayer({
           true,
         );
         break;
+      }
       case "editText": {
         event.preventDefault();
         const existing = lastWhere(
@@ -560,7 +603,7 @@ export default function AnnotationLayer({
     event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      setEditing(null);
+      cancelEditing();
     } else if (
       event.key === "Enter" &&
       (event.metaKey ||
@@ -624,6 +667,7 @@ export default function AnnotationLayer({
 
       {editing && (
         <textarea
+          ref={editorRef}
           className={`ann-editor is-${editing.annotation.kind}`}
           style={editorStyle()}
           autoFocus
@@ -644,6 +688,11 @@ export default function AnnotationLayer({
           onChange={(event) =>
             setEditing((previous) => previous && { ...previous, value: event.target.value })
           }
+          onFocus={(event) => {
+            // Reopened text continues where it ends.
+            const end = event.currentTarget.value.length;
+            event.currentTarget.setSelectionRange(end, end);
+          }}
           onKeyDown={onEditorKeyDown}
           onBlur={commitEditing}
         />
