@@ -8,6 +8,7 @@ import {
   readPdfPath,
 } from "../lib/platform";
 import type { OpenedFile } from "../lib/platform";
+import { getDropHandler } from "../lib/dropTarget";
 import { isPdfPath } from "../pdfFiles";
 import { useDocumentStore } from "../store/documentStore";
 
@@ -84,7 +85,10 @@ export function usePdfOpener() {
 
     void getCurrentWindow()
       .onDragDropEvent((event) => {
-        if (event.payload.type === "drop") void openPaths(event.payload.paths);
+        if (event.payload.type !== "drop") return;
+        const handler = getDropHandler();
+        if (handler) handler(event.payload.paths);
+        else void openPaths(event.payload.paths);
       })
       .then((stopListening) => {
         if (cancelled) stopListening();

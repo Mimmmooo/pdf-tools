@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import AppHeader from "./components/AppHeader";
-import ConvertDialog from "./components/convert/ConvertDialog";
-import type { ConvertTab } from "./components/convert/ConvertDialog";
+import ConvertPage from "./components/convert/ConvertPage";
 import HomeScreen from "./components/HomeScreen";
 import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
 import PdfViewer from "./components/viewer/PdfViewer";
@@ -21,7 +20,7 @@ export default function App() {
   const busy = useDocumentStore((state) => state.busy);
   const setError = useDocumentStore((state) => state.setError);
   const addDocuments = useDocumentStore((state) => state.addDocuments);
-  const [convertTab, setConvertTab] = useState<ConvertTab | null>(null);
+  const [view, setView] = useState<"documents" | "convert">("documents");
 
   // The desktop app uses the native dialog so files keep their path for saving.
   const openFiles = () => {
@@ -35,7 +34,9 @@ export default function App() {
         dark={dark}
         onToggleTheme={toggleTheme}
         onOpen={openFiles}
-        onConvert={() => setConvertTab(activeDocument ? "from" : "to")}
+        converting={view === "convert"}
+        onConvert={() => setView((current) => (current === "convert" ? "documents" : "convert"))}
+        onShowDocuments={() => setView("documents")}
         onRequestClose={guard.requestCloseDocument}
       />
 
@@ -62,25 +63,30 @@ export default function App() {
         </div>
       )}
 
-      {activeDocument ? (
-        <PdfViewer key={activeDocument.id} document={activeDocument} />
-      ) : (
-        <HomeScreen
-          busy={busy}
-          onOpen={openFiles}
-          onConvert={() => setConvertTab("to")}
-          onDropFiles={(files) => void openBrowserFiles(files)}
+      {view === "convert" && (
+        <ConvertPage
+          activeDocument={activeDocument}
+          onOpenPdfs={(files) => {
+            addDocuments(files);
+            setView("documents");
+          }}
+          onBack={() => setView("documents")}
         />
       )}
 
-      {convertTab && (
-        <ConvertDialog
-          initialTab={convertTab}
-          activeDocument={activeDocument}
-          onOpenPdfs={addDocuments}
-          onClose={() => setConvertTab(null)}
-        />
-      )}
+      {/* The viewer stays mounted while Convert is open, so zoom and mode are kept. */}
+      <div className="view-documents" hidden={view !== "documents"}>
+        {activeDocument ? (
+          <PdfViewer key={activeDocument.id} document={activeDocument} />
+        ) : (
+          <HomeScreen
+            busy={busy}
+            onOpen={openFiles}
+            onConvert={() => setView("convert")}
+            onDropFiles={(files) => void openBrowserFiles(files)}
+          />
+        )}
+      </div>
 
       {guard.prompt && (
         <UnsavedChangesDialog
@@ -92,7 +98,9 @@ export default function App() {
         />
       )}
 
-      {!activeDocument && <footer>Offline-first · Private by design</footer>}
+      {!activeDocument && view === "documents" && (
+        <footer>Your files never leave this computer.</footer>
+      )}
     </main>
   );
 }

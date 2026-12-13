@@ -18,7 +18,7 @@ The installers are not code-signed yet:
 - Open PDFs from the Open dialog, desktop drag-and-drop, or operating-system launch arguments; several at once in tabs.
 - Continuous PDF.js viewer with lazy thumbnails, zoom and trackpad pinch zoom, page navigation, text search, selectable text, and password prompts.
 - Edit mode: highlight, underline and strikethrough selected text; draw with a pen; add rectangles, ellipses, lines and arrows; add text boxes and sticky notes; replace existing text; select, move and delete items; undo/redo. Annotations are saved as standard PDF annotations that other viewers show and can edit. Replaced text is covered with a white box and redrawn, so the original text is hidden but still in the file (use real redaction, not yet available, for sensitive text). Saved text uses the standard PDF fonts, which cover Western European characters only; other characters are saved as "?".
-- Convert: Word, PowerPoint, Excel, OpenDocument, text and image files to PDF, and PDFs to Word, PowerPoint, Excel, PNG/JPG images, text, Markdown or HTML. The converter is built into every installer, so nothing else needs to be installed.
+- Convert screen with one tile per conversion: Word, PowerPoint, Excel, OpenDocument, text and image files to PDF, and PDFs to Word, PowerPoint, Excel, PNG/JPG images, text, Markdown or HTML. The converter is built into every installer, so nothing else needs to be installed.
 - Organize pages: reorder by dragging, rotate, delete, extract, split by page ranges, and add pages from other PDFs, with undo/redo.
 - Unsaved-change prompts before closing a modified tab or quitting the desktop app.
 - Files stay on your device. Edits are only written when you choose **Save as**, and desktop saving uses an atomic write.
