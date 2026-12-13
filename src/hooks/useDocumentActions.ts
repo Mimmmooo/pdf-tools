@@ -1,5 +1,7 @@
 import { useCallback, useEffect } from "react";
+import type { Annotation } from "../lib/annotations";
 import { logError } from "../lib/log";
+import { runPdfOperation } from "../lib/pdfOperationsClient";
 import { saveBytes } from "../lib/platform";
 import { saveDocumentAs } from "../lib/saveDocument";
 import { useDocumentStore } from "../store/documentStore";
@@ -12,6 +14,7 @@ function errorMessage(error: unknown): string {
 /** Editing, undo/redo and saving for one document, plus their keyboard shortcuts. */
 export function useDocumentActions(doc: PdfDocumentEntry) {
   const applyEdit = useDocumentStore((state) => state.applyEdit);
+  const setAnnotations = useDocumentStore((state) => state.setAnnotations);
   const undo = useDocumentStore((state) => state.undo);
   const redo = useDocumentStore((state) => state.redo);
   const setBusy = useDocumentStore((state) => state.setBusy);
@@ -36,14 +39,39 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
     [setBusy, setError],
   );
 
-  /** Replace the document with the result of `edit` (undoable). */
+  /**
+   * Replace the document with the result of `edit` (undoable). Annotations not yet written
+   * into the PDF are written first, so page operations keep them on the right pages.
+   */
   const edit = useCallback(
     async (editFn: (bytes: Uint8Array) => Promise<Uint8Array>) => {
-      const result = await runTask(() => editFn(doc.bytes));
+      const { annotations } = doc;
+      const result = await runTask(async () =>
+        editFn(
+          annotations.length > 0
+            ? await runPdfOperation("applyAnnotations", doc.bytes, annotations)
+            : doc.bytes,
+        ),
+      );
       if (result) applyEdit(doc.id, result);
       return result !== undefined;
     },
-    [applyEdit, doc.bytes, doc.id, runTask],
+    [applyEdit, doc, runTask],
+  );
+
+  /** Write the pending annotations into the PDF (undoable). */
+  const flattenAnnotations = useCallback(async () => {
+    if (doc.annotations.length === 0) return true;
+    return edit(async (bytes) => bytes);
+  }, [doc.annotations.length, edit]);
+
+  const updateAnnotations = useCallback(
+    (update: (annotations: Annotation[]) => Annotation[]) => {
+      const current = useDocumentStore.getState().documents.find((entry) => entry.id === doc.id);
+      if (!current) return;
+      setAnnotations(doc.id, update(current.annotations));
+    },
+    [doc.id, setAnnotations],
   );
 
   /** Save a PDF that is not the open document, such as extracted pages. */
@@ -81,6 +109,8 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
   return {
     busy,
     edit,
+    flattenAnnotations,
+    updateAnnotations,
     exportBytes,
     saveAs,
     canUndo,

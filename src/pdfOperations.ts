@@ -29,7 +29,7 @@ function copyMetadata(source: PDFDocument, output: PDFDocument): void {
   output.setModificationDate(new Date());
 }
 
-async function loadSource(bytes: Uint8Array): Promise<PDFDocument> {
+export async function loadSource(bytes: Uint8Array): Promise<PDFDocument> {
   if (bytes.byteLength === 0) throw new Error("The PDF is empty.");
   try {
     return await PDFDocument.load(bytes, { updateMetadata: false });

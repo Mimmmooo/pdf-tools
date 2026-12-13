@@ -85,6 +85,39 @@ describe("document store", () => {
     expect(state().documents[0].history).toHaveLength(UNDO_LIMIT);
   });
 
+  it("undoes and redoes annotation changes without touching the PDF bytes", () => {
+    state().addDocuments([file("a.pdf")]);
+    const id = state().activeId!;
+    const original = state().documents[0].bytes;
+    const note = {
+      id: "n1",
+      page: 1,
+      kind: "note" as const,
+      color: "#ffd400",
+      x: 10,
+      y: 50,
+      text: "Hi",
+    };
+
+    state().setAnnotations(id, [note]);
+    expect(state().documents[0].annotations).toEqual([note]);
+    expect(state().documents[0].bytes).toBe(original);
+    expect(state().documents[0].dirty).toBe(true);
+
+    state().undo(id);
+    expect(state().documents[0].annotations).toEqual([]);
+    state().redo(id);
+    expect(state().documents[0].annotations).toEqual([note]);
+
+    // Writing annotations into the PDF clears them; undo brings them back with the old bytes.
+    const baked = new Uint8Array([9]);
+    state().applyEdit(id, baked);
+    expect(state().documents[0].annotations).toEqual([]);
+    state().undo(id);
+    expect(state().documents[0].bytes).toBe(original);
+    expect(state().documents[0].annotations).toEqual([note]);
+  });
+
   it("marks a document saved under its new name", () => {
     state().addDocuments([file("a.pdf")]);
     const id = state().activeId!;

@@ -1,6 +1,7 @@
 import { fileNameFromPath } from "../pdfFiles";
 import { useDocumentStore } from "../store/documentStore";
 import { logError } from "./log";
+import { runPdfOperation } from "./pdfOperationsClient";
 import { saveBytes } from "./platform";
 
 /**
@@ -15,7 +16,13 @@ export async function saveDocumentAs(id: string): Promise<boolean> {
   store.setBusy(true);
   store.setError("");
   try {
-    const savedPath = await saveBytes(doc.bytes, doc.name);
+    // Annotations drawn in Edit mode stay editable in the app and are written into the copy
+    // that is saved.
+    const bytes =
+      doc.annotations.length > 0
+        ? await runPdfOperation("applyAnnotations", doc.bytes, doc.annotations)
+        : doc.bytes;
+    const savedPath = await saveBytes(bytes, doc.name);
     if (!savedPath) return false;
     const isPath = /[\\/]/.test(savedPath);
     store.markSaved(doc.id, isPath ? savedPath : doc.path, fileNameFromPath(savedPath));
