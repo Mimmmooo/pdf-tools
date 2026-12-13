@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.1.2 (latest published release: v0.1.1 pre-release)
+- Current app version on `main`: 0.2.0 (latest published release: v0.1.2; v0.2.0 is released from the `v0.2.0` tag)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.1.2
+## Shipped through v0.2.0
 
 ### Foundation and file access
 
@@ -32,7 +32,7 @@
 - Unsaved indicators and confirmation before closing a dirty tab.
 - Save As is atomic on desktop. Edited PDFs are rebuilt page by page; bookmarks and fillable form fields are not preserved yet.
 
-### Edit mode (unreleased, on `main` after v0.1.2)
+### v0.2.0 Edit mode
 
 - New **Edit** tab next to View and Organize pages, with tools for highlight, underline,
   strikethrough (on selected text), pen, rectangle, ellipse, line, arrow, text box, sticky note,
