@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.4.0 (latest published release: v0.3.0, macOS Apple Silicon build missing)
+- Current app version on `main`: 0.4.1 (latest published release: v0.3.0, macOS Apple Silicon build missing; the v0.4.0 tag points at 0.3.1 code and has no release)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.4.0
+## Shipped through v0.4.1
 
 ### Foundation and file access
 
@@ -54,7 +54,7 @@
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
 
-### v0.4.0 New look and Convert screen
+### v0.4.1 New look and Convert screen
 
 - New logo (a folded page with a spark on an iris tile) for the app icon (`.icns`, `.ico`,
   PNGs) and the header.
