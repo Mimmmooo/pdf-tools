@@ -81,5 +81,5 @@ jobs:
           else
             gh pr create --repo "$REPOSITORY" --base main --head "$BRANCH" \
               --title "Autodev: ${BRANCH#autodev/}" \
-              --body "Automated, tested roadmap work. See PROGRESS.md for the exact state and validation."
+              --body "Automated, tested roadmap work. See docs/PROGRESS.md for the exact state and validation."
           fi

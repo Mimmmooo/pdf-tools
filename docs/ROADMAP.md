@@ -22,7 +22,7 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 - [x] Release workflow builds .deb, AppImage, .msi/.exe, and universal macOS .dmg from version-matched tags
 - [ ] Ubuntu install script
 - [x] App shell: window, theme, empty state, error boundary, local logging
-- [x] PROGRESS.md and README project documentation
+- [x] README, user manual (docs/USER_MANUAL.md), docs/PROGRESS.md and licence files
 - [ ] Hourly auto-dev workflow and setup script (intentionally paused; do not enable without explicit approval)
 
 ## Phase 2: Viewer
