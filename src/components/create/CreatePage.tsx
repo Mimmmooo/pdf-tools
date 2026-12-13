@@ -35,7 +35,8 @@ import {
 import type { OpenedFile } from "../../lib/platform";
 import { useDocumentStore } from "../../store/documentStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
-import { DropArea, message, StatusLine, useOfficeStatus, useTask } from "../convert/shared";
+import { DropArea, StatusLine } from "../convert/shared";
+import { message, useOfficeStatus, useTask } from "../convert/useTask";
 import { DEFAULT_STAMP } from "../../pdfCreate";
 import type { StampOptions, StampPosition } from "../../pdfCreate";
 import DocumentEditor from "./DocumentEditor";
