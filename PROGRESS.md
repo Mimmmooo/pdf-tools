@@ -32,6 +32,28 @@
 - Unsaved indicators and confirmation before closing a dirty tab.
 - Save As is atomic on desktop. Edited PDFs are rebuilt page by page; bookmarks and fillable form fields are not preserved yet.
 
+### Edit mode (unreleased, on `main` after v0.1.2)
+
+- New **Edit** tab next to View and Organize pages, with tools for highlight, underline,
+  strikethrough (on selected text), pen, rectangle, ellipse, line, arrow, text box, sticky note,
+  and "Edit text" (click a line of existing text to replace it), plus a Select tool to select,
+  move (drag), edit (double-click) and delete (Delete key) items. Colour, stroke width and font
+  size are set per tool.
+- Annotations stay editable in the app as an overlay and share the existing undo/redo history
+  (Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y) with page operations.
+- Saving writes them into the saved copy as standard PDF annotations (Highlight, Underline,
+  StrikeOut, Ink, Square, Circle, Line, FreeText, Text) with appearance streams, in a worker.
+  Switching to Organize pages writes them into the document first (undoable), after which they
+  are part of the PDF and no longer movable in Edit mode.
+- "Edit text" is overlay-based: the old text is covered with a white box and the new text is
+  drawn in a matching standard font (Helvetica, Times or Courier). The old text stays in the
+  file underneath and can still be selected or extracted; it is not a redaction. Only upright
+  text can be replaced, and replacement text is a single line.
+- Saved text uses the standard PDF fonts (WinAnsi), so characters outside Western European
+  scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
+- Annotations that were already in an opened PDF are displayed but cannot be selected or
+  edited yet.
+
 ### v0.1.1 and v0.1.2 reliability
 
 - v0.1.1 fixed desktop drag-to-reorder using pointer events, prefilled the split-range example, and added local error/save logging.
@@ -56,6 +78,9 @@
   offline.
 
 ## Remaining high-priority work
+
+0. Manually test Edit mode on all three desktop platforms (pen/trackpad input, text selection
+   for highlights, saving and reopening in other PDF viewers).
 
 1. Keep the self-hosted Mac runner reachable during CI (prevent sleep while plugged in, or fall
    back to a GitHub-hosted macOS runner when it is offline).

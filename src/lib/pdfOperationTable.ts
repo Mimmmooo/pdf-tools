@@ -1,7 +1,8 @@
+import { applyAnnotations } from "../pdfAnnotations";
 import { appendPdfs, rearrangePages, splitByRanges } from "../pdfOperations";
 
 /** Operations that may run in the background worker. */
-export const operations = { appendPdfs, rearrangePages, splitByRanges };
+export const operations = { appendPdfs, applyAnnotations, rearrangePages, splitByRanges };
 
 export type OperationName = keyof typeof operations;
 type Operations = typeof operations;

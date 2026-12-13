@@ -904,3 +904,208 @@ footer {
   padding: 8px 14px;
   font-size: 14px;
 }
+
+/* Edit mode */
+
+.edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 16px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.dark .edit-toolbar {
+  border-color: #263247;
+  background: #111b2c;
+}
+
+.edit-tools {
+  gap: 2px;
+}
+
+.color-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.2);
+}
+
+.color-swatch[aria-checked="true"] {
+  border-color: #315fe8;
+}
+
+.color-input {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.edit-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.edit-select select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.dark .edit-select select {
+  border-color: #475569;
+}
+
+.edit-hint {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  text-align: right;
+}
+
+.annotation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.annotation-layer.is-passthrough {
+  pointer-events: none;
+}
+
+.annotation-layer.tool-select {
+  cursor: default;
+}
+
+.annotation-layer.tool-pen,
+.annotation-layer.tool-rectangle,
+.annotation-layer.tool-ellipse,
+.annotation-layer.tool-line,
+.annotation-layer.tool-arrow,
+.annotation-layer.tool-note {
+  cursor: crosshair;
+}
+
+.annotation-layer.tool-text,
+.annotation-layer.tool-editText {
+  cursor: text;
+}
+
+.annotation-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ann-highlight {
+  opacity: 0.45;
+  mix-blend-mode: multiply;
+}
+
+.ann-selection,
+.ann-hover {
+  fill: none;
+  stroke: #315fe8;
+  stroke-width: 1.5;
+}
+
+.ann-selection {
+  stroke-dasharray: 5 3;
+}
+
+.ann-hover {
+  fill: rgb(49 95 232 / 0.08);
+}
+
+.ann-note {
+  position: absolute;
+  border: 1px solid rgb(15 23 42 / 0.45);
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.25);
+  pointer-events: none;
+  background-image: linear-gradient(
+    to bottom,
+    transparent 30%,
+    rgb(15 23 42 / 0.55) 30%,
+    rgb(15 23 42 / 0.55) 36%,
+    transparent 36%,
+    transparent 48%,
+    rgb(15 23 42 / 0.55) 48%,
+    rgb(15 23 42 / 0.55) 54%,
+    transparent 54%,
+    transparent 66%,
+    rgb(15 23 42 / 0.55) 66%,
+    rgb(15 23 42 / 0.55) 72%,
+    transparent 72%
+  );
+  background-size: 60% 100%;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.ann-note.is-selected {
+  outline: 2px dashed #315fe8;
+  outline-offset: 2px;
+}
+
+.ann-note-popup,
+.ann-editor.is-note {
+  position: absolute;
+  width: 220px;
+  padding: 8px 10px;
+  border: 1px solid #e2c766;
+  border-radius: 8px;
+  background: #fff9db;
+  color: #172033;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  box-shadow: 0 4px 14px rgb(15 23 42 / 0.2);
+}
+
+.ann-note-popup {
+  pointer-events: none;
+}
+
+.ann-editor {
+  position: absolute;
+  z-index: 4;
+  margin: 0;
+  padding: 0 3px;
+  border: 1px dashed #315fe8;
+  border-radius: 2px;
+  outline: none;
+  background: rgb(255 255 255 / 0.85);
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.ann-editor.is-textEdit {
+  background: #ffffff;
+}
+
+.ann-editor.is-note {
+  resize: vertical;
+  font-family: inherit;
+  white-space: pre-wrap;
+}

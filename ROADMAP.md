@@ -52,13 +52,13 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 
 ## Phase 4: Annotation & Editing
 
-- [ ] Highlight, underline, strikethrough, sticky notes
-- [ ] Pen, shapes, text boxes, arrows
+- [x] Highlight, underline, strikethrough, sticky notes
+- [x] Pen, shapes, text boxes, arrows
 - [ ] Images/stamps, watermark, page numbers, headers/footers
 - [ ] True redaction removing underlying content
 - [ ] Edit metadata
-- [ ] Overlay-based text editing with limitations stated
-- [ ] Interoperable PDF annotations
+- [x] Overlay-based text editing with limitations stated (covers the old text; does not remove it)
+- [x] Interoperable PDF annotations (written with appearance streams; editing annotations that were already in a file is not supported yet)
 
 ## Phase 5: Forms & Signing
 
