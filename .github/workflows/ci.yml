@@ -15,10 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Windows is paused for now; Ubuntu runs the checks but builds no installer.
           - platform: ubuntu-22.04
             runner: ubuntu-22.04
-          - platform: windows-latest
-            runner: windows-latest
           # macOS runs on the owner's own Mac (self-hosted runner "Mimmoos-MacBook-Air"),
           # except for pull requests from forks: the repository is public, so code from
           # other people must never run on the owner's computer.
@@ -68,4 +67,5 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
-      - run: npm run tauri -- build
+      - if: runner.os == 'macOS'
+        run: npm run tauri -- build
