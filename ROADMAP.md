@@ -1,6 +1,6 @@
 # PDF Studio Roadmap
 
-Offline-first desktop PDF workspace for Windows, Ubuntu/Linux, and macOS. Follow phases in order; mark items complete only after implementation and tests.
+Offline-first desktop PDF workspace for Windows, Ubuntu/Linux, and macOS. Status below is audited against the shipped v0.1.2 code and workflows on 2026-12-13. Check an item only when implemented; distinguish shipped work from remaining validation.
 
 ## Operating rules
 - Work on branches; commit progress with each change; merge only after required CI passes.
@@ -10,33 +10,38 @@ Offline-first desktop PDF workspace for Windows, Ubuntu/Linux, and macOS. Follow
 - Heavy work runs in workers/Rust; preserve original files and save atomically.
 
 ## Fixed stack
-Tauri 2, React 18, TypeScript, Vite, Tailwind, shadcn/ui/Radix, lucide-react, Zustand, pdf.js worker, pdf-lib, Rust commands, optional Tesseract and LibreOffice. Tests: Vitest, Playwright, cargo test. Quality: ESLint, Prettier, rustfmt, clippy.
+Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf.js worker, pdf-lib, Rust commands. Tests: Vitest and cargo test. Quality: ESLint, Prettier, rustfmt, clippy.
 
 ## Phase 1: Foundation
-- [x] Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + shadcn/ui
+- [x] Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + Radix
 - [x] Configure ESLint, Prettier, clippy, rustfmt, strict TypeScript
-- [x] CI: lint, tests, and builds on Ubuntu, Windows, macOS
-- [ ] Release workflow publishes .deb, .AppImage, .msi/.exe, .dmg
+- [x] CI: lint, tests, and builds on Ubuntu, Windows, macOS (latest main run has a macOS job-level failure despite all listed steps succeeding; investigate runner-level conclusion)
+- [x] Release workflow builds .deb, AppImage, .msi/.exe, and universal macOS .dmg from version-matched tags
 - [ ] Ubuntu install script
 - [x] App shell: window, theme, empty state, error boundary, local logging
-- [x] PROGRESS.md and minimal README
-- [ ] Hourly auto-dev workflow and setup script
+- [x] PROGRESS.md and README project documentation
+- [ ] Hourly auto-dev workflow and setup script (intentionally paused; do not enable without explicit approval)
 
 ## Phase 2: Viewer
-- [ ] Open PDFs by dialog, drag/drop, CLI argument, file association
+- [x] Open PDFs by dialog, drag/drop, and CLI launch arguments (native command exists; verify OS file-association registration separately)
 - [x] pdf.js worker rendering with lazy/virtualized pages
-- [ ] Thumbnails, outline/bookmarks, page navigation
-- [x] Zoom, fit modes, rotate view, continuous/single-page modes
-- [ ] Text selection, copy, search highlights, password prompt
-- [ ] Tabs, recent files, print
-- [ ] Verify a 500+ page PDF opens without freezing
+- [x] Thumbnails and page navigation
+- [ ] Outline/bookmarks navigation
+- [x] Zoom, fit width, rotate view, continuous viewing
+- [x] Text selection, copy, search and password prompt
+- [x] Tabs
+- [ ] Recent files
+- [ ] Print
+- [ ] Verify a 500+ page PDF opens without freezing on physical desktop hardware
 
 ## Phase 3: Page Operations
 - [x] Merge with drag reorder
-- [ ] Split by range, every N pages, and bookmarks
+- [x] Split by explicit page ranges
+- [ ] Split every N pages and by bookmarks
 - [x] Extract, delete, reorder pages
 - [x] Rotate one, selected, or all pages
-- [ ] Insert blank pages or pages from another PDF
+- [ ] Insert blank pages
+- [x] Insert pages from another PDF
 - [x] Undo/redo page operations
 - [x] Safe Save/Save As using temporary files and atomic rename
 
@@ -74,13 +79,14 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, shadcn/ui/Radix, lucide-react, Zu
 - [ ] Detect scanned pages automatically
 
 ## Phase 9: Polish & Hardening
-- [ ] Profile performance and memory
+- [ ] Profile performance and memory on representative large files
 - [ ] Settings page and shortcut map
-- [ ] Tauri auto-update from GitHub Releases
+- [ ] Tauri auto-update from GitHub Releases, including integrity/signature verification and rollback-safe installation
+- [ ] Release history and user-visible update/rollback controls
 - [ ] English and Bengali localization
 - [ ] Crash handling and prefilled GitHub issue reporting
 - [ ] Document signing/notarization requirements
 - [ ] E2E tests on all three OSes
 
 ## Definition of done
-Typecheck, lint, unit tests, and all three OS builds pass; invalid inputs fail gracefully; original files are never silently overwritten; output PDFs open in common viewers; tests cover each feature; PROGRESS.md changes in the same commit.
+Typecheck, lint, unit tests, and all three OS builds pass; invalid inputs fail gracefully; original files are never silently overwritten; output PDFs open in common viewers; tests cover each feature; PROGRESS.md changes in the same commit. Do not equate a completed CI step list with a successful workflow job: inspect the final job conclusion too.
