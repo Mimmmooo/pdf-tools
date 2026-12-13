@@ -46,7 +46,7 @@ export const DEFAULT_TOOL_STYLES: Record<EditTool, ToolStyle> = {
   ellipse: { color: "#1f6feb", width: 2, fontSize: 14 },
   line: { color: "#111111", width: 2, fontSize: 14 },
   arrow: { color: "#111111", width: 2, fontSize: 14 },
-  note: { color: "#ffd400", width: 2, fontSize: 14 },
+  note: { color: "#ffd84d", width: 2, fontSize: 14 },
 };
 
 export const SWATCHES = [
@@ -58,6 +58,8 @@ export const SWATCHES = [
   "#1f6feb",
   "#8e4ec6",
 ];
+/** Paper colours for sticky notes (soft enough to read dark text on). */
+export const NOTE_COLORS = ["#ffd84d", "#ffb871", "#ff9ec2", "#97e3a5", "#93cbff", "#cdb4ff"];
 export const STROKE_WIDTHS = [1, 2, 3, 5, 8];
 export const FONT_SIZES = [8, 10, 12, 14, 16, 18, 24, 32];
 
@@ -74,5 +76,5 @@ export const TOOL_HINTS: Record<EditTool, string> = {
   ellipse: "Drag to draw an ellipse.",
   line: "Drag to draw a line.",
   arrow: "Drag to draw an arrow.",
-  note: "Click to place a sticky note, then type the comment.",
+  note: "Click to place a sticky note and type. Click an existing note to open it.",
 };
