@@ -25,6 +25,8 @@
   },
   "bundle": {
     "active": true,
+    "copyright": "Copyright © 2026 Mimmmooo and the PDF Studio contributors",
+    "license": "MIT",
     "targets": [
       "deb",
       "appimage",
