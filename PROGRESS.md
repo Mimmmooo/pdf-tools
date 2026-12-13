@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.2.0 (latest published release: v0.1.2; v0.2.0 is released from the `v0.2.0` tag)
+- Current app version on `main`: 0.2.1 (latest published release: v0.2.0)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.2.0
+## Shipped through v0.2.1
 
 ### Foundation and file access
 
@@ -53,6 +53,14 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.2.1 sticky note fixes
+
+- Clicking outside an open sticky note (or text box) now saves it and only closes the editor;
+  before, on the desktop webview the click could start a new note and lose the one being typed.
+  Saving no longer depends on the editor's blur event.
+- The sticky note box can be resized in both directions, and clicking an existing note with the
+  Sticky note tool reopens it instead of placing a new one on top.
 
 ### v0.1.1 and v0.1.2 reliability
 
