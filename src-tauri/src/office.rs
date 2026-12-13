@@ -210,7 +210,13 @@ pub fn convert(
     let is_csv = input
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"));
-    if let Some(import) = target.import {
+    let is_html = input.extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
+    });
+    if is_html {
+        // Open web pages as ordinary Writer documents, so they can be saved as Word files.
+        command.arg("--infilter=HTML (StarWriter)");
+    } else if let Some(import) = target.import {
         if (is_pdf && import.ends_with("pdf_import")) || (is_csv && import.starts_with("CSV")) {
             command.arg(format!("--infilter={import}"));
         }
