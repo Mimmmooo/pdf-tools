@@ -73,16 +73,9 @@ export function inputKind(name: string): InputKind {
   return "unsupported";
 }
 
-export type FromPdfFormat =
-  | "docx"
-  | "pptx"
-  | "xlsx"
-  | "odt"
-  | "png"
-  | "jpg"
-  | "txt"
-  | "md"
-  | "html";
+type OfficeFormat = "docx" | "pptx" | "xlsx" | "odt";
+type AppFormat = "png" | "jpg" | "txt" | "md" | "html";
+export type FromPdfFormat = OfficeFormat | AppFormat;
 
 export interface FromPdfOption {
   id: FromPdfFormat;
