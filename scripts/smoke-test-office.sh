@@ -24,6 +24,7 @@ case "$platform" in
     ;;
   linux-appimage)
     package="$(find "$bundle" -name '*.AppImage' | head -n 1)"
+    package="$(cd "$(dirname "$package")" && pwd)/$(basename "$package")"
     chmod +x "$package"
     (cd "$work" && "$package" --appimage-extract >/dev/null)
     soffice="$(find "$work/squashfs-root" -path '*libreoffice/program/soffice' -type f | head -n 1)"
