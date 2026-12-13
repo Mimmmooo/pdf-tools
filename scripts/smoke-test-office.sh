@@ -4,7 +4,7 @@
 #
 #   scripts/smoke-test-office.sh <platform> <bundle folder>
 #
-# platform: linux-x86_64 | windows-x86_64 | macos-aarch64 | macos-x86_64
+# platform: linux-x86_64 (.deb) | linux-appimage | windows-x86_64 | macos-aarch64 | macos-x86_64
 set -euo pipefail
 
 platform="${1:?platform}"
@@ -21,6 +21,12 @@ case "$platform" in
     package="$(find "$bundle" -name '*.deb' | head -n 1)"
     dpkg-deb -x "$package" "$work/root"
     soffice="$(find "$work/root" -path '*libreoffice/program/soffice' -type f | head -n 1)"
+    ;;
+  linux-appimage)
+    package="$(find "$bundle" -name '*.AppImage' | head -n 1)"
+    chmod +x "$package"
+    (cd "$work" && "$package" --appimage-extract >/dev/null)
+    soffice="$(find "$work/squashfs-root" -path '*libreoffice/program/soffice' -type f | head -n 1)"
     ;;
   windows-x86_64)
     package="$(find "$bundle" -name '*.msi' | head -n 1)"

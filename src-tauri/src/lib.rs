@@ -100,8 +100,8 @@ async fn office_convert(app: tauri::AppHandle, request: Request<'_>) -> Result<R
     };
     let bytes = bytes.clone();
     let soffice = office_location(&app).ok_or(
-        "Document conversion needs LibreOffice, which was not found. Install LibreOffice or use \
-         a PDF Studio release, which includes it.",
+        "The document converter is missing from this copy of PDF Studio. Reinstall PDF Studio \
+         from the official download to restore it.",
     )?;
     let profile = app
         .path()

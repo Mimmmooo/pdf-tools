@@ -222,6 +222,18 @@ pub fn convert(
         .arg(out_dir)
         .arg(input)
         .stdin(Stdio::null())
+        // LibreOffice brings its own libraries; settings that the AppImage launcher points at
+        // the app's bundled GTK/Python must not leak into it.
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_PRELOAD")
+        .env_remove("PYTHONHOME")
+        .env_remove("PYTHONPATH")
+        .env_remove("GIO_MODULE_DIR")
+        .env_remove("GDK_PIXBUF_MODULE_FILE")
+        .env_remove("GTK_PATH")
+        .env_remove("GTK_DATA_PREFIX")
+        .env_remove("GTK_EXE_PREFIX")
+        .env_remove("GSETTINGS_SCHEMA_DIR")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 

@@ -67,10 +67,11 @@
   HTML in the app. Pending Edit-mode annotations are included.
 - LibreOffice runs headless in a separate process (`src-tauri/src/office.rs`), one conversion at
   a time, with its own profile folder and a 4-minute timeout.
-- Releases bundle LibreOffice (`scripts/fetch-libreoffice.sh`): Windows installers, both macOS
-  `.dmg` files (separate Apple Silicon and Intel downloads now) and the `.deb`. The AppImage and
-  development builds use an installed LibreOffice. `scripts/smoke-test-office.sh` checks each
-  installer's LibreOffice, in the release workflow and in the "Office bundle check" workflow.
+- Every installer bundles LibreOffice (`scripts/fetch-libreoffice.sh`): Windows `.msi`/`.exe`,
+  both macOS `.dmg` files (separate Apple Silicon and Intel downloads now), the `.deb` and the
+  AppImage, so users install nothing else. Only development builds fall back to an installed
+  LibreOffice. `scripts/smoke-test-office.sh` checks each installer's LibreOffice, in the
+  release workflow and in the "Office bundle check" workflow.
 - Limits: PDF to Word/PowerPoint is best effort (text boxes, not reflowing paragraphs); PDF to
   Excel works for simple tables only; scanned PDFs have no text until OCR exists.
 
