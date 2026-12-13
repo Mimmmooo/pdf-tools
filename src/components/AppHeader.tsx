@@ -1,14 +1,15 @@
-import { ArrowRightLeft, FolderOpen, Moon, Sun, X } from "lucide-react";
+import { ArrowRightLeft, FilePlus2, FolderOpen, Moon, Sun, X } from "lucide-react";
 import { useDocumentStore } from "../store/documentStore";
 import Logo from "./Logo";
 
 interface AppHeaderProps {
   dark: boolean;
-  /** True while the Convert screen is showing. */
-  converting: boolean;
+  /** Which screen is showing. */
+  view: "documents" | "convert" | "create";
   onToggleTheme: () => void;
   onOpen: () => void;
   onConvert: () => void;
+  onCreate: () => void;
   onShowDocuments: () => void;
   /** Close a tab; asks first when it has unsaved changes. */
   onRequestClose: (id: string) => void;
@@ -16,10 +17,11 @@ interface AppHeaderProps {
 
 export default function AppHeader({
   dark,
-  converting,
+  view,
   onToggleTheme,
   onOpen,
   onConvert,
+  onCreate,
   onShowDocuments,
   onRequestClose,
 }: AppHeaderProps) {
@@ -36,7 +38,7 @@ export default function AppHeader({
 
       <nav className="tabs" aria-label="Open documents">
         {documents.map((doc) => {
-          const active = doc.id === activeId && !converting;
+          const active = doc.id === activeId && view === "documents";
           return (
             <div key={doc.id} className={`tab${active ? " is-active" : ""}`}>
               <button
@@ -65,8 +67,15 @@ export default function AppHeader({
 
       <div className="header-actions">
         <button
-          className={`secondary-button convert-toggle${converting ? " is-active" : ""}`}
-          aria-pressed={converting}
+          className={`secondary-button${view === "create" ? " is-active" : ""}`}
+          aria-pressed={view === "create"}
+          onClick={onCreate}
+        >
+          <FilePlus2 size={16} /> Create
+        </button>
+        <button
+          className={`secondary-button${view === "convert" ? " is-active" : ""}`}
+          aria-pressed={view === "convert"}
           onClick={onConvert}
         >
           <ArrowRightLeft size={16} /> Convert

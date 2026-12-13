@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.4.1 (latest published release: v0.3.0, macOS Apple Silicon build missing; the v0.4.0 tag points at 0.3.1 code and has no release)
+- Current app version on `main`: 0.5.0
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.4.1
+## Shipped through v0.5.0
 
 ### Foundation and file access
 
@@ -53,6 +53,25 @@
   scripts (for example Bengali) are saved as "?". Embedding a Unicode font is future work.
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
+
+### v0.5.0 Create
+
+- **Create** screen (header button, and on the home screen) with four tools:
+  - **Blank PDF**: A4/Letter/Legal/A3/A5, portrait or landscape, 1–500 pages; opens as a new tab.
+  - **Write a document**: a word processor (text styles, bold/italic/underline/strikethrough,
+    colour, alignment, lists, tables, pictures, lines, page breaks, undo/redo; page size,
+    orientation, margins and font). The draft is kept between sessions. Create PDF turns it
+    into a PDF with real text through the built-in LibreOffice (so Bengali and other scripts
+    work).
+  - **Combine files**: PDFs, pictures and Office files, reordered, joined into one PDF.
+  - **Page numbers and watermark**: page numbers (6 positions, 5 styles, start number),
+    header, footer (`{date}`), diagonal or straight watermark with colour and strength, on
+    all or chosen pages. Applied to the open PDF as an undoable change, or to another PDF as a
+    new one. Text upright on rotated pages. Standard font: English/Western European letters.
+- **Organize → Blank page** inserts an empty page after the selection (or at the end), sized
+  like its neighbour.
+- New operations in `src/pdfCreate.ts` (`createBlankPdf`, `insertBlankPages`, `stampPages`),
+  run in the worker, with tests.
 
 ### v0.4.1 New look and Convert screen
 

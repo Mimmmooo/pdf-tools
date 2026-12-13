@@ -45,7 +45,7 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 - [ ] Split every N pages and by bookmarks
 - [x] Extract, delete, reorder pages
 - [x] Rotate one, selected, or all pages
-- [ ] Insert blank pages
+- [x] Insert blank pages
 - [x] Insert pages from another PDF
 - [x] Undo/redo page operations
 - [x] Safe Save/Save As using temporary files and atomic rename
@@ -54,7 +54,7 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 
 - [x] Highlight, underline, strikethrough, sticky notes
 - [x] Pen, shapes, text boxes, arrows
-- [ ] Images/stamps, watermark, page numbers, headers/footers
+- [x] Watermark, page numbers, headers/footers (image stamps not yet)
 - [ ] True redaction removing underlying content
 - [ ] Edit metadata
 - [x] Overlay-based text editing with limitations stated (covers the old text; does not remove it)
