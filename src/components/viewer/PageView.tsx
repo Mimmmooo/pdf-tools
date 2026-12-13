@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { pdfjsLib } from "../../lib/pdfjs";
-import type { PDFDocumentProxy } from "../../lib/pdfjs";
+import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
+
+export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
 
 export interface PageSize {
   width: number;
@@ -21,6 +23,11 @@ interface PageViewProps {
   /** Render only while the page is near the visible area. */
   visible: boolean;
   registerElement: (pageNumber: number, element: HTMLDivElement | null) => void;
+  /**
+   * Content drawn over the page (Edit mode), given the page and a viewport whose units are
+   * the page's CSS pixels at the current zoom.
+   */
+  renderOverlay?: (page: PDFPageProxy, viewport: PageViewport) => ReactNode;
 }
 
 /**
@@ -37,12 +44,22 @@ export default function PageView({
   estimatedSize,
   visible,
   registerElement,
+  renderOverlay,
 }: PageViewProps) {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   /** The page's size at 100% zoom, once known. */
   const [size, setSize] = useState<PageSize | null>(null);
   const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState<PDFPageProxy | null>(null);
+
+  // A new document (after an edit) has new page objects.
+  useEffect(() => setPage(null), [pdf]);
+
+  const viewport = useMemo(
+    () => page?.getViewport({ scale: zoom, rotation: (page.rotate + rotation) % 360 }) ?? null,
+    [page, zoom, rotation],
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -55,6 +72,7 @@ export default function PageView({
       try {
         const page = await pdf.getPage(pageNumber);
         if (cancelled) return;
+        setPage(page);
         const angle = (page.rotate + rotation) % 360;
         const base = page.getViewport({ scale: 1, rotation: angle });
         setSize({ width: base.width, height: base.height });
@@ -131,6 +149,7 @@ export default function PageView({
     >
       {visible && <div ref={canvasHostRef} className="pdf-page-canvas-host" />}
       {visible && <div ref={textLayerRef} className="textLayer" />}
+      {visible && page && viewport && renderOverlay?.(page, viewport)}
       {failed && <span className="pdf-page-error">This page could not be displayed.</span>}
     </div>
   );
