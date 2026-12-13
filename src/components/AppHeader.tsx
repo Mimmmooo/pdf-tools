@@ -1,15 +1,22 @@
-import { FilePlus2, FolderOpen, Moon, Sun, X } from "lucide-react";
+import { ArrowRightLeft, FilePlus2, FolderOpen, Moon, Sun, X } from "lucide-react";
 import { useDocumentStore } from "../store/documentStore";
 
 interface AppHeaderProps {
   dark: boolean;
   onToggleTheme: () => void;
   onOpen: () => void;
+  onConvert: () => void;
   /** Close a tab; asks first when it has unsaved changes. */
   onRequestClose: (id: string) => void;
 }
 
-export default function AppHeader({ dark, onToggleTheme, onOpen, onRequestClose }: AppHeaderProps) {
+export default function AppHeader({
+  dark,
+  onToggleTheme,
+  onOpen,
+  onConvert,
+  onRequestClose,
+}: AppHeaderProps) {
   const documents = useDocumentStore((state) => state.documents);
   const activeId = useDocumentStore((state) => state.activeId);
   const setActive = useDocumentStore((state) => state.setActive);
@@ -44,6 +51,9 @@ export default function AppHeader({ dark, onToggleTheme, onOpen, onRequestClose 
       </nav>
 
       <div className="header-actions">
+        <button className="secondary-button" onClick={onConvert}>
+          <ArrowRightLeft size={16} /> Convert
+        </button>
         {documents.length > 0 && (
           <button className="secondary-button" onClick={onOpen}>
             <FolderOpen size={16} /> Open
