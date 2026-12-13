@@ -28,6 +28,7 @@ import type {
 } from "../../lib/annotations";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { PageViewport } from "../viewer/PageView";
+import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
 import { MARKUP_TOOLS } from "./tools";
 import type { EditTool, ToolStyle } from "./tools";
 
@@ -140,6 +141,7 @@ export default function AnnotationLayer({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [textRuns, setTextRuns] = useState<TextRun[] | null>(null);
   const [hoverRun, setHoverRun] = useState<TextRun | null>(null);
+  const [hoverNoteId, setHoverNoteId] = useState<string | null>(null);
 
   const scale = viewport.scale;
   const rotation = viewport.rotation;
@@ -194,7 +196,8 @@ export default function AnnotationLayer({
   // The latest editing state, so a commit runs once even if several events end the edit.
   const editingRef = useRef<Editing | null>(null);
   editingRef.current = editing;
-  const editorRef = useRef<HTMLTextAreaElement>(null);
+  /** The open editor (a text field, or the whole note card). */
+  const editorRef = useRef<HTMLElement | null>(null);
 
   const cancelEditing = () => {
     editingRef.current = null;
@@ -218,8 +221,14 @@ export default function AnnotationLayer({
       } else if (isNew) onAdd(next);
       else if (value !== annotation.text) onChange(next);
     } else if (annotation.kind === "note") {
+      const original = annotations.find((item) => item.id === annotation.id);
       if (isNew) onAdd({ ...annotation, text: value });
-      else if (value !== annotation.text) onChange({ ...annotation, text: value });
+      else if (
+        original?.kind === "note" &&
+        (value !== original.text || annotation.color !== original.color)
+      ) {
+        onChange({ ...annotation, text: value });
+      }
     } else {
       const text = value.replace(/\s*\n\s*/g, " ");
       if (isNew && text === annotation.text) return;
@@ -577,10 +586,7 @@ export default function AnnotationLayer({
   const editorStyle = (): CSSProperties | undefined => {
     if (!editing) return undefined;
     const { annotation, value } = editing;
-    if (annotation.kind === "note") {
-      const icon = boxToView(annotationBounds(annotation));
-      return { left: icon.left + icon.width + 6, top: icon.top };
-    }
+    if (annotation.kind === "note") return undefined;
     const font = annotation.kind === "text" ? "sans" : annotation.font;
     const widthInPoints = textWidth(value || " ", annotation.fontSize, font);
     const box =
@@ -644,45 +650,68 @@ export default function AnnotationLayer({
           <div
             key={note.id}
             className={`ann-note${note.id === selectedId ? " is-selected" : ""}`}
-            title={note.text || "Sticky note"}
-            style={{
-              left: box.left,
-              top: box.top,
-              width: box.width,
-              height: box.height,
-              background: note.color,
-            }}
-          />
+            aria-label={note.text ? `Sticky note: ${note.text}` : "Sticky note"}
+            style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+            onPointerEnter={() => setHoverNoteId(note.id)}
+            onPointerLeave={() => setHoverNoteId((id) => (id === note.id ? null : id))}
+          >
+            <NoteIcon
+              color={editing?.annotation.id === note.id ? editing.annotation.color : note.color}
+            />
+          </div>
         );
       })}
 
-      {selected?.kind === "note" && !editing && selected.text && (
-        <div
-          className="ann-note-popup"
-          style={{ ...noteOffset(boxToView(annotationBounds(selected))) }}
-        >
-          {selected.text}
-        </div>
+      {!editing &&
+        notes
+          .filter((note) => note.id === hoverNoteId || note.id === selectedId)
+          .map((note) => (
+            <NotePreview
+              key={note.id}
+              note={note}
+              anchor={boxToView(annotationBounds(note))}
+              page={viewport}
+            />
+          ))}
+
+      {editing?.annotation.kind === "note" && (
+        <NoteEditor
+          note={editing.annotation}
+          anchor={boxToView(annotationBounds(editing.annotation))}
+          page={viewport}
+          value={editing.value}
+          containerRef={(element) => {
+            editorRef.current = element;
+          }}
+          onChange={(value) => setEditing((previous) => previous && { ...previous, value })}
+          onColorChange={(color) =>
+            setEditing(
+              (previous) =>
+                previous && { ...previous, annotation: { ...previous.annotation, color } },
+            )
+          }
+          onSave={commitEditing}
+          onCancel={cancelEditing}
+          onDelete={() => {
+            const { annotation, isNew } = editing;
+            cancelEditing();
+            if (!isNew) onRemove(annotation.id);
+          }}
+        />
       )}
 
-      {editing && (
+      {editing && editing.annotation.kind !== "note" && (
         <textarea
-          ref={editorRef}
+          ref={(element) => {
+            editorRef.current = element;
+          }}
           className={`ann-editor is-${editing.annotation.kind}`}
           style={editorStyle()}
           autoFocus
           value={editing.value}
-          rows={
-            editing.annotation.kind === "note" ? 4 : Math.max(1, textLines(editing.value).length)
-          }
-          placeholder={editing.annotation.kind === "note" ? "Write a comment…" : "Type here"}
-          aria-label={
-            editing.annotation.kind === "note"
-              ? "Sticky note text"
-              : editing.annotation.kind === "text"
-                ? "New text"
-                : "Replacement text"
-          }
+          rows={Math.max(1, textLines(editing.value).length)}
+          placeholder="Type here"
+          aria-label={editing.annotation.kind === "text" ? "New text" : "Replacement text"}
           onPointerDown={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onChange={(event) =>
@@ -699,8 +728,4 @@ export default function AnnotationLayer({
       )}
     </div>
   );
-}
-
-function noteOffset(box: { left: number; top: number; width: number }): CSSProperties {
-  return { left: box.left + box.width + 6, top: box.top };
 }

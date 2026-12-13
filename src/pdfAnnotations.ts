@@ -239,18 +239,21 @@ function freeText(annotation: TextAnnotation, font: PDFFont): Built {
 function note(annotation: NoteAnnotation): Built {
   const [r, g, b] = hexToRgb(annotation.color);
   const { x, y } = annotation;
-  const s = NOTE_SIZE;
+  // The icon is drawn on a 20 × 20 grid measured from its top-left corner, like the app's icon.
+  const p = (ix: number, iy: number) => nums(x + (ix * NOTE_SIZE) / 20, y - (iy * NOTE_SIZE) / 20);
   const appearance = [
-    `${nums(r, g, b)} rg 0.25 0.25 0.25 RG 0.8 w`,
-    `${nums(x + 1, y - s + 1, s - 2, s - 2)} re B`,
-    "0.25 0.25 0.25 RG 1 w",
-    ...[0.32, 0.5, 0.68].map(
-      (fraction) => `${nums(x + 5, y - s * fraction)} m ${nums(x + s - 5, y - s * fraction)} l S`,
-    ),
+    "1 j 1 J 0.24 0.27 0.33 RG 1 w",
+    `${nums(r, g, b)} rg`,
+    `${p(2.5, 1.5)} m ${p(13.5, 1.5)} l ${p(17.5, 5.5)} l ${p(17.5, 18.5)} l ${p(2.5, 18.5)} l h B`,
+    `${nums(r + (1 - r) * 0.55, g + (1 - g) * 0.55, b + (1 - b) * 0.55)} rg`,
+    `${p(13.5, 1.5)} m ${p(13.5, 5.5)} l ${p(17.5, 5.5)} l h B`,
+    "1.2 w",
+    ...[9, 12].map((iy) => `${p(5.5, iy)} m ${p(14.5, iy)} l S`),
+    `${p(5.5, 15)} m ${p(11.5, 15)} l S`,
   ].join("\n");
   return {
     subtype: "Text",
-    rect: [x, y - s, x + s, y],
+    rect: [x, y - NOTE_SIZE, x + NOTE_SIZE, y],
     appearance: appearance + "\n",
     extra: {
       Contents: PDFHexString.fromText(annotation.text),
