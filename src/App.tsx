@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import AppHeader from "./components/AppHeader";
 import ConvertPage from "./components/convert/ConvertPage";
+import CreatePage from "./components/create/CreatePage";
 import HomeScreen from "./components/HomeScreen";
 import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
 import PdfViewer from "./components/viewer/PdfViewer";
@@ -20,7 +21,9 @@ export default function App() {
   const busy = useDocumentStore((state) => state.busy);
   const setError = useDocumentStore((state) => state.setError);
   const addDocuments = useDocumentStore((state) => state.addDocuments);
-  const [view, setView] = useState<"documents" | "convert">("documents");
+  const [view, setView] = useState<"documents" | "convert" | "create">("documents");
+  const toggleView = (next: "convert" | "create") =>
+    setView((current) => (current === next ? "documents" : next));
 
   // The desktop app uses the native dialog so files keep their path for saving.
   const openFiles = () => {
@@ -34,8 +37,9 @@ export default function App() {
         dark={dark}
         onToggleTheme={toggleTheme}
         onOpen={openFiles}
-        converting={view === "convert"}
-        onConvert={() => setView((current) => (current === "convert" ? "documents" : "convert"))}
+        view={view}
+        onConvert={() => toggleView("convert")}
+        onCreate={() => toggleView("create")}
         onShowDocuments={() => setView("documents")}
         onRequestClose={guard.requestCloseDocument}
       />
@@ -74,7 +78,19 @@ export default function App() {
         />
       )}
 
-      {/* The viewer stays mounted while Convert is open, so zoom and mode are kept. */}
+      {view === "create" && (
+        <CreatePage
+          activeDocument={activeDocument}
+          onOpenPdfs={(files) => {
+            addDocuments(files);
+            setView("documents");
+          }}
+          onShowDocument={() => setView("documents")}
+          onBack={() => setView("documents")}
+        />
+      )}
+
+      {/* The viewer stays mounted while Convert or Create is open, so zoom and mode are kept. */}
       <div className="view-documents" hidden={view !== "documents"}>
         {activeDocument ? (
           <PdfViewer key={activeDocument.id} document={activeDocument} />
@@ -83,6 +99,7 @@ export default function App() {
             busy={busy}
             onOpen={openFiles}
             onConvert={() => setView("convert")}
+            onCreate={() => setView("create")}
             onDropFiles={(files) => void openBrowserFiles(files)}
           />
         )}
