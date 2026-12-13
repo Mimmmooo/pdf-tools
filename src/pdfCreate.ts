@@ -65,13 +65,9 @@ export async function insertBlankPages(
   return document.save();
 }
 
-export type StampPosition =
-  | "top-left"
-  | "top-center"
-  | "top-right"
-  | "bottom-left"
-  | "bottom-center"
-  | "bottom-right";
+type Edge = "top" | "bottom";
+type Side = "left" | "center" | "right";
+export type StampPosition = `${Edge}-${Side}`;
 
 export interface StampOptions {
   /** "1-3, 5" style selection; empty means every page. */
@@ -83,8 +79,8 @@ export interface StampOptions {
     /** Number shown on the first stamped page. */
     start: number;
   };
-  header?: { text: string; align: "left" | "center" | "right" };
-  footer?: { text: string; align: "left" | "center" | "right" };
+  header?: { text: string; align: Side };
+  footer?: { text: string; align: Side };
   watermark?: {
     text: string;
     /** 0–1. */
@@ -127,7 +123,7 @@ export function edgePlacement(
   fontSize: number,
   margin: number,
 ): { x: number; y: number } {
-  const [vertical, horizontal] = position.split("-") as ["top" | "bottom", string];
+  const [vertical, horizontal] = position.split("-") as [Edge, Side];
   const x =
     horizontal === "left"
       ? margin
@@ -210,16 +206,10 @@ export async function stampPages(bytes: Uint8Array, options: StampOptions): Prom
     };
 
     if (options.header?.text.trim()) {
-      edgeText(
-        options.header.text,
-        `top-${options.header.align === "left" ? "left" : options.header.align === "right" ? "right" : "center"}`,
-      );
+      edgeText(options.header.text, `top-${options.header.align}`);
     }
     if (options.footer?.text.trim()) {
-      edgeText(
-        options.footer.text,
-        `bottom-${options.footer.align === "left" ? "left" : options.footer.align === "right" ? "right" : "center"}`,
-      );
+      edgeText(options.footer.text, `bottom-${options.footer.align}`);
     }
     if (options.pageNumbers) {
       const shown = options.pageNumbers.start + order;

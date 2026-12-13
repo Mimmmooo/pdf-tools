@@ -1,26 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { DragEvent } from "react";
 import { CheckCircle2, Loader2, UploadCloud } from "lucide-react";
-import { logError } from "../../lib/log";
-import { getOfficeStatus } from "../../lib/platform";
-import type { OfficeStatus } from "../../lib/platform";
-
-/** Whether the built-in document converter is available ("checking" until known). */
-export function useOfficeStatus() {
-  const [office, setOffice] = useState<OfficeStatus | "checking">("checking");
-  useEffect(() => {
-    let cancelled = false;
-    getOfficeStatus()
-      .then((value) => !cancelled && setOffice(value))
-      .catch(() => !cancelled && setOffice(null));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return office;
-}
-
-export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Shared drop area: browser drag-and-drop here, desktop drops through the drop handler. */
 export function DropArea({
@@ -83,25 +63,4 @@ export function StatusLine({
       {error || status}
     </p>
   );
-}
-
-export function useTask() {
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-  const run = async (task: () => Promise<string>) => {
-    setBusy(true);
-    setError("");
-    setStatus("Working…");
-    try {
-      setStatus(await task());
-    } catch (failure) {
-      logError("Conversion failed:", failure);
-      setStatus("");
-      setError(message(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, status, error, setStatus, setError, run };
 }

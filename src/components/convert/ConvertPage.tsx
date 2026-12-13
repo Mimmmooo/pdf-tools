@@ -25,7 +25,8 @@ import type { OpenedFile } from "../../lib/platform";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 import { FROM_PDF_TOOLS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
 import type { Badge, ConvertTool, FromPdfTool, ToPdfTool } from "./convertTools";
-import { DropArea, message, StatusLine, useOfficeStatus, useTask } from "./shared";
+import { DropArea, StatusLine } from "./shared";
+import { message, useOfficeStatus, useTask } from "./useTask";
 
 interface ConvertPageProps {
   /** The open document, offered as the source for "From PDF" tools. */
