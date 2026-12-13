@@ -115,6 +115,15 @@
 - macOS jobs queue (and can look stuck "in progress") whenever the self-hosted Mac is asleep or
   offline.
 
+## Release status (December 2026)
+
+- Windows and Linux builds are paused while the app is finished on macOS: releases build only
+  the two macOS disk images, CI skips Windows, and Ubuntu CI runs the checks without building
+  installers. Restore the matrix entries from v0.3.0 to bring them back.
+- macOS disk images are made with `scripts/make-dmg.sh` (`hdiutil create -srcfolder`) instead of
+  Tauri's dmg step, which could not eject its working image once LibreOffice made the app ~1 GB
+  ("Resource busy"). `scripts/github-release.sh` creates the release and uploads the files.
+
 ## Remaining high-priority work
 
 0. Check installer sizes and Office conversions on all three platforms after the first v0.3.0
