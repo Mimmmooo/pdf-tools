@@ -1,6 +1,8 @@
 mod files;
+mod office;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::Manager;
@@ -33,6 +35,108 @@ async fn write_file(request: Request<'_>) -> Result<(), String> {
 
     files::write_atomic(PathBuf::from(&path).as_path(), bytes)
         .map_err(|error| format!("Could not save {path}: {error}"))
+}
+
+/// Image types that "Images to PDF" accepts.
+const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
+
+fn is_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(extension))
+        })
+}
+
+/// Read a document or image chosen in the Open dialog for conversion.
+#[tauri::command]
+async fn read_document(path: String) -> Result<Response, String> {
+    let path = PathBuf::from(path);
+    if !office::is_convertible_input(&path) && !is_image(&path) {
+        return Err(format!("{} cannot be converted.", path.display()));
+    }
+    std::fs::read(&path)
+        .map(Response::new)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
+/// LibreOffice runs one conversion at a time (it shares one profile folder).
+static OFFICE_LOCK: Mutex<()> = Mutex::new(());
+
+fn office_location(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let resources = app.path().resource_dir().ok();
+    office::find_soffice(resources.as_deref())
+}
+
+/// Whether document conversion is available: "bundled", "system", or null.
+#[tauri::command]
+fn office_status(app: tauri::AppHandle) -> Option<String> {
+    let soffice = office_location(&app)?;
+    let resources = app.path().resource_dir().ok();
+    let bundled = resources.is_some_and(|folder| soffice.starts_with(folder));
+    Some(if bundled { "bundled" } else { "system" }.to_string())
+}
+
+/// Convert a document with LibreOffice. The file arrives as the raw request body with its
+/// name in `x-name` (percent-encoded) and the target format in `x-target`.
+#[tauri::command]
+async fn office_convert(app: tauri::AppHandle, request: Request<'_>) -> Result<Response, String> {
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let name = header("x-name")
+        .and_then(|value| files::percent_decode(&value))
+        .ok_or("Missing file name.")?;
+    let target_name = header("x-target").ok_or("Missing target format.")?;
+    let target = office::target(&target_name).ok_or(format!("Cannot convert to {target_name}."))?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected binary file contents.".into());
+    };
+    let bytes = bytes.clone();
+    let soffice = office_location(&app).ok_or(
+        "The document converter is missing from this copy of PDF Studio. Reinstall PDF Studio \
+         from the official download to restore it.",
+    )?;
+    let profile = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("libreoffice-profile");
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = OFFICE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = office::scratch_folder("convert").map_err(|error| error.to_string())?;
+        let result = (|| {
+            let input = folder.join(office::safe_file_name(&name, target.extension));
+            if !office::is_convertible_input(&input) {
+                return Err(format!("{name} cannot be converted."));
+            }
+            std::fs::write(&input, &bytes).map_err(|error| error.to_string())?;
+            log::info!("Converting {name} to {target_name}");
+            let output = office::convert(
+                &soffice,
+                &input,
+                &target,
+                &folder.join("out"),
+                &profile,
+                office::CONVERSION_TIMEOUT,
+            )
+            .map_err(|error| error.to_string())?;
+            std::fs::read(output).map_err(|error| error.to_string())
+        })();
+        let _ = std::fs::remove_dir_all(&folder);
+        result.map(Response::new)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// PDF paths passed on the command line (for "Open with" and file associations).
@@ -141,8 +245,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             read_pdf,
+            read_document,
             write_file,
-            launch_pdf_paths
+            launch_pdf_paths,
+            office_status,
+            office_convert
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF Studio");

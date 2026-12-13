@@ -1,0 +1,85 @@
+name: Office bundle check
+# Builds the installers with LibreOffice inside (as a release does, without publishing) and
+# checks that the bundled LibreOffice converts a file. Runs for converter branches and on demand.
+on:
+  push:
+    branches: ["feat/converter**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: office-bundle-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            runner: ubuntu-22.04
+            office: linux-x86_64
+            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
+            bundle: src-tauri/target/release/bundle
+          - platform: windows-latest
+            runner: windows-latest
+            office: windows-x86_64
+            args: "--bundles msi --config src-tauri/tauri.libreoffice.conf.json"
+            bundle: src-tauri/target/release/bundle
+          - platform: macos-apple-silicon
+            runner: self-hosted
+            office: macos-aarch64
+            args: "--target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.libreoffice.conf.json"
+            bundle: src-tauri/target/aarch64-apple-darwin/release/bundle
+          - platform: macos-intel
+            runner: self-hosted
+            office: macos-x86_64
+            args: "--target x86_64-apple-darwin --bundles dmg --config src-tauri/tauri.libreoffice.conf.json"
+            bundle: src-tauri/target/x86_64-apple-darwin/release/bundle
+    name: bundle (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file
+      - run: npm install
+      - name: Detach leftover PDF Studio disk images (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for volume in /Volumes/PDF\ Studio*; do
+            if [[ -d "$volume" ]]; then hdiutil detach "$volume" -force || true; fi
+          done
+          find src-tauri/target -name 'rw.*.dmg' -delete 2>/dev/null || true
+          find src-tauri/target -path '*/bundle/dmg/*.dmg' -delete 2>/dev/null || true
+      - uses: actions/cache@v4
+        if: matrix.runner != 'self-hosted'
+        with:
+          path: ~/.cache/pdf-studio-libreoffice
+          key: libreoffice-${{ matrix.office }}-v1
+      - name: Download LibreOffice
+        shell: bash
+        run: scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
+      - name: Build installer
+        shell: bash
+        run: npm run tauri -- build ${{ matrix.args }}
+      - name: Build the AppImage and add LibreOffice to it
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm run tauri -- build --bundles appimage
+          scripts/add-libreoffice-to-appimage.sh "$(find ${{ matrix.bundle }}/appimage -name '*.AppImage' | head -n 1)" src-tauri/libreoffice
+      - name: Check the bundled LibreOffice
+        shell: bash
+        run: |
+          scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            scripts/smoke-test-office.sh linux-appimage "${{ matrix.bundle }}"
+          fi

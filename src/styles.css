@@ -1193,3 +1193,251 @@ footer {
 .ann-editor.is-textEdit {
   background: #ffffff;
 }
+
+/* Convert dialog */
+
+.convert-dialog {
+  width: min(600px, 100%);
+}
+
+.convert-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+
+.convert-header h2 {
+  margin: 0;
+}
+
+.convert-close {
+  margin-left: auto;
+}
+
+.convert-body {
+  display: grid;
+  gap: 12px;
+}
+
+.modal p.convert-intro {
+  font-size: 13px;
+}
+
+.convert-files ol {
+  display: grid;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0 0 6px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.convert-files li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.dark .convert-files li {
+  border-color: #2a3850;
+}
+
+.convert-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.convert-kind {
+  min-width: 42px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #e8edf6;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.convert-kind.is-image {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.convert-kind.is-office {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.convert-empty {
+  display: grid;
+  width: 100%;
+  place-items: center;
+  gap: 6px;
+  padding: 26px;
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+
+.convert-empty:hover {
+  border-color: #315fe8;
+  color: #315fe8;
+}
+
+.convert-options {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.dark .convert-options {
+  border-color: #2a3850;
+}
+
+.convert-options legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.convert-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.convert-row label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.convert-row select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.dark .convert-row select {
+  border-color: #475569;
+}
+
+.convert-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.convert-source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  font-size: 13px;
+}
+
+.dark .convert-source {
+  background: #1a2436;
+}
+
+.convert-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.convert-format {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.dark .convert-format {
+  border-color: #2a3850;
+}
+
+.convert-format strong {
+  font-size: 13px;
+}
+
+.convert-format span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.convert-format[aria-checked="true"] {
+  border-color: #315fe8;
+  box-shadow: 0 0 0 1px #315fe8;
+  background: rgb(49 95 232 / 0.06);
+}
+
+.convert-format:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.modal p.convert-warning {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12.5px;
+}
+
+.modal p.convert-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.modal p.convert-status.is-error {
+  color: #b91c1c;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.home-convert {
+  margin-top: 14px;
+  font-size: 14px;
+}
