@@ -95,8 +95,18 @@ case "$platform" in
     ;;
 esac
 
-# Offline help is not needed for converting files.
-rm -rf "$destination/help" "$destination/LibreOffice.app/Contents/Resources/help"
+# Converting files needs neither offline help nor spelling dictionaries, document templates,
+# clip art or the user-interface translations, so they are left out to keep installers small.
+# (The macOS app is left whole so its signature stays valid.)
+rm -rf "$destination/help"
+if [[ "$platform" != macos-* ]]; then
+  rm -rf "$destination/share/extensions" "$destination/share/gallery" \
+    "$destination/share/template" "$destination/share/wizards"
+  if [[ -d "$destination/program/resource" ]]; then
+    find "$destination/program/resource" -mindepth 1 -maxdepth 1 -type d \
+      ! -name 'en-US' ! -name 'en-GB' ! -name 'common' -exec rm -rf {} +
+  fi
+fi
 
 if [[ ! -f "$soffice" ]]; then
   echo "LibreOffice was unpacked, but $soffice is missing." >&2
