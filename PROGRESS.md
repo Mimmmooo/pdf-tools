@@ -3,11 +3,11 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.2.2 (latest published release: v0.2.1)
+- Current app version on `main`: 0.3.0 (latest published release: v0.2.1)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.2.2
+## Shipped through v0.3.0
 
 ### Foundation and file access
 
@@ -54,6 +54,27 @@
 - Annotations that were already in an opened PDF are displayed but cannot be selected or
   edited yet.
 
+### v0.3.0 Convert
+
+- **Convert** button in the header (and on the home screen) opens a dialog with two directions.
+- **To PDF:** Word, PowerPoint, Excel, OpenDocument, RTF, text, HTML, CSV and more are
+  converted with LibreOffice; JPG, PNG, WebP, GIF and BMP images are converted in the app
+  (page size A4/Letter/Legal/A3/A5 or same as the image, orientation, margin; all images in one
+  PDF or one PDF each). Results open as new tabs.
+- **PDF to…:** Word (.docx), PowerPoint (.pptx), OpenDocument (.odt) via LibreOffice; Excel
+  (.xlsx) by splitting the text into rows and columns, then LibreOffice; PNG/JPG (one image per
+  page, 72/150/300 dpi), plain text, Markdown (headings and lists detected from font sizes) and
+  HTML in the app. Pending Edit-mode annotations are included.
+- LibreOffice runs headless in a separate process (`src-tauri/src/office.rs`), one conversion at
+  a time, with its own profile folder and a 4-minute timeout.
+- Every installer bundles LibreOffice (`scripts/fetch-libreoffice.sh`): Windows `.msi`/`.exe`,
+  both macOS `.dmg` files (separate Apple Silicon and Intel downloads now), the `.deb` and the
+  AppImage, so users install nothing else. Only development builds fall back to an installed
+  LibreOffice. `scripts/smoke-test-office.sh` checks each installer's LibreOffice, in the
+  release workflow and in the "Office bundle check" workflow.
+- Limits: PDF to Word/PowerPoint is best effort (text boxes, not reflowing paragraphs); PDF to
+  Excel works for simple tables only; scanned PDFs have no text until OCR exists.
+
 ### v0.2.2 sticky note redesign
 
 - Notes open as a compact 208 px card beside the icon (flipping left or below near the page
@@ -96,7 +117,9 @@
 
 ## Remaining high-priority work
 
-0. Manually test Edit mode on all three desktop platforms (pen/trackpad input, text selection
+0. Check installer sizes and Office conversions on all three platforms after the first v0.3.0
+   release build.
+1. Manually test Edit mode on all three desktop platforms (pen/trackpad input, text selection
    for highlights, saving and reopening in other PDF viewers).
 
 1. Keep the self-hosted Mac runner reachable during CI (prevent sleep while plugged in, or fall

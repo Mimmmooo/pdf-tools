@@ -1,0 +1,96 @@
+import { officeConvert } from "../platform";
+import { baseName, inputKind, pageFileName } from "./formats";
+import type { FromPdfFormat } from "./formats";
+import { imagesToPdf } from "./imagesToPdf";
+import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
+import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
+import { toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
+
+export interface OutputFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+export type Progress = (message: string) => void;
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+/** Convert one document (not an image) to PDF with LibreOffice. */
+export async function documentToPdf(bytes: Uint8Array, name: string): Promise<OutputFile> {
+  if (inputKind(name) !== "office") throw new Error(`${name} cannot be converted to PDF.`);
+  return { name: `${baseName(name)}.pdf`, bytes: await officeConvert(bytes, name, "pdf") };
+}
+
+/** Images (in order) to one PDF. */
+export async function imageFilesToPdf(
+  files: Array<{ name: string; bytes: Uint8Array }>,
+  options: ImagePageOptions,
+  outputName: string,
+): Promise<OutputFile> {
+  const images: PdfImage[] = [];
+  for (const file of files) {
+    try {
+      images.push(await toPdfImage(file.bytes));
+    } catch (error) {
+      throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { name: outputName, bytes: await imagesToPdf(images, options) };
+}
+
+/** Convert a PDF to another format. Images give one file per page. */
+export async function convertFromPdf(
+  bytes: Uint8Array,
+  name: string,
+  format: FromPdfFormat,
+  options: { dpi: number },
+  progress: Progress = () => undefined,
+): Promise<OutputFile[]> {
+  const base = baseName(name);
+  switch (format) {
+    case "docx":
+    case "pptx":
+    case "odt":
+      progress("Converting with LibreOffice…");
+      return [
+        { name: `${base}.${format}`, bytes: await officeConvert(bytes, `${base}.pdf`, format) },
+      ];
+    case "xlsx": {
+      progress("Reading the text…");
+      const rows = toRows(await extractTextLines(bytes));
+      if (rows.length === 0) throw new Error("This PDF has no text to put in a spreadsheet.");
+      progress("Creating the spreadsheet…");
+      const csv = encode(toCsv(rows));
+      return [{ name: `${base}.xlsx`, bytes: await officeConvert(csv, `${base}.csv`, "xlsx") }];
+    }
+    case "png":
+    case "jpg": {
+      const images = await renderPagesToImages(bytes, format, options.dpi, (done, total) =>
+        progress(`Rendering page ${done} of ${total}…`),
+      );
+      return images.map((image, index) => ({
+        name: pageFileName(base, index, images.length, format),
+        bytes: image,
+      }));
+    }
+    case "txt":
+    case "md":
+    case "html": {
+      const pages = await extractTextLines(bytes, (done, total) =>
+        progress(`Reading page ${done} of ${total}…`),
+      );
+      if (pages.every((lines) => lines.length === 0)) {
+        throw new Error(
+          "This PDF has no selectable text (it may be a scan). Try converting it to images.",
+        );
+      }
+      const text =
+        format === "txt"
+          ? toPlainText(pages)
+          : format === "md"
+            ? toMarkdown(pages)
+            : toHtml(pages, base);
+      return [{ name: `${base}.${format}`, bytes: encode(text) }];
+    }
+  }
+}

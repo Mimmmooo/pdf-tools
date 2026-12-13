@@ -69,10 +69,10 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 
 ## Phase 6: Convert
 
-- [ ] JPG/PNG/WebP/TIFF to PDF
-- [ ] PDF to images, text, HTML, Markdown
-- [ ] Office to PDF via detected LibreOffice
-- [ ] PDF to Word/Excel best effort via LibreOffice
+- [x] JPG/PNG/WebP/GIF/BMP to PDF (TIFF not yet)
+- [x] PDF to images, text, HTML, Markdown
+- [x] Office to PDF via LibreOffice (bundled in releases, detected otherwise)
+- [x] PDF to Word/PowerPoint/Excel best effort via LibreOffice
 - [ ] Batch conversion with progress
 
 ## Phase 7: Optimize & Security
