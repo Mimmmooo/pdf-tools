@@ -2,77 +2,69 @@
 
 ## Snapshot
 
-- Last updated (UTC): 2026-12-12
-- Plan: ship a focused v0.1.0 (open, view, organize pages, save) before the wider ROADMAP.
+- Last updated (UTC): 2026-12-13
+- Current app version on `main`: 0.1.2 (latest published release: v0.1.1 pre-release)
+- Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## v0.1.0 plan
+## Shipped through v0.1.2
 
-| Step | Scope                                                                 | Status      |
-| ---- | --------------------------------------------------------------------- | ----------- |
-| 1    | Foundation: native open/save, atomic writes, document store, tabs     | done        |
-| 2    | Viewer: pdf.js rendering, lazy pages, thumbnails, zoom, search        | done        |
-| 3    | Page operations: merge, split, extract, delete, rotate, reorder, undo | done        |
-| 4    | Release v0.1.0 installers for Windows, Linux, macOS                   | in progress |
+### Foundation and file access
 
-## Step 1 details
+- Native Open/Save dialogs through `tauri-plugin-dialog`; browser fallback keeps `npm run dev` usable.
+- Rust `read_pdf` validates the PDF extension and `%PDF-` header. `write_file` uses a temporary file, fsync, and atomic rename.
+- Native launch arguments support opening PDFs via the operating system.
+- Zustand document store supports multiple documents in tabs; re-opening a file switches to its tab.
+- Desktop drag-and-drop loads dropped PDFs.
 
-- Rust commands: `read_pdf` (validates the `.pdf` extension and `%PDF-` header),
-  `write_file` (temporary file + fsync + rename, so a failed save never corrupts the target),
-  `launch_pdf_paths` (files passed via "Open with").
-- Native Open/Save dialogs through `tauri-plugin-dialog`; browser fallback uses a file input
-  and downloads, so `npm run dev` works in a normal browser for quick UI testing.
-- Zustand document store with multiple open documents (tabs); re-opening a file switches to it.
-- Desktop drag-and-drop now actually loads the dropped PDF.
+### Viewer
 
-## Step 2 details
-
-- pdf.js (legacy build, for older system webviews) renders pages in a continuous view.
-  Only pages within ~1500px of the viewport keep a canvas, so long documents stay light.
+- pdf.js renders pages continuously and keeps canvases near the viewport to limit memory use on long documents.
 - Selectable text layer, lazy thumbnails, full-document search with page links.
-- Toolbar: page number box, previous/next, zoom presets, Ctrl +/-/0, fit width, rotate view.
-- Password-protected PDFs ask for the password in the app; it is never stored.
+- Page number navigation, previous/next, zoom presets and shortcuts, fit width, rotate view.
+- Password-protected PDFs prompt in-app; passwords are not stored.
 
-## Step 3 details
+### Page operations
 
-- "Organize pages" mode: page grid with click / Shift-click selection and drag-to-reorder.
-- Rotate, delete, extract (saved as a new file), split by ranges (`1-3; 4-6`), and add pages
-  from other PDFs. Edits run in a background worker so large files do not freeze the window.
-- Undo/redo (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y) keeps the last 20 versions in memory.
-- Nothing touches the disk until "Save as" (Ctrl+S); the desktop save is atomic. Tabs show
-  a dot for unsaved changes and closing one asks first.
-- Edited PDFs are rebuilt page by page, so removed content really leaves the file. Trade-off:
-  bookmarks and fillable form fields are not carried over yet.
+- Organize mode supports page selection, drag-to-reorder, rotate, delete, extract, split by page ranges, and adding pages from other PDFs.
+- pdf-lib work runs in a Web Worker with a main-thread fallback.
+- Undo/redo retains the latest 20 versions; Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, and Ctrl+S are supported.
+- Unsaved indicators and confirmation before closing a dirty tab.
+- Save As is atomic on desktop. Edited PDFs are rebuilt page by page; bookmarks and fillable form fields are not preserved yet.
 
-## Testing without a laptop
+### v0.1.1 and v0.1.2 reliability
 
-Steps 2 and 3 were exercised in headless Chromium with generated PDFs (open, 600-page
-document, zoom, page jump, search, select, delete, rotate, undo/redo, drag, extract, split,
-add PDFs, save) with no console errors.
+- v0.1.1 fixed desktop drag-to-reorder using pointer events, prefilled the split-range example, and added local error/save logging.
+- v0.1.2 added trackpad pinch zoom and a Save / Don't Save / Cancel guard for window close, Cmd+Q, Alt+F4, and dirty-tab close.
 
-## v0.1.1 fixes (from first desktop testing)
+### Releases
 
-- Drag-to-reorder now uses pointer events. The desktop window takes over native drag-and-drop
-  (for dropping files), so HTML drag events never reached the page on macOS.
-- The split box starts filled with a two-part split; before, the example looked like a value
-  but the box was empty, so "Split and save" stayed disabled.
-- Uncaught errors, PDF worker problems and each save step are written to the app log
-  (macOS: ~/Library/Logs/com.pdfstudio.desktop/pdf-studio.log).
+- Tag-triggered release workflow checks the tag against package.json, runs tests, and builds Linux, Windows, and universal macOS installers.
+- Installers are currently unsigned. See README for platform-specific first-launch guidance.
+- In-app update checking, release history, and rollback are not implemented.
 
-## v0.1.2
+## CI status observed 2026-12-13
 
-- Pinch to zoom with two fingers on a trackpad (and Ctrl + mouse wheel), centred on the
-  pointer. The page grows live during the gesture and is redrawn sharply when it pauses.
-- "Save changes?" before quitting (window close, Cmd+Q, Alt+F4) or closing a tab with unsaved
-  changes: Save / Don't Save / Cancel. On macOS, Quit now closes the window first so the app
-  can ask.
+- The v0.1.2 pull request (#17) passed on Ubuntu, Windows, and macOS before it was merged.
+- The follow-up run on `main` (commit `1f212cf`, run
+  [49020830290](https://github.com/Mimmmooo/pdf-tools/actions/runs/49020830290)) passed on
+  Ubuntu and Windows. Its macOS job failed with GitHub's message "The self-hosted runner lost
+  communication with the server": the owner's Mac went to sleep or offline during the run. This
+  is a runner availability problem, not a code or test failure. Re-run the job once the Mac is
+  awake to record a green result.
+- macOS jobs queue (and can look stuck "in progress") whenever the self-hosted Mac is asleep or
+  offline.
 
-## Superseded work
+## Remaining high-priority work
 
-Open autodev PRs #4, #6, #7, #8 are closed in favour of this plan. Their tested utilities
-(page operations, split by range, search, MIME normalization) are reused in Steps 1–3.
+1. Keep the self-hosted Mac runner reachable during CI (prevent sleep while plugged in, or fall
+   back to a GitHub-hosted macOS runner when it is offline).
+2. Implement a signed, integrity-checked GitHub Releases update flow with safe rollback and a persistent release history.
+3. Add print, recent files, and outline/bookmark navigation.
+4. Extend page splitting to every N pages and bookmarks; add blank-page insertion.
+5. Perform physical desktop validation, including large PDFs and native file associations.
 
-## Known limits
+## Manual validation still required
 
-- GUI has not been tested by a person yet; use `npm run dev` in a browser to try it.
-- Installers are not code-signed; README explains how to open them on Windows and macOS.
+- GUI behavior and visual polish have not been tested by a person on all three desktop platforms.
+- Large-file performance must be measured on physical hardware; there is no arbitrary application-level file-size cap documented as a supported guarantee.
