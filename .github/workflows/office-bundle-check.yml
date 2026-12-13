@@ -19,7 +19,7 @@ jobs:
           - platform: ubuntu-22.04
             runner: ubuntu-22.04
             office: linux-x86_64
-            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
+            args: "--bundles deb,appimage --config src-tauri/tauri.libreoffice.conf.json"
             bundle: src-tauri/target/release/bundle
           - platform: windows-latest
             runner: windows-latest
@@ -72,4 +72,8 @@ jobs:
         run: npm run tauri -- build ${{ matrix.args }}
       - name: Check the bundled LibreOffice
         shell: bash
-        run: scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
+        run: |
+          scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            scripts/smoke-test-office.sh linux-appimage "${{ matrix.bundle }}"
+          fi

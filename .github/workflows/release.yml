@@ -13,7 +13,7 @@ jobs:
           - platform: ubuntu-22.04
             runner: ubuntu-22.04
             office: linux-x86_64
-            args: "--bundles deb --config src-tauri/tauri.libreoffice.conf.json"
+            args: "--bundles deb,appimage --config src-tauri/tauri.libreoffice.conf.json"
             bundle: src-tauri/target/release/bundle
           - platform: windows-latest
             runner: windows-latest
@@ -87,23 +87,14 @@ jobs:
             - **macOS:** `aarch64.dmg` for Apple Silicon (M1 and newer), `x64.dmg` for Intel Macs. The app is not signed, so the first time right-click the app and choose **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
             - **Ubuntu/Debian:** `.deb` (`sudo apt install ./file.deb`) or the portable `.AppImage`.
 
-            Word, PowerPoint and Excel conversion uses LibreOffice, which is included in the Windows, macOS and `.deb` installers. The `.AppImage` uses LibreOffice installed on the computer (`sudo apt install libreoffice`).
+            Everything is included: the document converter (Word, PowerPoint and Excel) is built into every installer, so there is nothing else to install.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
       - name: Check the bundled LibreOffice
         shell: bash
-        run: scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
-      # The AppImage cannot carry LibreOffice (its packaging tool rewrites every bundled
-      # library), so it is built separately and uses an installed LibreOffice.
-      - name: Build the AppImage
-        if: runner.os == 'Linux'
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "PDF Studio ${{ github.ref_name }}"
-          releaseDraft: false
-          prerelease: false
-          args: "--bundles appimage"
+        run: |
+          scripts/smoke-test-office.sh "${{ matrix.office }}" "${{ matrix.bundle }}"
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            scripts/smoke-test-office.sh linux-appimage "${{ matrix.bundle }}"
+          fi

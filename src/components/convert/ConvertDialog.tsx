@@ -276,7 +276,7 @@ export default function ConvertDialog({
       : !isDesktop()
         ? "Word, PowerPoint and Excel conversions work in the PDF Studio desktop app."
         : !officeReady
-          ? "LibreOffice was not found, so Word, PowerPoint and Excel conversions are off. Install LibreOffice or use a PDF Studio release, which includes it."
+          ? "The document converter is missing from this copy of PDF Studio, so Word, PowerPoint and Excel conversions are off. Reinstall PDF Studio from the official download to restore it."
           : null;
 
   return (
