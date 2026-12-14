@@ -98,7 +98,7 @@ Before every push, run the same checks CI runs: fmt, clippy, lint, format:check,
 ## CI and releases
 
 - `.github/workflows/ci.yml` runs on pushes to `main` and on PRs. It has one job,
-  `quality (macos)`, on the owner's **self-hosted Mac runner "Mimmoos-MacBook-Air"**
+  `quality (macos)`, on the owner's **self-hosted Mac runner**
   (Apple Silicon, label `self-hosted`). PRs from forks run on `macos-latest` instead, so other
   people's code never runs on the owner's Mac. If the Mac is asleep or offline, jobs wait in
   the queue or fail with "runner lost communication". That is not a code problem.
@@ -111,7 +111,7 @@ Before every push, run the same checks CI runs: fmt, clippy, lint, format:check,
 - `autodev.yml` (Codex) is **paused**. Do not schedule it or add API keys.
 - Release steps: bump the version in all three files → PR → merge → tag `vX.Y.Z` on `main` and
   create the release.
-- The owner uses an M5 (Apple Silicon) Mac and installs the `aarch64` .dmg.
+- The owner uses an Apple Silicon Mac and installs the `aarch64` .dmg.
 
 ## Current state (2026-12-14)
 

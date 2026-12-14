@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           # Two Mac builds, each with the matching LibreOffice, built on the owner's own Mac
-          # (self-hosted runner "Mimmoos-MacBook-Air").
+          # (a self-hosted runner).
           - platform: macos-apple-silicon
             office: macos-aarch64
             target: aarch64-apple-darwin

@@ -19,6 +19,10 @@ coverage/
 *.mobileprovision
 *.keystore
 
+# Local tool settings (machine-specific, may hold personal paths)
+.claude/settings.local.json
+.claude/*.local.*
+
 # Editors and operating systems
 .DS_Store
 Thumbs.db

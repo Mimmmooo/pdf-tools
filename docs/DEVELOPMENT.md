@@ -66,7 +66,7 @@ Windows and Linux release builds are paused until the Mac version is final. They
 
 ## CI runners
 
-CI runs only on macOS for now (no Ubuntu or Windows jobs). macOS jobs (CI and the release `.dmg` files) run on the owner's Mac through the self-hosted runner **Mimmoos-MacBook-Air** (label `self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode Command Line Tools installed; otherwise macOS jobs wait in the queue. Pull requests from forks never run on the owner's Mac.
+CI runs only on macOS for now (no Ubuntu or Windows jobs). macOS jobs (CI and the release `.dmg` files) run on the owner's Mac through a self-hosted runner (label `self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode Command Line Tools installed; otherwise macOS jobs wait in the queue. Pull requests from forks never run on the owner's Mac.
 
 ## Automatic development
 

@@ -150,7 +150,7 @@ describe("saving formatted text", () => {
       font: "serif",
       bold: true,
       underline: true,
-      text: "Shihab Ahmed",
+      text: "Sample Name",
     };
     const output = await applyAnnotations(await blankPdf(), [edit]);
     const content = await pageContent(output);
