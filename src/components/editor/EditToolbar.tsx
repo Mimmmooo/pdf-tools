@@ -4,6 +4,8 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Italic,
   Highlighter,
@@ -32,6 +34,8 @@ import {
   TOOL_HINTS,
 } from "./tools";
 import type { EditTool, TextCase, ToolStyle } from "./tools";
+import { detectFont } from "../../lib/annotations";
+import { useSystemFontFamilies } from "../../lib/systemFonts";
 
 const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
   { tool: "select", label: "Select and move", icon: MousePointer2 },
@@ -61,6 +65,9 @@ interface EditToolbarProps {
   /** Change the letter case of the selected text or the text being typed. */
   onTextCase?: (textCase: TextCase) => void;
   onDeleteSelection: () => void;
+  /** The ribbon is folded down to one slim row. */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 const FONT_CHOICES: Array<{ value: ToolStyle["font"]; label: string }> = [
@@ -68,6 +75,58 @@ const FONT_CHOICES: Array<{ value: ToolStyle["font"]; label: string }> = [
   { value: "serif", label: "Serif (Times)" },
   { value: "mono", label: "Monospace (Courier)" },
 ];
+
+/** Every standard and installed font, in one menu. */
+function FontPicker({
+  style,
+  onStyleChange,
+}: {
+  style: ToolStyle;
+  onStyleChange: (style: Partial<ToolStyle>) => void;
+}) {
+  const families = useSystemFontFamilies();
+  const current = style.fontFace;
+  const installed =
+    current && !families.some((family) => family === current) ? [current, ...families] : families;
+  return (
+    <label className="edit-select font-picker">
+      <span className="sr-only">Font</span>
+      <select
+        aria-label="Font"
+        title={current ?? FONT_CHOICES.find((choice) => choice.value === style.font)?.label}
+        style={{ fontFamily: current ? `"${current}"` : undefined }}
+        value={current ? `face:${current}` : `std:${style.font}`}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value.startsWith("std:")) {
+            onStyleChange({ font: value.slice(4) as ToolStyle["font"], fontFace: null });
+          } else {
+            const family = value.slice(5);
+            // The standard family stands in if the font is missing on another computer.
+            onStyleChange({ fontFace: family, font: detectFont(family, undefined).family });
+          }
+        }}
+      >
+        <optgroup label="Standard PDF fonts">
+          {FONT_CHOICES.map((choice) => (
+            <option key={choice.value} value={`std:${choice.value}`}>
+              {choice.label}
+            </option>
+          ))}
+        </optgroup>
+        {installed.length > 0 && (
+          <optgroup label={`Installed fonts (${installed.length})`}>
+            {installed.map((family) => (
+              <option key={family} value={`face:${family}`}>
+                {family}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
+  );
+}
 
 /** Font, size, bold/italic/underline/strikethrough, alignment, colour and fill for text. */
 function TextFormatControls({
@@ -114,20 +173,7 @@ function TextFormatControls({
         if (!(event.target as Element).closest("select, input")) event.preventDefault();
       }}
     >
-      <label className="edit-select">
-        <span className="sr-only">Font</span>
-        <select
-          aria-label="Font"
-          value={style.font}
-          onChange={(event) => onStyleChange({ font: event.target.value as ToolStyle["font"] })}
-        >
-          {FONT_CHOICES.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <FontPicker style={style} onStyleChange={onStyleChange} />
 
       <div className="size-stepper">
         <button className="tool-button" aria-label="Smaller text" onClick={() => step(-1)}>
@@ -296,8 +342,36 @@ export default function EditToolbar({
   onStyleChange,
   onTextCase,
   onDeleteSelection,
+  collapsed = false,
+  onToggleCollapsed,
 }: EditToolbarProps) {
   const showColor = tool !== "select" && tool !== "editText" && !showTextFormat;
+  const toggle = onToggleCollapsed && (
+    <button
+      className="tool-button ribbon-toggle"
+      aria-label={collapsed ? "Show the ribbon" : "Minimize the ribbon"}
+      aria-expanded={!collapsed}
+      title={collapsed ? "Show the ribbon" : "Minimize the ribbon"}
+      onClick={onToggleCollapsed}
+    >
+      {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+    </button>
+  );
+
+  if (collapsed) {
+    const current = TOOLS.find((item) => item.tool === tool);
+    const Icon = current?.icon;
+    return (
+      <div className="edit-toolbar is-collapsed" role="toolbar" aria-label="Edit tools">
+        <span className="ribbon-current">
+          {Icon && <Icon size={15} aria-hidden="true" />}
+          {current?.label}
+        </span>
+        {toggle}
+      </div>
+    );
+  }
+
   return (
     <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
       <div className="toolbar-group edit-tools">
@@ -375,6 +449,7 @@ export default function EditToolbar({
       )}
 
       <p className="edit-hint">{TOOL_HINTS[tool]}</p>
+      {toggle}
     </div>
   );
 }

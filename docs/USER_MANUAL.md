@@ -85,7 +85,7 @@ The coloured circles next to the tools set the colour of the current tool. Click
 
 With **Add text** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
 
-- **Font**: sans serif (Helvetica), serif (Times) or monospace (Courier).
+- **Font**: every font installed on your Mac (Arial, Georgia, Avenir, Futura… and any font you added yourself), plus the three standard PDF fonts: sans serif (Helvetica), serif (Times) and monospace (Courier). The letters you use from an installed font are embedded in the PDF when you save, so it looks the same on other computers.
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
 - **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
@@ -93,9 +93,11 @@ With **Add text** or **Edit existing text**, or when a text item is selected, th
 - **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
 - **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
 
-Replaced text keeps the original's place on the line: it is drawn in the closest standard font and gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
+Replaced text uses the PDF's own font when that font is installed on your Mac (for example Georgia or Arial); otherwise it uses the closest standard font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
 
 Changes apply straight away to the text you are typing or the selected text item.
+
+The small arrow button at the right end of the Edit ribbon folds it into one slim row, to give the page more room; click it again to bring the ribbon back. The app remembers your choice.
 
 Sticky notes have their own six colours at the top of the note. Drag the note's bottom-right corner to make it wider or taller. The bin icon deletes the note.
 

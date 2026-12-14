@@ -1,4 +1,5 @@
 mod files;
+mod fonts;
 mod office;
 
 use std::path::{Path, PathBuf};
@@ -60,6 +61,20 @@ async fn read_document(path: String) -> Result<Response, String> {
     std::fs::read(&path)
         .map(Response::new)
         .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
+/// Every font face installed on this computer, for the font menu in Edit mode.
+#[tauri::command]
+async fn list_fonts() -> Vec<fonts::FontFace> {
+    tauri::async_runtime::spawn_blocking(fonts::list_fonts)
+        .await
+        .unwrap_or_default()
+}
+
+/// One installed font face as a standalone font file, to embed in a saved PDF.
+#[tauri::command]
+async fn read_font(path: String, index: u32) -> Result<Response, String> {
+    fonts::read_font(Path::new(&path), index).map(Response::new)
 }
 
 /// LibreOffice runs one conversion at a time (it shares one profile folder).
@@ -249,7 +264,9 @@ pub fn run() {
             write_file,
             launch_pdf_paths,
             office_status,
-            office_convert
+            office_convert,
+            list_fonts,
+            read_font
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF Studio");

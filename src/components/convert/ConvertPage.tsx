@@ -27,6 +27,7 @@ import { FROM_PDF_TOOLS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
 import type { Badge, ConvertTool, FromPdfTool, ToPdfTool } from "./convertTools";
 import { DropArea, StatusLine } from "./shared";
 import { message, useOfficeStatus, useTask } from "./useTask";
+import { loadAnnotationFonts } from "../../lib/systemFonts";
 
 interface ConvertPageProps {
   /** The open document, offered as the source for "From PDF" tools. */
@@ -482,7 +483,12 @@ function FromPdfWorkspace({
       let bytes = current.bytes;
       // Annotations drawn in Edit mode are part of the conversion.
       if (usingOpenDocument && activeDocument && activeDocument.annotations.length > 0) {
-        bytes = await runPdfOperation("applyAnnotations", bytes, activeDocument.annotations);
+        bytes = await runPdfOperation(
+          "applyAnnotations",
+          bytes,
+          activeDocument.annotations,
+          await loadAnnotationFonts(activeDocument.annotations),
+        );
       }
       const outputs = await convertFromPdf(
         bytes,
