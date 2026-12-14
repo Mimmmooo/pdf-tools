@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildBlocks,
+  documentBackground,
+  pageBackground,
+  shadeAt,
   buildWordHtml,
   cleanFontName,
   estimateMargins,
@@ -106,5 +109,66 @@ describe("PDF to Word layout", () => {
     expect(html).toContain("<table");
     expect(html).toContain("page-break-before:always");
     expect(html).not.toContain("Open Symbol");
+  });
+});
+
+describe("page colours and shaded boxes", () => {
+  const styled = (text: string, x: number, y: number, size = 12): StyledPiece => ({
+    text,
+    x,
+    y,
+    width: text.length * size * 0.5,
+    size,
+    font: "Arial",
+    bold: false,
+    italic: false,
+  });
+  const slide: PageContent = {
+    width: 720,
+    height: 405,
+    images: [],
+    fills: [
+      { x: 0, y: 0, width: 720, height: 405, color: "#f4d6d4" },
+      { x: 40, y: 90, width: 400, height: 80, color: "#dbeafe" },
+    ],
+    pieces: [
+      {
+        ...styled("Inside the box, first line of a paragraph that runs long", 60, 150),
+        width: 600,
+      },
+      styled("and its second line", 60, 132),
+      styled("Outside the box", 60, 300),
+    ],
+  };
+
+  it("finds the page background and the box behind text", () => {
+    expect(pageBackground(slide)).toBe("#f4d6d4");
+    expect(shadeAt(slide, 61, 150)).toBe("#dbeafe");
+    expect(shadeAt(slide, 61, 300)).toBeUndefined();
+  });
+
+  it("ignores white backgrounds and uses a colour most pages share", () => {
+    expect(
+      pageBackground({
+        ...slide,
+        fills: [{ x: 0, y: 0, width: 720, height: 405, color: "#ffffff" }],
+      }),
+    ).toBeUndefined();
+    const plain: PageContent = { ...slide, fills: [] };
+    expect(documentBackground([slide, slide, plain])).toBe("#f4d6d4");
+    expect(documentBackground([slide, plain, plain])).toBeUndefined();
+  });
+
+  it("shades paragraphs and keeps their line spacing in the Word HTML", () => {
+    const margins = estimateMargins([slide]);
+    const blocks = buildBlocks(slide, margins, 12);
+    const boxed = blocks.find(
+      (block) => block.kind === "paragraph" && block.runs[0]?.text.startsWith("Inside"),
+    );
+    expect(boxed).toMatchObject({ shade: "#dbeafe" });
+    expect(boxed && boxed.kind === "paragraph" ? boxed.lineHeight : 0).toBeCloseTo(1.5);
+    const html = buildWordHtml([slide], "Slides");
+    expect(html).toContain("background-color:#dbeafe");
+    expect(html).toContain("line-height:130%");
   });
 });

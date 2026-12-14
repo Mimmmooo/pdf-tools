@@ -9,6 +9,25 @@ export type Box = [number, number, number, number];
 export type Point = [number, number];
 
 export type FontFamily = "sans" | "serif" | "mono";
+export type TextAlign = "left" | "center" | "right";
+
+/**
+ * Character and paragraph formatting of added or replaced text. Every field is optional on the
+ * annotations so documents edited with older versions keep working; `textFormat` fills defaults.
+ */
+export interface TextFormatting {
+  font?: FontFamily;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  /** Alignment of the lines of an added text box. */
+  align?: TextAlign;
+  /** Fill behind the text as #rrggbb; null or missing for none (added text) or white (edits). */
+  background?: string | null;
+}
+
+export type TextFormat = Required<TextFormatting>;
 
 interface AnnotationBase {
   id: string;
@@ -38,7 +57,7 @@ export interface ShapeAnnotation extends AnnotationBase {
   width: number;
 }
 
-export interface TextAnnotation extends AnnotationBase {
+export interface TextAnnotation extends AnnotationBase, TextFormatting {
   kind: "text";
   /** Left edge. */
   x: number;
@@ -59,12 +78,13 @@ export interface NoteAnnotation extends AnnotationBase {
 }
 
 /**
- * Replacement text: a white box covers the original text and the new text is drawn on top.
- * This is written into the page content when saved, not as a comment.
+ * Replacement text: a box in the page's own background colour covers the original text and
+ * the new text is drawn on top in the original's font style, size and colour. This is written
+ * into the page content when saved, not as a comment.
  */
-export interface TextEditAnnotation extends AnnotationBase {
+export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   kind: "textEdit";
-  /** Area covered with white. */
+  /** Area covered with `background` (white when missing). */
   cover: Box;
   x: number;
   baseline: number;
@@ -82,6 +102,33 @@ export type Annotation =
   | TextEditAnnotation;
 
 export type AnnotationKind = Annotation["kind"];
+
+/** The formatting of added or replaced text, with defaults for missing fields. */
+export function textFormat(annotation: TextAnnotation | TextEditAnnotation): TextFormat {
+  return {
+    font: annotation.font ?? "sans",
+    bold: annotation.bold ?? false,
+    italic: annotation.italic ?? false,
+    underline: annotation.underline ?? false,
+    strike: annotation.strike ?? false,
+    align: annotation.kind === "text" ? (annotation.align ?? "left") : "left",
+    background:
+      annotation.kind === "textEdit"
+        ? (annotation.background ?? "#ffffff")
+        : (annotation.background ?? null),
+  };
+}
+
+/** CSS font-weight / font-style / text-decoration for a format. */
+export function cssTextStyle(format: TextFormat) {
+  const decorations = [format.underline && "underline", format.strike && "line-through"];
+  return {
+    fontFamily: cssFontFamily(format.font),
+    fontWeight: format.bold ? 700 : 400,
+    fontStyle: format.italic ? "italic" : "normal",
+    textDecoration: decorations.filter(Boolean).join(" ") || "none",
+  } as const;
+}
 
 /** Size of a sticky-note icon, in points. */
 export const NOTE_SIZE = 20;
@@ -390,4 +437,40 @@ export function fontFamilyFromCss(family: string | undefined): FontFamily {
   if (/sans/i.test(family)) return "sans";
   if (/serif/i.test(family)) return "serif";
   return "sans";
+}
+
+export interface DetectedFont {
+  family: FontFamily;
+  bold: boolean;
+  italic: boolean;
+}
+
+const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucida ?console|andale/i;
+const SERIF_NAME =
+  /times|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|serif/i;
+
+/**
+ * Font family and style of PDF text, from the embedded font's name (such as
+ * "ABCDEF+Georgia-BoldItalic") and the generic family pdf.js reports. Text replaced in Edit mode
+ * is drawn with the closest standard font in the same style.
+ */
+export function detectFont(
+  name: string | undefined,
+  cssFamily: string | undefined,
+  flags: { bold?: boolean; black?: boolean; italic?: boolean } = {},
+): DetectedFont {
+  const clean = (name ?? "").replace(/^[A-Z]{6}\+/, "");
+  let family: FontFamily;
+  if (!clean) family = fontFamilyFromCss(cssFamily);
+  else if (MONO_NAME.test(clean)) family = "mono";
+  else if (/sans/i.test(clean)) family = "sans";
+  else if (SERIF_NAME.test(clean)) family = "serif";
+  else if (/arial|helvetica|calibri|verdana|tahoma|segoe|roboto|inter|lato|montserrat/i.test(clean))
+    family = "sans";
+  else family = fontFamilyFromCss(cssFamily);
+  return {
+    family,
+    bold: Boolean(flags.bold || flags.black) || /bold|black|heavy|semibold|demi/i.test(clean),
+    italic: Boolean(flags.italic) || /italic|oblique/i.test(clean),
+  };
 }

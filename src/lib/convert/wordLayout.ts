@@ -28,11 +28,24 @@ export interface PageImage {
   height: number;
 }
 
+/** A filled rectangle drawn on the page (a coloured box behind text, or the background). */
+export interface PageFill {
+  x: number;
+  /** Bottom edge. */
+  y: number;
+  width: number;
+  height: number;
+  /** #rrggbb */
+  color: string;
+}
+
 export interface PageContent {
   width: number;
   height: number;
   pieces: StyledPiece[];
   images: PageImage[];
+  /** Filled rectangles, in drawing order (later ones are on top). */
+  fills?: PageFill[];
 }
 
 export interface Run {
@@ -64,6 +77,10 @@ export type Block =
       spaceBefore: number;
       heading: number;
       list: "bullet" | "number" | null;
+      /** Line spacing as a multiple of the font size, for paragraphs of several lines. */
+      lineHeight?: number;
+      /** Colour of a box drawn behind the paragraph (#rrggbb). */
+      shade?: string;
     }
   | { kind: "table"; top: number; rows: Run[][][]; widths: number[]; spaceBefore: number }
   | { kind: "image"; top: number; image: PageImage; align: Align; spaceBefore: number };
@@ -483,6 +500,16 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
         ? "justify"
         : alignmentOf(line, page, margins);
     const top = line.y + line.size;
+    // Line spacing from the distance between baselines.
+    let spacing: number | undefined;
+    if (paragraphLines.length > 1 && size > 0) {
+      const gaps = paragraphLines
+        .slice(1)
+        .map((item, lineIndex) => paragraphLines[lineIndex].y - item.y);
+      const ratio = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length / size;
+      if (Number.isFinite(ratio)) spacing = Math.min(3, Math.max(0.9, ratio));
+    }
+    const shade = shadeAt(page, line.x + 1, line.y + line.size * 0.3);
     blocks.push({
       kind: "paragraph",
       top,
@@ -492,6 +519,8 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
       spaceBefore: spaceFrom(top),
       heading,
       list,
+      ...(spacing ? { lineHeight: spacing } : {}),
+      ...(shade ? { shade } : {}),
     });
     previousBottom = paragraphLines.at(-1)!.y - size * 0.3;
     index = next;
@@ -511,6 +540,55 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
     blocks.push({ kind: "image", top, image, align, spaceBefore: 6 });
   }
   return blocks.sort((a, b) => b.top - a.top);
+}
+
+const isWhite = (color: string) => {
+  const value = Number.parseInt(color.slice(1), 16);
+  return ((value >> 16) & 255) > 245 && ((value >> 8) & 255) > 245 && (value & 255) > 245;
+};
+
+/** The colour filling (almost) the whole page, if any: the page's background. */
+export function pageBackground(page: PageContent): string | undefined {
+  const area = page.width * page.height;
+  let background: string | undefined;
+  for (const fill of page.fills ?? []) {
+    if (fill.width * fill.height >= area * 0.9) background = fill.color;
+  }
+  return background && !isWhite(background) ? background : undefined;
+}
+
+/**
+ * The colour of the topmost box (smaller than the page) under a point, unless it is white or
+ * the page background. Paragraphs inside such a box get it as shading.
+ */
+export function shadeAt(page: PageContent, x: number, y: number): string | undefined {
+  const area = page.width * page.height;
+  const background = pageBackground(page);
+  const fills = page.fills ?? [];
+  for (let index = fills.length - 1; index >= 0; index -= 1) {
+    const fill = fills[index];
+    if (fill.width * fill.height >= area * 0.9) continue;
+    if (x >= fill.x && x <= fill.x + fill.width && y >= fill.y && y <= fill.y + fill.height) {
+      return isWhite(fill.color) || fill.color === background ? undefined : fill.color;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * One page colour for the whole document (Word has a single page colour): the background that
+ * at least half of the pages share.
+ */
+export function documentBackground(pages: PageContent[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const page of pages) {
+    const color = pageBackground(page);
+    if (color) counts.set(color, (counts.get(color) ?? 0) + 1);
+  }
+  for (const [color, count] of counts) {
+    if (count * 2 >= pages.length) return color;
+  }
+  return undefined;
 }
 
 /** The body text size of the document: the size most characters use. */
@@ -621,6 +699,11 @@ export function buildWordHtml(pages: PageContent[], title: string): string {
             ? `color:${block.runs[0].color}`
             : "",
           block.heading && !block.runs.some((run) => run.bold) ? "font-weight:normal" : "",
+          // Word's "single" spacing is about 1.15 times the font size.
+          block.lineHeight && Math.abs(block.lineHeight - 1.15) > 0.1
+            ? `line-height:${Math.round((block.lineHeight / 1.15) * 100)}%`
+            : "",
+          block.shade ? `background-color:${block.shade}` : "",
         ]
           .filter(Boolean)
           .join(";");

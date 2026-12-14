@@ -2,12 +2,12 @@
 
 ## Snapshot
 
-- Last updated (UTC): 2026-12-13
-- Current app version on `main`: 0.5.0
+- Last updated (UTC): 2026-12-14
+- Current app version on `main`: 0.6.0
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on Ubuntu, Windows, and macOS before any merge.
 
-## Shipped through v0.5.0
+## Shipped through v0.6.0
 
 ### Foundation and file access
 
@@ -31,6 +31,24 @@
 - Undo/redo retains the latest 20 versions; Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, and Ctrl+S are supported.
 - Unsaved indicators and confirmation before closing a dirty tab.
 - Save As is atomic on desktop. Edited PDFs are rebuilt page by page; bookmarks and fillable form fields are not preserved yet.
+
+### v0.6.0 Text formatting, search, better PDF to Word
+
+- **Edit existing text keeps the original's look.** The cover over the old text takes the page's
+  own colour (sampled from the rendered page), and the new text uses the original's colour and the
+  closest standard font in the same family and style (serif/sans/mono, bold, italic, read from the
+  embedded font name). Fixes replaced text on coloured pages, such as slides exported to PDF,
+  turning into white boxes in a different font.
+- **Text formatting** in Edit mode for added and replaced text: font, size (−/+ and presets up to
+  72 pt), bold, italic, underline, strikethrough, alignment, text colour and fill colour. Applies
+  live while typing and to a selected text item; Ctrl/⌘ + B/I/U while typing. Saved with the 12
+  standard PDF fonts.
+- **Search** moved out of the sidebar into a floating button in the top-right corner that fades
+  when idle. Ctrl/⌘ + F opens it. Results list every match with page, line and the surrounding
+  text; choosing one scrolls to it and highlights it (all matches yellow, the current one
+  orange). Enter / Shift + Enter step through matches.
+- **PDF to Word** (Editable) keeps the page colour (written into the .docx after LibreOffice),
+  coloured boxes behind paragraphs (as shading) and each paragraph's line spacing.
 
 ### v0.2.0 Edit mode
 
