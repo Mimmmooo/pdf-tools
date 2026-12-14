@@ -884,6 +884,11 @@ footer {
   height: 28px;
 }
 
+.text-format .edit-select select,
+.size-stepper select {
+  color: var(--ink, #172033);
+}
+
 .size-stepper {
   display: inline-flex;
   align-items: center;
