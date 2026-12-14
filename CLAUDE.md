@@ -115,16 +115,18 @@ Before every push, run the same checks CI runs: fmt, clippy, lint, format:check,
 
 ## Current state (2026-12-14)
 
-- `main` = v0.5.0 (+ README/manual docs).
-- **PR #29 `feat/text-formatting-search` = v0.6.0**: text formatting in Edit mode, floating
-  search (Ctrl/⌘+F), edited text keeps the original colour and font, better PDF to Word, and
-  the source tree reorganized into `src/lib/pdf/`. The last commit on it (`868516d`) fixed the
-  CI failure. Prettier 3.10.3 had come in without a lockfile and broke `format:check`, so
-  Prettier is now pinned to 3.8.1, and CI is now macOS-only. Next step: wait for CI to pass,
-  then merge #29, then tag and release v0.6.0.
+- `main` = v0.6.1 (release in progress). v0.6.0 is released.
+- **v0.6.0 (PR #29):** text formatting in Edit mode (line/letter spacing, case, every installed
+  font embedded on save), floating search (Ctrl/⌘+F), replaced text matches slides (painted
+  cover, width fit, original font when installed), PDF to Word keeps underline/strikethrough,
+  minimizable Edit ribbon, lockfiles committed, `scripts/install-local.sh`.
+- **v0.6.1 (PR #30):** compact icon-only toolbar buttons with an app-wide hover tip
+  (`HoverTips`: name from `aria-label`/`data-tip`, shortcut from `data-shortcut`).
+- PRs are squash-merged. A branch stacked on another PR must be rebased onto `main` after the
+  first one is squash-merged (`git rebase --onto origin/main <old base> <branch>`).
 - Version history: 0.1.x viewer/organize · 0.2.x Edit mode and sticky notes · 0.3.x Convert and
   PDF→Word · 0.4.1 new logo, glass UI, Convert screen · 0.5.0 Create (blank PDF, write a
-  document, combine files, page numbers/header/footer/watermark) · 0.6.0 (above).
+  document, combine files, page numbers/header/footer/watermark) · 0.6.0 / 0.6.1 (above).
 
 ### Docs that are out of date (fix when you touch them)
 
@@ -151,7 +153,7 @@ Before every push, run the same checks CI runs: fmt, clippy, lint, format:check,
 
 ## Next work (owner's order, then roadmap)
 
-1. Finish and release v0.6.0 (merge PR #29 after green CI, tag `v0.6.0`).
+1. Release v0.6.1 (merge the version PR after green CI, tag `v0.6.1` on `main`).
 2. Keep polishing on macOS. The owner wants each update shipped one step at a time.
 3. Roadmap items still open: recent files, print, outline/bookmarks, split every N pages or by
    bookmarks, true redaction, metadata editing, forms (fill/create/flatten), signatures,
