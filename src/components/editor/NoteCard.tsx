@@ -161,7 +161,6 @@ export function NoteEditor({
           type="button"
           className="note-card-action"
           aria-label="Delete note"
-          title="Delete note"
           onMouseDown={keepFocus}
           onClick={onDelete}
         >
@@ -171,7 +170,7 @@ export function NoteEditor({
           type="button"
           className="note-card-action"
           aria-label="Done"
-          title="Done (Ctrl+Enter)"
+          data-shortcut="Mod+Enter"
           onMouseDown={keepFocus}
           onClick={onSave}
         >

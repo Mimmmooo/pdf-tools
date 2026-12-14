@@ -214,60 +214,77 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
     <div className="organize">
       <div className="organize-actions" role="toolbar" aria-label="Page actions">
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label={
+            hasSelection ? `Clear the selection (${selection.length} selected)` : "Select all pages"
+          }
           onClick={() => setSelected(hasSelection ? new Set() : new Set(pages))}
         >
-          {hasSelection ? <Square size={15} /> : <CheckSquare size={15} />}
-          {hasSelection ? `Clear (${selection.length})` : "Select all"}
+          {hasSelection ? <Square size={16} /> : <CheckSquare size={16} />}
+          {hasSelection && <span className="count-badge">{selection.length}</span>}
         </button>
         <span className="organize-divider" />
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label="Rotate selected pages left"
           disabled={!hasSelection || actions.busy}
           onClick={() => tryEdits(() => rotateEdits(pageCount, selection, -90))}
         >
-          <RotateCcw size={15} /> Rotate left
+          <RotateCcw size={16} />
         </button>
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label="Rotate selected pages right"
           disabled={!hasSelection || actions.busy}
           onClick={() => tryEdits(() => rotateEdits(pageCount, selection, 90))}
         >
-          <RotateCw size={15} /> Rotate right
+          <RotateCw size={16} />
         </button>
         <button
-          className="secondary-button danger"
+          className="secondary-button icon-only danger"
+          aria-label="Delete selected pages"
           disabled={!hasSelection || actions.busy}
           onClick={() => tryEdits(() => deleteEdits(pageCount, selection))}
         >
-          <Trash2 size={15} /> Delete
+          <Trash2 size={16} />
         </button>
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label="Extract selected pages to a new PDF"
           disabled={!hasSelection || actions.busy}
           onClick={extract}
         >
-          <FileOutput size={15} /> Extract
+          <FileOutput size={16} />
         </button>
         <span className="organize-divider" />
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label="Split into several PDFs"
           disabled={actions.busy}
           onClick={() => setSplitOpen((open) => !open)}
           aria-expanded={splitOpen}
         >
-          <Scissors size={15} /> Split
+          <Scissors size={16} />
         </button>
         <button
-          className="secondary-button"
+          className="secondary-button icon-only"
+          aria-label={
+            selection.length > 0
+              ? "Insert a blank page after the last selected page"
+              : "Add a blank page at the end"
+          }
           disabled={actions.busy}
-          title={selection.length > 0 ? "After the last selected page" : "At the end"}
           onClick={() => void insertBlank()}
         >
-          <FileUp size={15} /> Blank page
+          <FileUp size={16} />
         </button>
-        <button className="secondary-button" disabled={actions.busy} onClick={() => void addPdfs()}>
-          <FilePlus size={15} /> Add PDFs
+        <button
+          className="secondary-button icon-only"
+          aria-label="Add pages from other PDFs"
+          disabled={actions.busy}
+          onClick={() => void addPdfs()}
+        >
+          <FilePlus size={16} />
         </button>
       </div>
 
