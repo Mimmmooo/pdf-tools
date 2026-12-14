@@ -21,14 +21,17 @@ import {
 } from "lucide-react";
 import {
   FONT_SIZES,
+  LETTER_SPACINGS,
+  LINE_SPACINGS,
   NOTE_COLORS,
   STROKE_TOOLS,
   STROKE_WIDTHS,
   SWATCHES,
   TEXT_BACKGROUNDS,
+  TEXT_CASES,
   TOOL_HINTS,
 } from "./tools";
-import type { EditTool, ToolStyle } from "./tools";
+import type { EditTool, TextCase, ToolStyle } from "./tools";
 
 const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
   { tool: "select", label: "Select and move", icon: MousePointer2 },
@@ -55,6 +58,8 @@ interface EditToolbarProps {
   hasSelection: boolean;
   onToolChange: (tool: EditTool) => void;
   onStyleChange: (style: Partial<ToolStyle>) => void;
+  /** Change the letter case of the selected text or the text being typed. */
+  onTextCase?: (textCase: TextCase) => void;
   onDeleteSelection: () => void;
 }
 
@@ -69,10 +74,12 @@ function TextFormatControls({
   style,
   canAlign,
   onStyleChange,
+  onTextCase,
 }: {
   style: ToolStyle;
   canAlign: boolean;
   onStyleChange: (style: Partial<ToolStyle>) => void;
+  onTextCase?: (textCase: TextCase) => void;
 }) {
   const size = Math.round(style.fontSize * 10) / 10;
   const sizes = FONT_SIZES.includes(size)
@@ -169,6 +176,58 @@ function TextFormatControls({
           </button>
         ))}
 
+      {canAlign && (
+        <label className="edit-select" title="Line spacing">
+          <span className="format-label">Lines</span>
+          <select
+            aria-label="Line spacing"
+            value={style.lineHeight}
+            onChange={(event) => onStyleChange({ lineHeight: Number(event.target.value) })}
+          >
+            {LINE_SPACINGS.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      <label className="edit-select" title="Letter spacing">
+        <span className="format-label">Spacing</span>
+        <select
+          aria-label="Letter spacing"
+          value={style.letterSpacing}
+          onChange={(event) => onStyleChange({ letterSpacing: Number(event.target.value) })}
+        >
+          {LETTER_SPACINGS.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {onTextCase && (
+        <label className="edit-select" title="Change case">
+          <span className="sr-only">Change case</span>
+          <select
+            aria-label="Change case"
+            value=""
+            onChange={(event) => {
+              if (event.target.value) onTextCase(event.target.value as TextCase);
+            }}
+          >
+            <option value="">Aa Case</option>
+            {TEXT_CASES.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <span className="format-divider" />
       <div className="color-group" role="radiogroup" aria-label="Text colour">
         {SWATCHES.map((color) => (
@@ -235,6 +294,7 @@ export default function EditToolbar({
   hasSelection,
   onToolChange,
   onStyleChange,
+  onTextCase,
   onDeleteSelection,
 }: EditToolbarProps) {
   const showColor = tool !== "select" && tool !== "editText" && !showTextFormat;
@@ -295,7 +355,12 @@ export default function EditToolbar({
       )}
 
       {showTextFormat && (
-        <TextFormatControls style={style} canAlign={canAlign} onStyleChange={onStyleChange} />
+        <TextFormatControls
+          style={style}
+          canAlign={canAlign}
+          onStyleChange={onStyleChange}
+          onTextCase={onTextCase}
+        />
       )}
 
       {hasSelection && (

@@ -1,7 +1,8 @@
 import { cssFontFamily, textLines } from "./annotations";
 import type { TextFormat } from "./annotations";
 
-export type Measurable = Pick<TextFormat, "font" | "bold" | "italic">;
+export type Measurable = Pick<TextFormat, "font" | "bold" | "italic"> &
+  Partial<Pick<TextFormat, "letterSpacing">>;
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
 
@@ -11,10 +12,11 @@ export function measureText(text: string, fontSize: number, format: Measurable):
     measureContext =
       typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   }
-  if (!measureContext) return text.length * fontSize * 0.55;
+  const spacing = (format.letterSpacing ?? 0) * [...text].length;
+  if (!measureContext) return text.length * fontSize * 0.55 + spacing;
   const style = `${format.italic ? "italic " : ""}${format.bold ? "bold " : ""}`;
   measureContext.font = `${style}${fontSize}px ${cssFontFamily(format.font)}`;
-  return measureContext.measureText(text).width;
+  return measureContext.measureText(text).width + spacing;
 }
 
 export function textWidth(text: string, fontSize: number, format: Measurable): number {

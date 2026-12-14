@@ -88,8 +88,12 @@ With **Add text** or **Edit existing text**, or when a text item is selected, th
 - **Font**: sans serif (Helvetica), serif (Times) or monospace (Courier).
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
-- **Alignment** (left, centre, right) for text boxes with several lines.
+- **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
+- **Spacing**: letter spacing, from very tight to spaced out.
+- **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
 - **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
+
+Replaced text keeps the original's place on the line: it is drawn in the closest standard font and gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
 
 Changes apply straight away to the text you are typing or the selected text item.
 

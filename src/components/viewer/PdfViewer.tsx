@@ -26,13 +26,14 @@ import AnnotationLayer from "../editor/AnnotationLayer";
 import type { StyleChange } from "../editor/AnnotationLayer";
 import EditToolbar from "../editor/EditToolbar";
 import {
+  applyTextCase,
   DEFAULT_TOOL_STYLES,
   MARKUP_TOOLS,
   styleFromText,
   TEXT_TOOLS,
   textChanges,
 } from "../editor/tools";
-import type { EditTool, ToolStyle } from "../editor/tools";
+import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
 import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
 import type { PageSize, PageViewport } from "./PageView";
@@ -435,6 +436,20 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     }
   };
 
+  const changeTextCase = (textCase: TextCase) => {
+    // Text being typed is changed in its field; it is saved when the typing ends.
+    if (editingStyle) {
+      setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change: {}, textCase }));
+      return;
+    }
+    if (!selectedText) return;
+    const next = { ...selectedText, text: applyTextCase(selectedText.text, textCase) };
+    if (next.kind === "text") {
+      next.width = textWidth(next.text, next.fontSize, textFormat(next));
+    }
+    changeAnnotation(next as Annotation);
+  };
+
   // Page operations work on the PDF itself, so pending annotations are written in first.
   const changeMode = async (next: ViewerMode) => {
     if (next === mode) return;
@@ -650,6 +665,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
               hasSelection={selectedId !== null}
               onToolChange={changeTool}
               onStyleChange={changeToolStyle}
+              onTextCase={changeTextCase}
               onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
             />
           )}
@@ -672,16 +688,14 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
               </aside>
             )}
 
-            {mode !== "organize" && (
-              <SearchBar
-                pdf={pdf}
-                open={searchOpen}
-                focusSignal={searchFocus}
-                onOpen={() => setSearchOpen(true)}
-                onClose={() => setSearchOpen(false)}
-                onResults={onSearchResults}
-              />
-            )}
+            <SearchBar
+              pdf={pdf}
+              open={searchOpen}
+              focusSignal={searchFocus}
+              onOpen={() => setSearchOpen(true)}
+              onClose={() => setSearchOpen(false)}
+              onResults={onSearchResults}
+            />
             <div className="page-scroller" ref={scrollRef}>
               {pageNumbers.map((pageNumber) => (
                 <PageView

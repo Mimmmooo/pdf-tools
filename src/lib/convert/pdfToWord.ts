@@ -1,6 +1,6 @@
 import { loadPdf, pdfjsLib } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
-import { cleanFontName, isBoldName, isItalicName } from "./wordLayout";
+import { cleanFontName, isBoldName, isItalicName, markDecorations } from "./wordLayout";
 import type { PageContent, PageFill, PageImage, StyledPiece } from "./wordLayout";
 
 type Matrix = [number, number, number, number, number, number];
@@ -134,12 +134,19 @@ function imageBoxes(fnArray: number[], argsArray: unknown[][]): Box[] {
  * boxes slides and reports put behind text. Uses pdf.js 4's operator list, where a path is built
  * by `constructPath` ([ops, coordinates, bounds]) and painted by a separate fill operation.
  */
-export function fillBoxes(fnArray: number[], argsArray: unknown[][]): PageFill[] {
+export function fillBoxes(
+  fnArray: number[],
+  argsArray: unknown[][],
+  /** Collects thin horizontal bars and lines (underlines, strikethroughs) when given. */
+  rules?: PageFill[],
+): PageFill[] {
   const OPS = pdfjsLib.OPS;
   const stack: Array<{ ctm: Matrix; color: string }> = [];
   let ctm: Matrix = [1, 0, 0, 1, 0, 0];
   let color = "#000000";
   let pending: Box[] = [];
+  /** A straight horizontal line in the current path, for strokes. */
+  let pendingLine: Box | null = null;
   const fills: PageFill[] = [];
   const fillOps = new Set<number>(
     [
@@ -203,6 +210,7 @@ export function fillBoxes(fnArray: number[], argsArray: unknown[][]): PageFill[]
           typeof (coords as ArrayLike<number>).length !== "number"
         ) {
           pending = [];
+          pendingLine = null;
           break;
         }
         const values = Array.from(coords as ArrayLike<number>);
@@ -251,16 +259,27 @@ export function fillBoxes(fnArray: number[], argsArray: unknown[][]): PageFill[]
           }
         }
         pending = rects;
+        pendingLine = null;
+        if (!other && rects.length === 0 && points.length === 2) {
+          const [[ax, ay], [bx, by]] = points.map(([x, y]) => apply(ctm, x, y));
+          if (Math.abs(ay - by) < 0.5 && Math.abs(ax - bx) >= 3) {
+            pendingLine = { x: Math.min(ax, bx), y: ay, width: Math.abs(ax - bx), height: 0 };
+          }
+        }
         break;
       }
       default:
         if (fillOps.has(fn)) {
           for (const rect of pending) {
             if (rect.width >= 4 && rect.height >= 4) fills.push({ ...rect, color });
+            else if (rules && rect.height < 4 && rect.width >= 3) rules.push({ ...rect, color });
           }
           pending = [];
+          pendingLine = null;
         } else if (fn === OPS.stroke || fn === OPS.closeStroke || fn === OPS.endPath) {
+          if (rules && pendingLine && fn !== OPS.endPath) rules.push({ ...pendingLine, color });
           pending = [];
+          pendingLine = null;
         }
         break;
     }
@@ -365,7 +384,12 @@ export async function readPagesForWord(
           (pieces.length === 0 || box.width * box.height < pageArea * 0.85),
       );
       const images = await cropImages(page, boxes);
-      const fills = fillBoxes(operators.fnArray, operators.argsArray as unknown[][]);
+      const rules: PageFill[] = [];
+      const fills = fillBoxes(operators.fnArray, operators.argsArray as unknown[][], rules);
+      markDecorations(
+        pieces,
+        rules.map((rule) => ({ ...rule, x: rule.x - originX, y: rule.y - originY })),
+      );
       pages.push({
         width: view.width,
         height: view.height,
