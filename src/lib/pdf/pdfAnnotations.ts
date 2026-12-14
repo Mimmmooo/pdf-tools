@@ -11,7 +11,7 @@ import {
   textFormat,
   textLines,
   unionBoxes,
-} from "./lib/annotations";
+} from "../annotations";
 import type {
   Annotation,
   Box,
@@ -23,7 +23,7 @@ import type {
   TextAnnotation,
   TextEditAnnotation,
   TextFormat,
-} from "./lib/annotations";
+} from "../annotations";
 import { loadSource } from "./pdfOperations";
 
 /** Opacity of highlights, drawn with the Multiply blend mode so text stays readable. */

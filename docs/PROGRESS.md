@@ -50,6 +50,15 @@
 - **PDF to Word** (Editable) keeps the page colour (written into the .docx after LibreOffice),
   coloured boxes behind paragraphs (as shading) and each paragraph's line spacing.
 
+### Repository housekeeping (December 2026)
+
+- `src/` reorganized: PDF writing code moved to `src/lib/pdf/`, `theme.ts` to `src/lib/`, and
+  `ErrorBoundary` to `src/components/`. `docs/DEVELOPMENT.md` describes the layout.
+- Added `SECURITY.md` (reporting, privacy promises, self-hosted runner safety) and a stricter
+  `.gitignore` for secrets and editor files.
+- Audit: no secrets, tokens or personal documents in the code or history; screenshots use
+  made-up content and carry no metadata. Outstanding owner actions are listed in SECURITY.md.
+
 ### v0.2.0 Edit mode
 
 - New **Edit** tab next to View and Organize pages, with tools for highlight, underline,

@@ -6,6 +6,32 @@ Notes for people working on PDF Studio itself. Users only need the [README](../R
 
 Tauri 2 (Rust) with React 18, TypeScript, Vite and Tailwind. PDFs are rendered with pdf.js and edited with pdf-lib. Office conversions run a bundled, headless LibreOffice from Rust (`src-tauri/src/office.rs`).
 
+## Project structure
+
+```
+src/
+  App.tsx, main.tsx        App shell and entry point
+  components/              React UI
+    viewer/                Page view, toolbar, thumbnails, search, Organize pages
+    editor/                Edit mode: annotation layer, tools, text formatting
+    convert/, create/      The Convert and Create screens
+  hooks/                   React hooks (opening files, document actions, theme…)
+  store/                   Zustand store of open documents and their undo history
+  lib/                     Logic without UI, unit-tested in tests/
+    pdf/                   Writing PDFs with pdf-lib (page edits, annotations, new PDFs)
+    convert/               Conversions to and from PDF (Word layout, text, images)
+    create/                The "Write a document" HTML
+    annotations.ts         Edit-mode annotation model and geometry
+    textSearch.ts          Search index, matches and highlight boxes
+    pageColors.ts          Background/text colour sampling for replaced text
+    platform.ts            Desktop (Tauri) and browser file access
+  workers/                 Web Worker that runs PDF operations off the main thread
+src-tauri/                 Rust: file access, atomic saves, LibreOffice conversions
+tests/                     Vitest unit tests
+scripts/                   Release, LibreOffice and install scripts
+docs/                      User manual, roadmap, progress notes and screenshots
+```
+
 ## Run and test
 
 ```bash
@@ -45,6 +71,11 @@ Ubuntu checks run on GitHub-hosted runners. macOS jobs (CI and the release `.dmg
 ## Automatic development
 
 The Codex workflow (`.github/workflows/autodev.yml`) is paused: it has no schedule and can only be started by hand. Do not enable scheduled runs or add an OpenAI API key until it is explicitly resumed. Its task list lives in [ROADMAP.md](ROADMAP.md) and [PROGRESS.md](PROGRESS.md).
+
+## Security
+
+See [SECURITY.md](../SECURITY.md) for how to report problems, the privacy promises the app
+makes, and the settings that keep the self-hosted Mac runner safe on a public repository.
 
 ## Licences
 

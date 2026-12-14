@@ -1,4 +1,4 @@
-import type { PageEdit } from "../pdfOperations";
+import type { PageEdit } from "./pdf/pdfOperations";
 
 /** Pure helpers that turn a user action into the page list of the new PDF. */
 

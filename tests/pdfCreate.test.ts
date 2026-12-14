@@ -6,8 +6,8 @@ import {
   insertBlankPages,
   stampPages,
   stampText,
-} from "../src/pdfCreate";
-import { DEFAULT_STAMP } from "../src/pdfCreate";
+} from "../src/lib/pdf/pdfCreate";
+import { DEFAULT_STAMP } from "../src/lib/pdf/pdfCreate";
 
 const sizes = async (bytes: Uint8Array) =>
   (await PDFDocument.load(bytes))

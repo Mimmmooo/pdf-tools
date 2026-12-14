@@ -6,7 +6,7 @@ import {
   getPageCount,
   rearrangePages,
   splitByRanges,
-} from "../src/pdfOperations";
+} from "../src/lib/pdf/pdfOperations";
 
 /** A PDF whose pages have widths 300, 301, 302… so they can be told apart. */
 async function createPdf(pageCount: number, firstWidth = 300): Promise<Uint8Array> {
