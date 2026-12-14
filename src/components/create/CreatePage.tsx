@@ -40,6 +40,7 @@ import { message, useOfficeStatus, useTask } from "../convert/useTask";
 import { DEFAULT_STAMP } from "../../lib/pdf/pdfCreate";
 import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
 import DocumentEditor from "./DocumentEditor";
+import { loadAnnotationFonts } from "../../lib/systemFonts";
 
 type CreateToolId = "blank" | "combine" | "write" | "stamp";
 
@@ -527,6 +528,7 @@ function StampWorkspace({
                 "applyAnnotations",
                 activeDocument.bytes,
                 activeDocument.annotations,
+                await loadAnnotationFonts(activeDocument.annotations),
               )
             : activeDocument.bytes;
         applyEdit(activeDocument.id, await runPdfOperation("stampPages", base, options));

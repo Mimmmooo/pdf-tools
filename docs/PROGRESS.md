@@ -69,6 +69,18 @@
 - **Search button** now hides fully (faint) when idle and wakes when the pointer moves or the
   page scrolls; Ctrl/⌘ + F also works while typing text in Edit mode.
 - Fixed TypeScript errors that broke `npm run build` (and CI) on this pull request.
+- **Installed fonts in Edit mode.** The font menu lists every font installed on the Mac
+  (system folders, `~/Library/Fonts`, and Microsoft Office's own fonts when Office is
+  installed), next to the three standard PDF fonts. Rust lists them with `ttf-parser`
+  (`list_fonts`, reading Mac Roman names of older Apple fonts too) and returns one face as a
+  standalone font file (`read_font`, which also splits faces out of `.ttc` collections and only
+  reads files inside the font folders). Saving embeds the letters used with
+  `@pdf-lib/fontkit` (subset for TrueType fonts); when a font file is missing the text falls
+  back to the standard font of its family. "Edit text" picks the PDF's own font when it is
+  installed (Georgia, Arial, Times New Roman, Calibri with Office…).
+- **Minimize the Edit ribbon:** a small arrow button at its right end folds it to one slim row
+  showing the current tool; the choice is remembered.
+- ESLint ignores the bundled `src-tauri/libreoffice` folder.
 
 ### Repository housekeeping (December 2026)
 

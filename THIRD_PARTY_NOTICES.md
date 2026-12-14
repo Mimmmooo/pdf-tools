@@ -17,6 +17,11 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [Zustand](https://github.com/pmndrs/zustand) | App state | MIT |
 | [clsx](https://github.com/lukeed/clsx), [class-variance-authority](https://github.com/joe-bell/cva), [tailwind-merge](https://github.com/dcastil/tailwind-merge) | Styling helpers | MIT |
 | [log](https://github.com/rust-lang/log) (Rust) | Logging | MIT or Apache-2.0 |
+| [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) | Embedding fonts installed on the computer into saved PDFs | MIT |
+| [ttf-parser](https://github.com/harfbuzz/ttf-parser) (Rust) | Reading the names and styles of installed fonts | MIT or Apache-2.0 |
+| [serde](https://serde.rs/) (Rust) | Passing the font list to the interface | MIT or Apache-2.0 |
+
+PDF Studio does not ship any fonts of its own beyond the 12 standard PDF fonts every viewer has. When you choose a font installed on your computer, the letters you use are embedded into the PDF you save, as any app does when it prints to PDF.
 
 ### About the bundled LibreOffice
 

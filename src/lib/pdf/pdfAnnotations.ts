@@ -12,9 +12,11 @@ import {
   setCharacterSpacing,
 } from "pdf-lib";
 import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import {
   arrowHead,
   fitScale,
+  fontFileKey,
   hexToRgb,
   lineBaseline,
   NOTE_SIZE,
@@ -28,6 +30,7 @@ import type {
   Annotation,
   Box,
   FontFamily,
+  FontFiles,
   InkAnnotation,
   MarkupAnnotation,
   NoteAnnotation,
@@ -73,8 +76,12 @@ export function standardFontName(family: FontFamily, bold = false, italic = fals
 }
 
 class FontCache {
-  private fonts = new Map<StandardFonts, PDFFont>();
-  constructor(private doc: PDFDocument) {}
+  private fonts = new Map<string, PDFFont>();
+  private fontkitReady = false;
+  constructor(
+    private doc: PDFDocument,
+    private files: FontFiles = {},
+  ) {}
 
   async get(family: FontFamily, bold = false, italic = false): Promise<PDFFont> {
     const name = standardFontName(family, bold, italic);
@@ -86,7 +93,28 @@ class FontCache {
     return font;
   }
 
-  forFormat(format: TextFormat): Promise<PDFFont> {
+  /** The installed font of the format when its file was supplied, else the standard font. */
+  async forFormat(format: TextFormat): Promise<PDFFont> {
+    if (format.fontFace) {
+      const key = fontFileKey(format.fontFace, format.bold, format.italic);
+      const file = this.files[key];
+      if (file) {
+        let font = this.fonts.get(key);
+        if (!font) {
+          if (!this.fontkitReady) {
+            this.doc.registerFontkit(fontkit);
+            this.fontkitReady = true;
+          }
+          try {
+            font = await this.doc.embedFont(file.bytes, { subset: file.subset });
+            this.fonts.set(key, font);
+          } catch {
+            // A font pdf-lib cannot read falls back to the standard font below.
+          }
+        }
+        if (font) return font;
+      }
+    }
     return this.get(format.font, format.bold, format.italic);
   }
 }
@@ -118,6 +146,15 @@ export function alignOffset(align: TextFormat["align"], boxWidth: number, lineWi
  * text only) with "?", so saving never fails on them.
  */
 export function encodableText(font: PDFFont, text: string): string {
+  // Embedded fonts can encode anything but draw an empty box for characters they lack.
+  const glyphs = (font as unknown as { embedder?: { font?: { hasGlyphForCodePoint?: unknown } } })
+    .embedder?.font;
+  if (glyphs && typeof glyphs.hasGlyphForCodePoint === "function") {
+    const has = glyphs.hasGlyphForCodePoint as (codePoint: number) => boolean;
+    return [...text]
+      .map((char) => (/\s/.test(char) || has.call(glyphs, char.codePointAt(0) ?? 0) ? char : "?"))
+      .join("");
+  }
   let result = "";
   for (const char of text) {
     try {
@@ -467,11 +504,13 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
 export async function applyAnnotations(
   bytes: Uint8Array,
   annotations: Annotation[],
+  /** Installed fonts used by text, from loadAnnotationFonts (main thread only). */
+  fontFiles: FontFiles = {},
 ): Promise<Uint8Array> {
   if (annotations.length === 0) return bytes;
   const doc = await loadSource(bytes);
   const pages = doc.getPages();
-  const fonts = new FontCache(doc);
+  const fonts = new FontCache(doc, fontFiles);
   const isolated = new Set<number>();
 
   for (const annotation of annotations) {

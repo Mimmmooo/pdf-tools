@@ -23,6 +23,8 @@ export type EditTool =
 
 export interface ToolStyle {
   color: string;
+  /** An installed font family, or null for the standard font in `font`. */
+  fontFace: string | null;
   /** Stroke width in points (pen and shapes). */
   width: number;
   /** Font size in points (added and replaced text). */
@@ -46,6 +48,7 @@ export const TEXT_TOOLS: ReadonlySet<EditTool> = new Set<EditTool>(["text", "edi
 
 const TEXT_DEFAULTS = {
   font: "sans",
+  fontFace: null,
   bold: false,
   italic: false,
   underline: false,
@@ -75,6 +78,7 @@ export function textChanges(
     "color",
     "fontSize",
     "font",
+    "fontFace",
     "bold",
     "italic",
     "underline",

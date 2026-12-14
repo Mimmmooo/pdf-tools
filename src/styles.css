@@ -2712,3 +2712,56 @@ footer {
     box-shadow: 0 0 0 8px rgb(255 140 0 / 0.35);
   }
 }
+
+/* Font menu: wide enough for long names, never wider than the ribbon. */
+.font-picker select {
+  width: 190px;
+  max-width: 40vw;
+  text-overflow: ellipsis;
+}
+
+/* Small button at the right end of the Edit ribbon that folds it to one slim row. */
+.ribbon-toggle {
+  min-width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 50%;
+  color: var(--ink-faint, #64748b);
+  opacity: 0.75;
+  transition:
+    opacity 200ms ease,
+    background-color 200ms ease;
+}
+
+.ribbon-toggle:hover,
+.ribbon-toggle:focus-visible {
+  opacity: 1;
+}
+
+.edit-toolbar.is-collapsed {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  animation: ribbon-fold 200ms var(--ease-out, ease);
+}
+
+.ribbon-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint, #64748b);
+}
+
+@keyframes ribbon-fold {
+  from {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edit-toolbar.is-collapsed {
+    animation: none;
+  }
+}

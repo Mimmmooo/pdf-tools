@@ -30,6 +30,7 @@ import type {
 import { measureText, textWidth } from "../../lib/measureText";
 import { isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
 import type { SampledColors } from "../../lib/pageColors";
+import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
@@ -75,6 +76,8 @@ interface TextRun {
   x: number;
   /** Width of the text on the page, in points. */
   width: number;
+  /** Name of the PDF's font, such as "ABCDEF+Georgia-Bold". */
+  fontName?: string;
   baseline: number;
   fontSize: number;
   font: FontFamily;
@@ -126,6 +129,7 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
       box: [e - 1, f - fontSize * 0.28, e + item.width + 1, f + fontSize * 0.95],
       x: e,
       width: item.width,
+      fontName: fontObject?.name,
       baseline: f,
       fontSize,
       font: detected.family,
@@ -491,6 +495,8 @@ export default function AnnotationLayer({
               baseline: run.baseline,
               fontSize: run.fontSize,
               font: run.font,
+              // The PDF's own font when it is installed on this computer.
+              fontFace: matchInstalledFamily(cachedSystemFonts(), run.fontName),
               bold: run.bold,
               italic: run.italic,
               text: run.text,

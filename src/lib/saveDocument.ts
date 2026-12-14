@@ -3,6 +3,7 @@ import { useDocumentStore } from "../store/documentStore";
 import { logError } from "./log";
 import { runPdfOperation } from "./pdfOperationsClient";
 import { saveBytes } from "./platform";
+import { loadAnnotationFonts } from "./systemFonts";
 
 /**
  * Show the Save dialog for one open document and write it. Returns true when the document was
@@ -20,7 +21,12 @@ export async function saveDocumentAs(id: string): Promise<boolean> {
     // that is saved.
     const bytes =
       doc.annotations.length > 0
-        ? await runPdfOperation("applyAnnotations", doc.bytes, doc.annotations)
+        ? await runPdfOperation(
+            "applyAnnotations",
+            doc.bytes,
+            doc.annotations,
+            await loadAnnotationFonts(doc.annotations),
+          )
         : doc.bytes;
     const savedPath = await saveBytes(bytes, doc.name);
     if (!savedPath) return false;

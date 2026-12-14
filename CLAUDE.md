@@ -90,6 +90,7 @@ npm run format:check     # Prettier 3.8.1 on src/**/*.{ts,tsx}, package.json, vi
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run build && npm run tauri -- build
+scripts/install-local.sh # build with LibreOffice and install over /Applications/PDF Studio.app
 ```
 
 Before every push, run the same checks CI runs: fmt, clippy, lint, format:check, test, build.
@@ -138,8 +139,10 @@ Before every push, run the same checks CI runs: fmt, clippy, lint, format:check,
 
 - "Edit text" only covers the old text. The old text stays in the file underneath, so it is not
   redaction. It works on upright, single-line text only.
-- Saved annotations and stamps use the 12 standard PDF fonts (WinAnsi). Bengali and other
-  non-Latin text is saved as "?" until a Unicode font is embedded. "Write a document" goes
+- Text added in Edit mode can use any installed font (embedded on save via `@pdf-lib/fontkit`,
+  list/read via `src-tauri/src/fonts.rs`). With the standard fonts, and in stamps, Bengali and
+  other non-Latin text is saved as "?". Complex-script shaping (Bengali conjuncts) with
+  installed fonts has not been verified. "Write a document" goes
   through LibreOffice, so Bengali works there.
 - Annotations already in an opened PDF are shown but cannot be edited.
 - Saving rebuilds the PDF page by page. Bookmarks and form fields are not kept yet.

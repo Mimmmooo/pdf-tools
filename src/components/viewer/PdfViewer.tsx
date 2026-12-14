@@ -38,6 +38,9 @@ import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
 import type { PageSize, PageViewport } from "./PageView";
 import SearchBar from "./SearchBar";
+import { loadSystemFonts } from "../../lib/systemFonts";
+
+const RIBBON_COLLAPSED_KEY = "pdf-studio.ribbon-collapsed";
 import type { SearchHit } from "../../lib/textSearch";
 import Thumbnail from "./Thumbnail";
 import ViewerToolbar from "./ViewerToolbar";
@@ -153,6 +156,27 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
   const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
+  // The Edit ribbon can be folded to one slim row; remembered between runs.
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(RIBBON_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleRibbon = () =>
+    setRibbonCollapsed((value) => {
+      try {
+        window.localStorage.setItem(RIBBON_COLLAPSED_KEY, value ? "0" : "1");
+      } catch {
+        // Not remembered; the ribbon still toggles.
+      }
+      return !value;
+    });
+  // Installed fonts are read once when editing starts, for the font menu and "Edit text".
+  useEffect(() => {
+    if (mode === "edit") void loadSystemFonts();
+  }, [mode]);
   const viewports = useRef(new Map<number, PageViewport>());
   const { updateAnnotations, flattenAnnotations } = actions;
 
@@ -667,6 +691,8 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
               onStyleChange={changeToolStyle}
               onTextCase={changeTextCase}
               onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
+              collapsed={ribbonCollapsed}
+              onToggleCollapsed={toggleRibbon}
             />
           )}
           <div className="viewer-body">

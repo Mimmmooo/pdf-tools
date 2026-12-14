@@ -16,7 +16,10 @@ export type TextAlign = "left" | "center" | "right";
  * annotations so documents edited with older versions keep working; `textFormat` fills defaults.
  */
 export interface TextFormatting {
+  /** Standard font family; also the fallback when `fontFace` is not installed. */
   font?: FontFamily;
+  /** An installed font family (such as "Georgia"), embedded into the PDF when saved. */
+  fontFace?: string | null;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -119,6 +122,7 @@ export type AnnotationKind = Annotation["kind"];
 export function textFormat(annotation: TextAnnotation | TextEditAnnotation): TextFormat {
   return {
     font: annotation.font ?? "sans",
+    fontFace: annotation.fontFace ?? null,
     bold: annotation.bold ?? false,
     italic: annotation.italic ?? false,
     underline: annotation.underline ?? false,
@@ -133,11 +137,25 @@ export function textFormat(annotation: TextAnnotation | TextEditAnnotation): Tex
   };
 }
 
+/** CSS font list for a format: the installed font first, then the standard one. */
+export function cssFontStack(format: Pick<TextFormat, "font"> & { fontFace?: string | null }) {
+  const standard = cssFontFamily(format.font);
+  return format.fontFace ? `"${format.fontFace.replace(/["\\]/g, "")}", ${standard}` : standard;
+}
+
+/** Key of an installed font file for a family and style (see FontFiles). */
+export function fontFileKey(face: string, bold: boolean, italic: boolean): string {
+  return `${face}|${bold ? 1 : 0}|${italic ? 1 : 0}`;
+}
+
+/** Installed font files to embed when saving, by fontFileKey. */
+export type FontFiles = Record<string, { bytes: Uint8Array; subset: boolean }>;
+
 /** CSS font-weight / font-style / text-decoration for a format. */
 export function cssTextStyle(format: TextFormat) {
   const decorations = [format.underline && "underline", format.strike && "line-through"];
   return {
-    fontFamily: cssFontFamily(format.font),
+    fontFamily: cssFontStack(format),
     fontWeight: format.bold ? 700 : 400,
     fontStyle: format.italic ? "italic" : "normal",
     textDecoration: decorations.filter(Boolean).join(" ") || "none",
