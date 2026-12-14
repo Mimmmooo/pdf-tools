@@ -3,7 +3,7 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-14
-- Current app version on `main`: 0.5.0 (0.6.0 is in pull request #29)
+- Current app version on `main`: 0.6.1 (0.6.0 released 2026-12-14)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on macOS before any merge. CI and releases are macOS-only until the app is
   finished; Windows and Ubuntu come back for the final builds.
@@ -82,7 +82,7 @@
   showing the current tool; the choice is remembered.
 - ESLint ignores the bundled `src-tauri/libreoffice` folder.
 
-### Next update: compact icon buttons
+### v0.6.1 Compact icon buttons
 
 - Toolbars show icons only: the header (Create, Convert, Open), the viewer toolbar (View / Edit /
   Organize pages and Save), Organize's page actions, Back buttons and the Edit ribbon's
