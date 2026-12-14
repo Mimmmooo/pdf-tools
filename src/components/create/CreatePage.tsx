@@ -37,8 +37,8 @@ import { useDocumentStore } from "../../store/documentStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 import { DropArea, StatusLine } from "../convert/shared";
 import { message, useOfficeStatus, useTask } from "../convert/useTask";
-import { DEFAULT_STAMP } from "../../pdfCreate";
-import type { StampOptions, StampPosition } from "../../pdfCreate";
+import { DEFAULT_STAMP } from "../../lib/pdf/pdfCreate";
+import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
 import DocumentEditor from "./DocumentEditor";
 
 type CreateToolId = "blank" | "combine" | "write" | "stamp";

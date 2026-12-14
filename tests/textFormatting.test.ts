@@ -8,7 +8,7 @@ import {
   applyAnnotations,
   decorationLines,
   standardFontName,
-} from "../src/pdfAnnotations";
+} from "../src/lib/pdf/pdfAnnotations";
 
 async function blankPdf(): Promise<Uint8Array> {
   const document = await PDFDocument.create();

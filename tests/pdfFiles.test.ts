@@ -5,7 +5,7 @@ import {
   isPdfFile,
   isPdfPath,
   looksLikePdf,
-} from "../src/pdfFiles";
+} from "../src/lib/pdf/pdfFiles";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 

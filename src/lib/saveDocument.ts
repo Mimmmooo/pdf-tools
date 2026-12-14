@@ -1,4 +1,4 @@
-import { fileNameFromPath } from "../pdfFiles";
+import { fileNameFromPath } from "./pdf/pdfFiles";
 import { useDocumentStore } from "../store/documentStore";
 import { logError } from "./log";
 import { runPdfOperation } from "./pdfOperationsClient";
