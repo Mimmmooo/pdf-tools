@@ -2551,32 +2551,20 @@ footer {
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  opacity: 0.35;
+  opacity: 0.18;
   transition:
-    opacity 250ms ease,
+    opacity 400ms ease,
     transform 200ms var(--ease-out, ease);
-  animation: search-fab-idle 2.4s ease forwards;
 }
 
-.viewer-body:hover .search-fab,
+.search-fab.is-awake,
 .search-fab:hover,
 .search-fab:focus-visible {
   opacity: 1;
-  animation: none;
 }
 
 .search-fab:hover {
   transform: scale(1.06);
-}
-
-@keyframes search-fab-idle {
-  0%,
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0.35;
-  }
 }
 
 .search-popover {

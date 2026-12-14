@@ -25,6 +25,10 @@ export interface TextFormatting {
   align?: TextAlign;
   /** Fill behind the text as #rrggbb; null or missing for none (added text) or white (edits). */
   background?: string | null;
+  /** Distance between lines of an added text box, as a multiple of the font size. */
+  lineHeight?: number;
+  /** Extra space after each character, in points (negative is tighter). */
+  letterSpacing?: number;
 }
 
 export type TextFormat = Required<TextFormatting>;
@@ -91,6 +95,14 @@ export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   fontSize: number;
   font: FontFamily;
   text: string;
+  /**
+   * A picture of the page behind the old text with the letters painted out, as a PNG data URL.
+   * Used instead of a flat colour when the text sits on a gradient or picture (slides).
+   */
+  coverImage?: string;
+  /** Width of the original text in points, and the original text, so new text can be fitted. */
+  fitWidth?: number;
+  originalText?: string;
 }
 
 export type Annotation =
@@ -112,6 +124,8 @@ export function textFormat(annotation: TextAnnotation | TextEditAnnotation): Tex
     underline: annotation.underline ?? false,
     strike: annotation.strike ?? false,
     align: annotation.kind === "text" ? (annotation.align ?? "left") : "left",
+    lineHeight: annotation.kind === "text" ? (annotation.lineHeight ?? LINE_HEIGHT) : LINE_HEIGHT,
+    letterSpacing: annotation.letterSpacing ?? 0,
     background:
       annotation.kind === "textEdit"
         ? (annotation.background ?? "#ffffff")
@@ -168,8 +182,23 @@ export function textLines(text: string): string[] {
 }
 
 /** Baseline of line `index` of added text whose top edge is `top`. */
-export function lineBaseline(top: number, fontSize: number, index: number): number {
-  return top - fontSize * (ASCENT + LINE_HEIGHT * index);
+export function lineBaseline(
+  top: number,
+  fontSize: number,
+  index: number,
+  lineHeight = LINE_HEIGHT,
+): number {
+  return top - fontSize * (ASCENT + lineHeight * index);
+}
+
+/**
+ * Horizontal scale that makes replaced text as wide as the original was, so a standard font
+ * standing in for the PDF's own font takes the same room. `naturalWidth` is the original text's
+ * width in the replacement font. Kept between 0.7 and 1.3 so letters never look distorted.
+ */
+export function fitScale(fitWidth: number | undefined, naturalWidth: number): number {
+  if (!fitWidth || !(naturalWidth > 0)) return 1;
+  return Math.max(0.7, Math.min(1.3, fitWidth / naturalWidth));
 }
 
 /** Length of the arrow head for a line of the given width. */
@@ -224,7 +253,7 @@ export function annotationBounds(annotation: Annotation): Box {
     }
     case "text": {
       const lines = textLines(annotation.text).length;
-      const height = annotation.fontSize * LINE_HEIGHT * lines;
+      const height = annotation.fontSize * (annotation.lineHeight ?? LINE_HEIGHT) * lines;
       return [annotation.x, annotation.y - height, annotation.x + annotation.width, annotation.y];
     }
     case "note":
@@ -445,9 +474,13 @@ export interface DetectedFont {
   italic: boolean;
 }
 
-const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucida ?console|andale/i;
+const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucida ?console|andale|cousine/i;
 const SERIF_NAME =
-  /times|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|serif/i;
+  /times|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|caladea|tinos|gelasio|cormorant|libre ?baskerville|serif/i;
+
+/** Common sans-serif fonts, including the open fonts LibreOffice uses in place of Office ones. */
+const SANS_NAME =
+  /arial|helvetica|calibri|carlito|aptos|verdana|tahoma|segoe|roboto|inter|lato|montserrat|arimo|liberation ?sans|dejavu ?sans|noto ?sans|open ?sans|source ?sans|poppins|nunito|raleway|ubuntu|futura|avenir|gill ?sans|century ?gothic|trebuchet|candara|corbel|franklin|myriad|frutiger|univers|sf ?pro|san ?francisco|lucida ?grande|lucida ?sans/i;
 
 /**
  * Font family and style of PDF text, from the embedded font's name (such as
@@ -465,8 +498,7 @@ export function detectFont(
   else if (MONO_NAME.test(clean)) family = "mono";
   else if (/sans/i.test(clean)) family = "sans";
   else if (SERIF_NAME.test(clean)) family = "serif";
-  else if (/arial|helvetica|calibri|verdana|tahoma|segoe|roboto|inter|lato|montserrat/i.test(clean))
-    family = "sans";
+  else if (SANS_NAME.test(clean)) family = "sans";
   else family = fontFamilyFromCss(cssFamily);
   return {
     family,

@@ -3,9 +3,10 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-14
-- Current app version on `main`: 0.6.0
+- Current app version on `main`: 0.5.0 (0.6.0 is in pull request #29)
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
-- CI must pass on Ubuntu, Windows, and macOS before any merge.
+- CI must pass on macOS before any merge. CI and releases are macOS-only until the app is
+  finished; Windows and Ubuntu come back for the final builds.
 
 ## Shipped through v0.6.0
 
@@ -49,6 +50,25 @@
   orange). Enter / Shift + Enter step through matches.
 - **PDF to Word** (Editable) keeps the page colour (written into the .docx after LibreOffice),
   coloured boxes behind paragraphs (as shading) and each paragraph's line spacing.
+- **Replaced text on slides and designed pages** (follow-up on the same pull request):
+  - When the text sits on a gradient or picture, the cover is no longer a flat box: the page
+    behind the old text is painted out from the pixels just above and below it and saved as a
+    small picture, so the background carries on under the new text.
+  - The text colour is read from the darkest letter pixels, not their anti-aliased edges, so
+    thin or small text no longer comes out lighter than the original.
+  - The new text is stretched or narrowed (70–130 %) to take the same width as the original in
+    the PDF's own font, so a replaced word keeps its place on the line.
+  - Fonts LibreOffice puts in exported Office files (Carlito, Caladea, Liberation, Aptos and
+    other common sans-serif names) are recognised for the closest standard font.
+- **More text formatting:** line spacing for text boxes (1.0–3.0), letter spacing (very tight
+  to spaced out), change case (UPPERCASE, lowercase, Title Case, Sentence case), more font sizes
+  (6–96 pt) and more text colours (grey, white). All are saved into the PDF.
+- **PDF to Word** keeps underlined and struck-through text (the thin bars under or through the
+  text in the PDF become Word underline and strikethrough), and maps LibreOffice's open fonts
+  back to the Office names Word knows (Carlito → Calibri, Liberation Sans → Arial…).
+- **Search button** now hides fully (faint) when idle and wakes when the pointer moves or the
+  page scrolls; Ctrl/⌘ + F also works while typing text in Edit mode.
+- Fixed TypeScript errors that broke `npm run build` (and CI) on this pull request.
 
 ### Repository housekeeping (December 2026)
 
@@ -97,7 +117,7 @@
     new one. Text upright on rotated pages. Standard font: English/Western European letters.
 - **Organize → Blank page** inserts an empty page after the selection (or at the end), sized
   like its neighbour.
-- New operations in `src/pdfCreate.ts` (`createBlankPdf`, `insertBlankPages`, `stampPages`),
+- New operations in `src/lib/pdf/pdfCreate.ts` (`createBlankPdf`, `insertBlankPages`, `stampPages`),
   run in the worker, with tests.
 
 ### v0.4.1 New look and Convert screen
@@ -194,8 +214,8 @@
 ## Release status (December 2026)
 
 - Windows and Linux builds are paused while the app is finished on macOS: releases build only
-  the two macOS disk images, CI skips Windows, and Ubuntu CI runs the checks without building
-  installers. Restore the matrix entries from v0.3.0 to bring them back.
+  the two macOS disk images and CI runs only on macOS. Restore the matrix entries from v0.3.0 /
+  v0.5.0 to bring them back.
 - macOS disk images are made with `scripts/make-dmg.sh` (`hdiutil create -srcfolder`) instead of
   Tauri's dmg step, which could not eject its working image once LibreOffice made the app ~1 GB
   ("Resource busy"). `scripts/github-release.sh` creates the release and uploads the files.

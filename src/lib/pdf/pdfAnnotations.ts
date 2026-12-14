@@ -1,10 +1,22 @@
-import { PDFHexString, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
+import {
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFOperator,
+  PDFOperatorNames,
+  PDFString,
+  StandardFonts,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setCharacterSpacing,
+} from "pdf-lib";
 import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
 import {
   arrowHead,
+  fitScale,
   hexToRgb,
   lineBaseline,
-  LINE_HEIGHT,
   NOTE_SIZE,
   normalizeBox,
   padBox,
@@ -263,10 +275,13 @@ function freeText(annotation: TextAnnotation, font: PDFFont): Built {
   const format = textFormat(annotation);
   const [r, g, b] = hexToRgb(annotation.color);
   const size = annotation.fontSize;
+  const spacing = format.letterSpacing;
   const lines = textLines(annotation.text).map((line) => encodableText(font, line));
-  const widths = lines.map((line) => font.widthOfTextAtSize(line, size));
+  const widths = lines.map(
+    (line) => font.widthOfTextAtSize(line, size) + spacing * [...line].length,
+  );
   const width = Math.max(1, ...widths);
-  const height = size * LINE_HEIGHT * lines.length;
+  const height = size * format.lineHeight * lines.length;
   const pad = format.background ? Math.max(2, size * 0.2) : 1;
   const rect: Box = [
     annotation.x - pad,
@@ -280,10 +295,10 @@ function freeText(annotation: TextAnnotation, font: PDFFont): Built {
     const [br, bg, bb] = hexToRgb(format.background);
     appearance += `${nums(br, bg, bb)} rg ${nums(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])} re f\n`;
   }
-  appearance += `BT /F1 ${fmt(size)} Tf ${nums(r, g, b)} rg\n`;
+  appearance += `BT /F1 ${fmt(size)} Tf ${nums(r, g, b)} rg${spacing ? ` ${fmt(spacing)} Tc` : ""}\n`;
   const positions = lines.map((_, index) => ({
     x: annotation.x + alignOffset(format.align, width, widths[index]),
-    baseline: lineBaseline(annotation.y, size, index),
+    baseline: lineBaseline(annotation.y, size, index, format.lineHeight),
   }));
   lines.forEach((line, index) => {
     const { x, baseline } = positions[index];
@@ -374,24 +389,59 @@ function isolateContent(doc: PDFDocument, page: PDFPage) {
   page.node.wrapContentStreams(start, end);
 }
 
+/** The cover picture of a text edit embedded in the document, or null when it has none. */
+async function coverPicture(page: PDFPage, dataUrl: string | undefined) {
+  if (!dataUrl?.startsWith("data:image/png;base64,")) return null;
+  try {
+    return await page.doc.embedPng(dataUrl);
+  } catch {
+    return null;
+  }
+}
+
 async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
   const format = textFormat(annotation);
   const [x1, y1, x2, y2] = annotation.cover;
-  const [br, bg, bb] = hexToRgb(format.background ?? "#ffffff");
-  page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
+  const cover = await coverPicture(page, annotation.coverImage);
+  if (cover) {
+    // The page behind the old text with the letters painted out (gradients, pictures).
+    page.drawImage(cover, { x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+  } else {
+    const [br, bg, bb] = hexToRgb(format.background ?? "#ffffff");
+    page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
+  }
   const text = textLines(annotation.text).join(" ");
   if (!text) return;
   const font = await fonts.forFormat(format);
   const [r, g, b] = hexToRgb(annotation.color);
   const encodable = encodableText(font, text);
+  const size = annotation.fontSize;
+  const spacing = format.letterSpacing;
+  const natural = (value: string) =>
+    font.widthOfTextAtSize(value, size) + spacing * [...value].length;
+  // The standard font takes the same room as the PDF's own font did.
+  const stretch = fitScale(
+    annotation.fitWidth,
+    natural(encodableText(font, annotation.originalText ?? text)),
+  );
+  page.pushOperators(pushGraphicsState());
+  if (spacing) page.pushOperators(setCharacterSpacing(spacing));
+  if (stretch !== 1) {
+    page.pushOperators(
+      PDFOperator.of(PDFOperatorNames.SetTextHorizontalScaling, [
+        PDFNumber.of(Math.round(stretch * 1000) / 10),
+      ]),
+    );
+  }
   page.drawText(encodable, {
     x: annotation.x,
     y: annotation.baseline,
-    size: annotation.fontSize,
+    size,
     font,
     color: rgb(r, g, b),
   });
-  const width = font.widthOfTextAtSize(encodable, annotation.fontSize);
+  page.pushOperators(popGraphicsState());
+  const width = natural(encodable) * stretch;
   for (const [lx1, lx2, y, thickness] of decorationLines(
     format,
     annotation.x,

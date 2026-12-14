@@ -6,11 +6,11 @@ import {
   createAnnotationId,
   cssTextStyle,
   detectFont,
+  fitScale,
   hitTest,
   hitsAnnotation,
   isMeaningful,
   lineBaseline,
-  LINE_HEIGHT,
   NOTE_SIZE,
   normalizeBox,
   simplifyStroke,
@@ -28,17 +28,20 @@ import type {
   TextEditAnnotation,
 } from "../../lib/annotations";
 import { measureText, textWidth } from "../../lib/measureText";
-import { sampleTextColors } from "../../lib/pageColors";
+import { isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
+import type { SampledColors } from "../../lib/pageColors";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
-import { MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
-import type { EditTool, ToolStyle } from "./tools";
+import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
+import type { EditTool, TextCase, ToolStyle } from "./tools";
 
 /** A formatting change made in the toolbar; `seq` tells repeated identical changes apart. */
 export interface StyleChange {
   seq: number;
   change: Partial<ToolStyle>;
+  /** Change the letter case of the text being typed. */
+  textCase?: TextCase;
 }
 
 interface AnnotationLayerProps {
@@ -70,6 +73,8 @@ interface TextRun {
   text: string;
   box: Box;
   x: number;
+  /** Width of the text on the page, in points. */
+  width: number;
   baseline: number;
   fontSize: number;
   font: FontFamily;
@@ -120,6 +125,7 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
       text: item.str,
       box: [e - 1, f - fontSize * 0.28, e + item.width + 1, f + fontSize * 0.95],
       x: e,
+      width: item.width,
       baseline: f,
       fontSize,
       font: detected.family,
@@ -310,7 +316,11 @@ export default function AnnotationLayer({
   useEffect(() => {
     if (!styleChange) return;
     setEditing((previous) => {
-      if (!previous || !previous.isNew || previous.annotation.kind === "note") return previous;
+      if (!previous || previous.annotation.kind === "note") return previous;
+      if (styleChange.textCase) {
+        return { ...previous, value: applyTextCase(previous.value, styleChange.textCase) };
+      }
+      if (!previous.isNew) return previous;
       const annotation = previous.annotation;
       return {
         ...previous,
@@ -347,7 +357,7 @@ export default function AnnotationLayer({
   );
 
   /** Background and text colour under a box of the page, read from the rendered canvas. */
-  const sampleColors = (box: Box) => {
+  const sampleColors = (box: Box): (SampledColors & { image?: string }) | null => {
     const layer = layerRef.current;
     const canvas = layer
       ?.closest(".pdf-page")
@@ -362,7 +372,17 @@ export default function AnnotationLayer({
     const height = Math.min(canvas.height - top, Math.ceil(view.height * ratio));
     if (width < 2 || height < 2) return null;
     try {
-      return sampleTextColors(context.getImageData(left, top, width, height));
+      const pixels = context.getImageData(left, top, width, height);
+      const colors = sampleTextColors(pixels);
+      if (isPlainBackground(pixels, colors.background)) return colors;
+      // A gradient or picture behind the text: cover it with the surroundings, not a flat box.
+      const patch = document.createElement("canvas");
+      patch.width = width;
+      patch.height = height;
+      const patchContext = patch.getContext("2d");
+      if (!patchContext) return colors;
+      patchContext.putImageData(new ImageData(paintOutText(pixels), width, height), 0, 0);
+      return { ...colors, image: patch.toDataURL("image/png") };
     } catch {
       return null;
     }
@@ -462,6 +482,9 @@ export default function AnnotationLayer({
               ...base,
               color: colors?.text ?? "#000000",
               background: colors?.background ?? "#ffffff",
+              coverImage: colors?.image,
+              fitWidth: run.width,
+              originalText: run.text,
               kind: "textEdit",
               cover: run.box,
               x: run.x,
@@ -655,6 +678,21 @@ export default function AnnotationLayer({
       case "textEdit": {
         const [x1, y1, x2, y2] = annotation.cover;
         const fill = textFormat(annotation).background ?? "#ffffff";
+        if (annotation.coverImage) {
+          // Shapes are drawn in PDF space (y up), so flip the picture back upright.
+          return (
+            <g key={key} transform={`translate(0 ${y1 + y2}) scale(1 -1)`}>
+              <image
+                href={annotation.coverImage}
+                x={x1}
+                y={y1}
+                width={x2 - x1}
+                height={y2 - y1}
+                preserveAspectRatio="none"
+              />
+            </g>
+          );
+        }
         return <rect key={key} x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill={fill} />;
       }
       case "text": {
@@ -685,6 +723,13 @@ export default function AnnotationLayer({
     const lines = annotation.kind === "text" ? textLines(annotation.text) : [annotation.text];
     const boxWidth =
       annotation.kind === "text" ? textWidth(annotation.text, annotation.fontSize, format) : 0;
+    const stretch =
+      annotation.kind === "textEdit"
+        ? fitScale(
+            annotation.fitWidth,
+            measureText(annotation.originalText ?? annotation.text, annotation.fontSize, format),
+          )
+        : 1;
     return (
       <g
         key={annotation.id}
@@ -693,11 +738,12 @@ export default function AnnotationLayer({
         fontWeight={css.fontWeight}
         fontStyle={css.fontStyle}
         fontSize={annotation.fontSize * scale}
+        letterSpacing={format.letterSpacing ? format.letterSpacing * scale : undefined}
       >
         {lines.map((line, index) => {
           const baseline =
             annotation.kind === "text"
-              ? lineBaseline(annotation.y, annotation.fontSize, index)
+              ? lineBaseline(annotation.y, annotation.fontSize, index, format.lineHeight)
               : annotation.baseline;
           const lineWidth = measureText(line, annotation.fontSize, format);
           const offset =
@@ -714,7 +760,16 @@ export default function AnnotationLayer({
               y={y}
               xmlSpace="preserve"
               textDecoration={css.textDecoration}
-              transform={rotation ? `rotate(${rotation} ${x} ${y})` : undefined}
+              transform={
+                [
+                  rotation ? `rotate(${rotation} ${x} ${y})` : "",
+                  stretch !== 1
+                    ? `translate(${x} ${y}) scale(${stretch} 1) translate(${-x} ${-y})`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
             >
               {line}
             </text>
@@ -757,13 +812,23 @@ export default function AnnotationLayer({
       fontSize: annotation.fontSize * scale,
       ...css,
       textAlign: format.align,
-      lineHeight: LINE_HEIGHT,
+      lineHeight: format.lineHeight,
+      letterSpacing: format.letterSpacing ? format.letterSpacing * scale : undefined,
       color: annotation.color,
       background: format.background ?? undefined,
+      ...(annotation.kind === "textEdit" && annotation.coverImage
+        ? {
+            backgroundImage: `url(${annotation.coverImage})`,
+            backgroundSize: `${box.width}px ${box.height}px`,
+            backgroundRepeat: "no-repeat",
+          }
+        : {}),
     };
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl/Cmd+F opens search from anywhere, even while typing.
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") return;
     event.stopPropagation();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
       const key = event.key.toLowerCase();

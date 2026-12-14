@@ -56,7 +56,7 @@ const page: PageContent = {
 describe("PDF to Word layout", () => {
   it("cleans font names and reads their style", () => {
     expect(cleanFontName("ABCDEF+TimesNewRomanPS-BoldMT", "serif")).toBe("Times New Roman");
-    expect(cleanFontName("BAAAAA+LiberationSans-Bold", "sans")).toBe("Liberation Sans");
+    expect(cleanFontName("BAAAAA+LiberationSans-Bold", "sans")).toBe("Arial");
     expect(cleanFontName("ArialMT", "sans")).toBe("Arial");
     expect(cleanFontName(undefined, "mono")).toBe("Courier New");
     expect(isBoldName("Calibri-Bold")).toBe(true);
@@ -170,5 +170,23 @@ describe("page colours and shaded boxes", () => {
     const html = buildWordHtml([slide], "Slides");
     expect(html).toContain("background-color:#dbeafe");
     expect(html).toContain("line-height:130%");
+  });
+});
+
+describe("underlined runs", () => {
+  it("writes underline and strikethrough into the Word HTML", () => {
+    const page: PageContent = {
+      width: 595,
+      height: 842,
+      images: [],
+      pieces: [
+        piece("Plain", 72, 700, { width: 30 }),
+        piece("linked", 106, 700, { width: 34, underline: true }),
+        piece("gone", 144, 700, { width: 24, strike: true }),
+      ],
+    };
+    const html = buildWordHtml([page], "Test");
+    expect(html).toContain("<u>linked</u>");
+    expect(html).toContain("<s>gone</s>");
   });
 });

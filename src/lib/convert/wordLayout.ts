@@ -14,6 +14,8 @@ export interface StyledPiece {
   font: string;
   bold: boolean;
   italic: boolean;
+  underline?: boolean;
+  strike?: boolean;
   /** Text colour as #rrggbb. */
   color?: string;
 }
@@ -54,7 +56,31 @@ export interface Run {
   font: string;
   bold: boolean;
   italic: boolean;
+  underline?: boolean;
+  strike?: boolean;
   color?: string;
+}
+
+/**
+ * PDFs have no underlined or struck-through text: those lines are drawn as thin bars. Mark the
+ * pieces that have such a bar just under their baseline (underline) or through their middle
+ * (strikethrough). `rules` are thin horizontal bars and lines in the same units as the pieces.
+ */
+export function markDecorations(pieces: StyledPiece[], rules: PageFill[]) {
+  if (rules.length === 0) return;
+  for (const piece of pieces) {
+    if (!piece.text.trim() || piece.width <= 0) continue;
+    const size = piece.size;
+    for (const rule of rules) {
+      if (rule.height > Math.max(2.5, size * 0.15)) continue;
+      const overlap =
+        Math.min(piece.x + piece.width, rule.x + rule.width) - Math.max(piece.x, rule.x);
+      if (overlap < piece.width * 0.6) continue;
+      const offset = rule.y + rule.height / 2 - piece.y;
+      if (offset >= -size * 0.4 && offset <= size * 0.05) piece.underline = true;
+      else if (offset >= size * 0.15 && offset <= size * 0.45) piece.strike = true;
+    }
+  }
 }
 
 interface Line {
@@ -125,6 +151,8 @@ const sameStyle = (a: Run, b: StyledPiece) =>
   a.font === b.font &&
   a.bold === b.bold &&
   a.italic === b.italic &&
+  Boolean(a.underline) === Boolean(b.underline) &&
+  Boolean(a.strike) === Boolean(b.strike) &&
   a.color === b.color &&
   Math.abs(a.size - b.size) < 0.6;
 
@@ -148,6 +176,8 @@ export function lineRuns(pieces: StyledPiece[]): Run[] {
         font: piece.font,
         bold: piece.bold,
         italic: piece.italic,
+        underline: piece.underline,
+        strike: piece.strike,
         color: piece.color,
       });
     }
@@ -299,6 +329,8 @@ function appendRuns(target: Run[], runs: Run[]) {
       last.font === run.font &&
       last.bold === run.bold &&
       last.italic === run.italic &&
+      Boolean(last.underline) === Boolean(run.underline) &&
+      Boolean(last.strike) === Boolean(run.strike) &&
       last.color === run.color
     ) {
       if (Math.abs(last.size - run.size) < 0.6) {
@@ -629,9 +661,14 @@ function runHtml(run: Run, base: { size: number; font: string }) {
   if (run.font !== base.font) style += `font-family:'${run.font.replace(/'/g, "")}';`;
   if (Math.abs(run.size - base.size) >= 0.5) style += `font-size:${pt(run.size)};`;
   if (run.color && run.color !== "#000000") style += `color:${run.color};`;
-  let html = escapeHtml(run.text);
+  // Spaces around the words stay outside underlines, as in the PDF.
+  const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(run.text) ?? ["", "", run.text, ""];
+  let html = escapeHtml(core);
   if (run.bold) html = `<b>${html}</b>`;
   if (run.italic) html = `<i>${html}</i>`;
+  if (run.underline) html = `<u>${html}</u>`;
+  if (run.strike) html = `<s>${html}</s>`;
+  html = `${escapeHtml(lead)}${html}${escapeHtml(trail)}`;
   return style ? `<span style="${style}">${html}</span>` : html;
 }
 
@@ -803,6 +840,26 @@ export function cleanFontName(
     SegoeUI: "Segoe UI",
     CenturyGothic: "Century Gothic",
     ArialNarrow: "Arial Narrow",
+    // Open fonts LibreOffice uses in place of Office fonts, back to the names Word knows.
+    Carlito: "Calibri",
+    Caladea: "Cambria",
+    LiberationSans: "Arial",
+    LiberationSerif: "Times New Roman",
+    LiberationMono: "Courier New",
+    LiberationSansNarrow: "Arial Narrow",
+    Arimo: "Arial",
+    Tinos: "Times New Roman",
+    Cousine: "Courier New",
+    Gelasio: "Georgia",
+    Aptos: "Aptos",
+    ArialBlack: "Arial Black",
+    ComicSansMS: "Comic Sans MS",
+    LucidaSans: "Lucida Sans",
+    PalatinoLinotype: "Palatino Linotype",
+    FranklinGothic: "Franklin Gothic",
+    GillSansMT: "Gill Sans MT",
+    GillSans: "Gill Sans",
+    HelveticaNeue: "Helvetica Neue",
   };
   if (known[name]) return known[name];
   // Split CamelCase names: "OpenSans" -> "Open Sans".

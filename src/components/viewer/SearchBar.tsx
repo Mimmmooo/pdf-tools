@@ -52,6 +52,24 @@ export default function SearchBar({
   const [active, setActive] = useState(-1);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [listOpen, setListOpen] = useState(true);
+  // The closed button shows while the pointer moves or the page scrolls, then fades away.
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    if (open) return;
+    let timer = window.setTimeout(() => setAwake(false), 2500);
+    const wake = () => {
+      setAwake(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setAwake(false), 2500);
+    };
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("scroll", wake, { passive: true, capture: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("scroll", wake, { capture: true });
+    };
+  }, [open]);
 
   // Text is read once per page and document.
   useEffect(() => {
@@ -159,7 +177,7 @@ export default function SearchBar({
   if (!open) {
     return (
       <button
-        className="search-fab"
+        className={`search-fab${awake ? " is-awake" : ""}`}
         aria-label="Search this PDF"
         title="Search (Ctrl+F / ⌘F)"
         onClick={onOpen}

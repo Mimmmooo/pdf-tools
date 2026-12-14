@@ -3,6 +3,7 @@ import type {
   TextAlign,
   TextAnnotation,
   TextEditAnnotation,
+  TextFormatting,
 } from "../../lib/annotations";
 import { textFormat } from "../../lib/annotations";
 
@@ -34,6 +35,10 @@ export interface ToolStyle {
   align: TextAlign;
   /** Fill behind added text, or null for none. For replaced text, the cover colour. */
   background: string | null;
+  /** Line spacing of added text boxes, as a multiple of the font size. */
+  lineHeight: number;
+  /** Extra space between letters, in points. */
+  letterSpacing: number;
 }
 
 /** Tools whose text can be formatted from the toolbar. */
@@ -47,6 +52,8 @@ const TEXT_DEFAULTS = {
   strike: false,
   align: "left",
   background: null,
+  lineHeight: 1.2,
+  letterSpacing: 0,
 } as const satisfies Partial<ToolStyle>;
 
 /** The toolbar style that shows an existing text item's formatting. */
@@ -55,12 +62,15 @@ export function styleFromText(annotation: TextAnnotation | TextEditAnnotation): 
   return { ...format, color: annotation.color, fontSize: annotation.fontSize };
 }
 
+/** Fields a style change can set on added or replaced text. */
+export type TextChanges = TextFormatting & { color?: string; fontSize?: number };
+
 /** The part of a style change that applies to a text item. */
 export function textChanges(
   annotation: TextAnnotation | TextEditAnnotation,
   change: Partial<ToolStyle>,
-): Partial<TextAnnotation & TextEditAnnotation> {
-  const next: Partial<TextAnnotation & TextEditAnnotation> = {};
+): TextChanges {
+  const next: TextChanges = {};
   for (const key of [
     "color",
     "fontSize",
@@ -71,6 +81,8 @@ export function textChanges(
     "strike",
     "align",
     "background",
+    "lineHeight",
+    "letterSpacing",
   ] as const) {
     if (change[key] === undefined) continue;
     // Replaced text always keeps a cover; "no fill" there means white.
@@ -81,6 +93,31 @@ export function textChanges(
     }
   }
   return next;
+}
+
+export type TextCase = "upper" | "lower" | "title" | "sentence";
+
+export const TEXT_CASES: Array<{ value: TextCase; label: string }> = [
+  { value: "upper", label: "UPPERCASE" },
+  { value: "lower", label: "lowercase" },
+  { value: "title", label: "Title Case" },
+  { value: "sentence", label: "Sentence case" },
+];
+
+/** The text with its letter case changed. */
+export function applyTextCase(text: string, mode: TextCase): string {
+  if (mode === "upper") return text.toLocaleUpperCase();
+  const lower = text.toLocaleLowerCase();
+  if (mode === "lower") return lower;
+  if (mode === "title")
+    return lower.replace(
+      /(^|[\s([{"'“‘-])(\p{L})/gu,
+      (_, a: string, b: string) => a + b.toLocaleUpperCase(),
+    );
+  return lower.replace(
+    /(^\s*|[.!?]\s+)(\p{L})/gu,
+    (_, a: string, b: string) => a + b.toLocaleUpperCase(),
+  );
 }
 
 /** Tools that mark selected text; the page's text layer must receive the mouse for them. */
@@ -114,6 +151,8 @@ export const DEFAULT_TOOL_STYLES: Record<EditTool, ToolStyle> = {
 
 export const SWATCHES = [
   "#111111",
+  "#6b7280",
+  "#ffffff",
   "#e5484d",
   "#f76b15",
   "#ffd400",
@@ -124,7 +163,30 @@ export const SWATCHES = [
 /** Paper colours for sticky notes (soft enough to read dark text on). */
 export const NOTE_COLORS = ["#ffd84d", "#ffb871", "#ff9ec2", "#97e3a5", "#93cbff", "#cdb4ff"];
 export const STROKE_WIDTHS = [1, 2, 3, 5, 8];
-export const FONT_SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
+export const FONT_SIZES = [
+  6, 7, 8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 54, 60,
+  66, 72, 80, 96,
+];
+/** Line spacing choices for added text boxes. */
+export const LINE_SPACINGS = [
+  { value: 1, label: "Single (1.0)" },
+  { value: 1.15, label: "1.15" },
+  { value: 1.2, label: "Normal (1.2)" },
+  { value: 1.5, label: "1.5" },
+  { value: 2, label: "Double (2.0)" },
+  { value: 2.5, label: "2.5" },
+  { value: 3, label: "3.0" },
+];
+/** Letter spacing choices, in points. */
+export const LETTER_SPACINGS = [
+  { value: -1, label: "Very tight" },
+  { value: -0.5, label: "Tight" },
+  { value: 0, label: "Normal" },
+  { value: 0.5, label: "Loose" },
+  { value: 1, label: "Wide" },
+  { value: 2, label: "Very wide" },
+  { value: 4, label: "Spaced out" },
+];
 /** Fills behind added text. */
 export const TEXT_BACKGROUNDS = ["#ffffff", "#fff3a3", "#d7f5dc", "#dbeafe", "#fde2e4", "#f1f5f9"];
 

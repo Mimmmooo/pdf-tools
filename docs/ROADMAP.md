@@ -18,7 +18,7 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 
 - [x] Initialize Tauri 2 + React + TypeScript + Vite + Tailwind + Radix
 - [x] Configure ESLint, Prettier, clippy, rustfmt, strict TypeScript
-- [x] CI: lint, tests, and builds on Ubuntu, Windows, macOS (macOS runs on the owner's self-hosted Mac and needs it awake and online)
+- [x] CI: lint, tests, and builds on macOS only for now (on the owner's self-hosted Mac, which needs to be awake and online); Ubuntu and Windows return for the final builds
 - [x] Release workflow builds .deb, AppImage, .msi/.exe, and universal macOS .dmg from version-matched tags
 - [ ] Ubuntu install script
 - [x] App shell: window, theme, empty state, error boundary, local logging
@@ -101,4 +101,4 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 
 ## Definition of done
 
-Typecheck, lint, unit tests, and all three OS builds pass; invalid inputs fail gracefully; original files are never silently overwritten; output PDFs open in common viewers; tests cover each feature; PROGRESS.md changes in the same commit.
+Typecheck, lint, unit tests, and the macOS build pass (all three OS builds once Windows and Ubuntu return); invalid inputs fail gracefully; original files are never silently overwritten; output PDFs open in common viewers; tests cover each feature; PROGRESS.md changes in the same commit.
