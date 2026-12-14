@@ -17,7 +17,7 @@ jobs:
         include:
           # Only macOS is checked and built until the app is finished. Windows and Ubuntu come
           # back for the final builds: restore their entries from git history (v0.5.0) here.
-          # macOS runs on the owner's own Mac (self-hosted runner "Mimmoos-MacBook-Air"),
+          # macOS runs on the owner's own Mac (a self-hosted runner),
           # except for pull requests from forks: the repository is public, so code from
           # other people must never run on the owner's computer.
           - platform: macos
