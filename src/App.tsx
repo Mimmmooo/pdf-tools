@@ -3,6 +3,7 @@ import AppHeader from "./components/AppHeader";
 import ConvertPage from "./components/convert/ConvertPage";
 import CreatePage from "./components/create/CreatePage";
 import HomeScreen from "./components/HomeScreen";
+import HoverTips from "./components/HoverTips";
 import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
 import PdfViewer from "./components/viewer/PdfViewer";
 import { usePdfOpener } from "./hooks/usePdfOpener";
@@ -118,6 +119,7 @@ export default function App() {
       {!activeDocument && view === "documents" && (
         <footer>Your files never leave this computer.</footer>
       )}
+      <HoverTips />
     </main>
   );
 }

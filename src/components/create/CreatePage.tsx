@@ -96,8 +96,12 @@ export default function CreatePage({
       <section className={`convert-page${tool.id === "write" ? " is-wide" : ""}`} key={tool.id}>
         <div className="tool-workspace">
           <div className="convert-heading">
-            <button className="back-button" onClick={() => setToolId(null)}>
-              <ArrowLeft size={16} /> Create
+            <button
+              className="back-button icon-only"
+              aria-label="Back to Create"
+              onClick={() => setToolId(null)}
+            >
+              <ArrowLeft size={18} />
             </button>
             <h1>{tool.title}</h1>
             <p>{tool.description}</p>
@@ -124,8 +128,8 @@ export default function CreatePage({
   return (
     <section className="convert-page">
       <div className="convert-heading">
-        <button className="back-button" onClick={onBack}>
-          <ArrowLeft size={16} /> Back
+        <button className="back-button icon-only" aria-label="Back" onClick={onBack}>
+          <ArrowLeft size={18} />
         </button>
         <h1>Create</h1>
         <p>Start a new PDF, write one, join files together, or finish one with page numbers.</p>

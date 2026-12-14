@@ -4,7 +4,11 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  CaseSensitive,
   ChevronDown,
+  ChevronsLeftRight,
+  PaintBucket,
+  UnfoldVertical,
   ChevronUp,
   Circle,
   Italic,
@@ -93,7 +97,6 @@ function FontPicker({
       <span className="sr-only">Font</span>
       <select
         aria-label="Font"
-        title={current ?? FONT_CHOICES.find((choice) => choice.value === style.font)?.label}
         style={{ fontFamily: current ? `"${current}"` : undefined }}
         value={current ? `face:${current}` : `std:${style.font}`}
         onChange={(event) => {
@@ -200,7 +203,7 @@ function TextFormatControls({
           key={key}
           className="tool-button"
           aria-label={label}
-          title={shortcut ? `${label} (Ctrl/Cmd+${shortcut})` : label}
+          data-shortcut={shortcut ? `Mod+${shortcut}` : undefined}
           aria-pressed={style[key]}
           onClick={() => onStyleChange({ [key]: !style[key] })}
         >
@@ -214,7 +217,6 @@ function TextFormatControls({
             key={value}
             className="tool-button"
             aria-label={label}
-            title={label}
             aria-pressed={style.align === value}
             onClick={() => onStyleChange({ align: value })}
           >
@@ -223,8 +225,8 @@ function TextFormatControls({
         ))}
 
       {canAlign && (
-        <label className="edit-select" title="Line spacing">
-          <span className="format-label">Lines</span>
+        <label className="edit-select icon-select">
+          <UnfoldVertical size={15} aria-hidden="true" />
           <select
             aria-label="Line spacing"
             value={style.lineHeight}
@@ -239,8 +241,8 @@ function TextFormatControls({
         </label>
       )}
 
-      <label className="edit-select" title="Letter spacing">
-        <span className="format-label">Spacing</span>
+      <label className="edit-select icon-select">
+        <ChevronsLeftRight size={15} aria-hidden="true" />
         <select
           aria-label="Letter spacing"
           value={style.letterSpacing}
@@ -255,8 +257,8 @@ function TextFormatControls({
       </label>
 
       {onTextCase && (
-        <label className="edit-select" title="Change case">
-          <span className="sr-only">Change case</span>
+        <label className="edit-select icon-select">
+          <CaseSensitive size={16} aria-hidden="true" />
           <select
             aria-label="Change case"
             value=""
@@ -264,7 +266,7 @@ function TextFormatControls({
               if (event.target.value) onTextCase(event.target.value as TextCase);
             }}
           >
-            <option value="">Aa Case</option>
+            <option value="">Case</option>
             {TEXT_CASES.map((choice) => (
               <option key={choice.value} value={choice.value}>
                 {choice.label}
@@ -291,7 +293,6 @@ function TextFormatControls({
           className="color-input"
           type="color"
           aria-label="Custom text colour"
-          title="Text colour"
           value={style.color}
           onChange={(event) => onStyleChange({ color: event.target.value })}
         />
@@ -299,13 +300,12 @@ function TextFormatControls({
 
       <span className="format-divider" />
       <div className="color-group" role="radiogroup" aria-label="Background">
-        <span className="format-label">Fill</span>
+        <PaintBucket size={15} className="format-icon" aria-hidden="true" />
         <button
           className="color-swatch is-none"
           role="radio"
           aria-checked={!style.background}
           aria-label="No fill"
-          title="No fill"
           onClick={() => onStyleChange({ background: null })}
         />
         {TEXT_BACKGROUNDS.map((color) => (
@@ -323,7 +323,6 @@ function TextFormatControls({
           className="color-input"
           type="color"
           aria-label="Custom fill colour"
-          title="Fill colour"
           value={style.background ?? "#ffffff"}
           onChange={(event) => onStyleChange({ background: event.target.value })}
         />
@@ -351,7 +350,6 @@ export default function EditToolbar({
       className="tool-button ribbon-toggle"
       aria-label={collapsed ? "Show the ribbon" : "Minimize the ribbon"}
       aria-expanded={!collapsed}
-      title={collapsed ? "Show the ribbon" : "Minimize the ribbon"}
       onClick={onToggleCollapsed}
     >
       {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
@@ -380,7 +378,6 @@ export default function EditToolbar({
             key={value}
             className="tool-button"
             aria-label={label}
-            title={label}
             aria-pressed={tool === value}
             onClick={() => onToolChange(value)}
           >
@@ -441,7 +438,7 @@ export default function EditToolbar({
         <button
           className="tool-button"
           aria-label="Delete selected item"
-          title="Delete (Del)"
+          data-shortcut="Delete"
           onClick={onDeleteSelection}
         >
           <Trash2 size={17} />

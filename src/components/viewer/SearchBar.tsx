@@ -179,7 +179,7 @@ export default function SearchBar({
       <button
         className={`search-fab${awake ? " is-awake" : ""}`}
         aria-label="Search this PDF"
-        title="Search (Ctrl+F / ⌘F)"
+        data-shortcut="Mod+F"
         onClick={onOpen}
       >
         <Search size={18} />
@@ -219,7 +219,7 @@ export default function SearchBar({
         <button
           className="tool-button"
           aria-label="Previous match"
-          title="Previous (Shift+Enter)"
+          data-shortcut="Shift+Enter"
           disabled={total === 0}
           onClick={() => step(-1)}
         >
@@ -228,7 +228,7 @@ export default function SearchBar({
         <button
           className="tool-button"
           aria-label="Next match"
-          title="Next (Enter)"
+          data-shortcut="Enter"
           disabled={total === 0}
           onClick={() => step(1)}
         >
@@ -237,7 +237,7 @@ export default function SearchBar({
         <button
           className="tool-button"
           aria-label="Close search"
-          title="Close (Esc)"
+          data-shortcut="Esc"
           onClick={onClose}
         >
           <X size={16} />

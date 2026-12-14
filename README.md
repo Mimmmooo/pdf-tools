@@ -75,7 +75,7 @@ To update, quit PDF Studio, then install the new `.dmg` the same way and choose 
 
 1. **Open a PDF.** Drop it onto the window, or click **Open PDF**.
 2. **Make changes.** Switch to **Edit** to mark it up, or **Organize pages** to rearrange it.
-3. **Save.** Click **Save as…** (Ctrl/⌘ + S). Your original file is never overwritten unless you choose it.
+3. **Save.** Click the save icon at the top right (Ctrl/⌘ + S). Your original file is never overwritten unless you choose it.
 
 Read the **[User manual](docs/USER_MANUAL.md)** for a guide to every tool and shortcut.
 
