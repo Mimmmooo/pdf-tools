@@ -4,16 +4,17 @@ import {
   annotationBounds,
   arrowHead,
   createAnnotationId,
-  cssFontFamily,
-  fontFamilyFromCss,
+  cssTextStyle,
+  detectFont,
+  fitScale,
   hitTest,
   hitsAnnotation,
   isMeaningful,
   lineBaseline,
-  LINE_HEIGHT,
   NOTE_SIZE,
   normalizeBox,
   simplifyStroke,
+  textFormat,
   textLines,
   translateAnnotation,
 } from "../../lib/annotations";
@@ -26,11 +27,23 @@ import type {
   TextAnnotation,
   TextEditAnnotation,
 } from "../../lib/annotations";
+import { measureText, textWidth } from "../../lib/measureText";
+import { isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
+import type { SampledColors } from "../../lib/pageColors";
+import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
-import { MARKUP_TOOLS } from "./tools";
-import type { EditTool, ToolStyle } from "./tools";
+import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
+import type { EditTool, TextCase, ToolStyle } from "./tools";
+
+/** A formatting change made in the toolbar; `seq` tells repeated identical changes apart. */
+export interface StyleChange {
+  seq: number;
+  change: Partial<ToolStyle>;
+  /** Change the letter case of the text being typed. */
+  textCase?: TextCase;
+}
 
 interface AnnotationLayerProps {
   page: PDFPageProxy;
@@ -46,6 +59,12 @@ interface AnnotationLayerProps {
   onChange: (annotation: Annotation) => void;
   onRemove: (id: string) => void;
   registerViewport: (pageNumber: number, viewport: PageViewport | null) => void;
+  /** The latest toolbar formatting change, applied to text being typed. */
+  styleChange?: StyleChange | null;
+  /** Reports the formatting of the text being typed (null when nothing is), for the toolbar. */
+  onEditingStyle?: (style: Partial<ToolStyle> | null) => void;
+  /** Ctrl/Cmd+B, I or U pressed while typing. */
+  onFormatShortcut?: (key: "bold" | "italic" | "underline") => void;
   /** Show the annotations without editing them (View mode). */
   readOnly?: boolean;
 }
@@ -55,9 +74,15 @@ interface TextRun {
   text: string;
   box: Box;
   x: number;
+  /** Width of the text on the page, in points. */
+  width: number;
+  /** Name of the PDF's font, such as "ABCDEF+Georgia-Bold". */
+  fontName?: string;
   baseline: number;
   fontSize: number;
   font: FontFamily;
+  bold: boolean;
+  italic: boolean;
 }
 
 interface Editing {
@@ -68,23 +93,16 @@ interface Editing {
 
 type Drag = { mode: "move"; start: Point; original: Annotation; moved: boolean } | { mode: "draw" };
 
-let measureContext: CanvasRenderingContext2D | null | undefined;
-
-/** Width of `text` in points, measured with the browser font that matches the PDF font. */
-function measureText(text: string, fontSize: number, font: FontFamily): number {
-  if (measureContext === undefined) {
-    measureContext = document.createElement("canvas").getContext("2d");
-  }
-  if (!measureContext) return text.length * fontSize * 0.55;
-  measureContext.font = `${fontSize}px ${cssFontFamily(font)}`;
-  return measureContext.measureText(text).width;
-}
-
-function textWidth(text: string, fontSize: number, font: FontFamily): number {
-  return Math.max(0, ...textLines(text).map((line) => measureText(line, fontSize, font)));
+interface PdfFontObject {
+  name?: string;
+  bold?: boolean;
+  black?: boolean;
+  italic?: boolean;
 }
 
 async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
+  // Building the drawing operations loads the page's fonts, which carry their real names.
+  await page.getOperatorList().catch(() => undefined);
   const content = await page.getTextContent();
   const runs: TextRun[] = [];
   for (const item of content.items) {
@@ -93,13 +111,30 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
     // Only upright, unmirrored text can be replaced in place.
     if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue;
     const fontSize = d;
+    let fontObject: PdfFontObject | undefined;
+    try {
+      if (page.commonObjs.has(item.fontName)) {
+        fontObject = page.commonObjs.get(item.fontName) as PdfFontObject;
+      }
+    } catch {
+      fontObject = undefined;
+    }
+    const detected = detectFont(
+      fontObject?.name,
+      content.styles[item.fontName]?.fontFamily,
+      fontObject,
+    );
     runs.push({
       text: item.str,
       box: [e - 1, f - fontSize * 0.28, e + item.width + 1, f + fontSize * 0.95],
       x: e,
+      width: item.width,
+      fontName: fontObject?.name,
       baseline: f,
       fontSize,
-      font: fontFamilyFromCss(content.styles[item.fontName]?.fontFamily),
+      font: detected.family,
+      bold: detected.bold,
+      italic: detected.italic,
     });
   }
   return runs;
@@ -133,6 +168,9 @@ export default function AnnotationLayer({
   onChange,
   onRemove,
   registerViewport,
+  styleChange = null,
+  onEditingStyle,
+  onFormatShortcut,
   readOnly = false,
 }: AnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -208,18 +246,26 @@ export default function AnnotationLayer({
     const current = editingRef.current;
     if (!current) return;
     editingRef.current = null;
-    const { annotation, isNew, value } = current;
+    const { isNew, value } = current;
+    // Formatting changed from the toolbar while typing is already in the saved item.
+    const annotation = isNew
+      ? current.annotation
+      : ((annotations.find((item) => item.id === current.annotation.id) as
+          | Editing["annotation"]
+          | undefined) ?? current.annotation);
     setEditing(null);
     if (annotation.kind === "text") {
       const next: TextAnnotation = {
         ...annotation,
         text: value,
-        width: textWidth(value, annotation.fontSize, "sans"),
+        width: textWidth(value, annotation.fontSize, textFormat(annotation)),
       };
       if (!isMeaningful(next)) {
         if (!isNew) onRemove(annotation.id);
-      } else if (isNew) onAdd(next);
-      else if (value !== annotation.text) onChange(next);
+      } else if (isNew) {
+        onAdd(next);
+        onSelect(next.id);
+      } else if (value !== annotation.text) onChange(next);
     } else if (annotation.kind === "note") {
       const original = annotations.find((item) => item.id === annotation.id);
       if (isNew) onAdd({ ...annotation, text: value });
@@ -231,14 +277,26 @@ export default function AnnotationLayer({
       }
     } else {
       const text = value.replace(/\s*\n\s*/g, " ");
-      if (isNew && text === annotation.text) return;
-      if (isNew) onAdd({ ...annotation, text });
-      else if (text !== annotation.text) onChange({ ...annotation, text });
+      const original = current.annotation as TextEditAnnotation;
+      const restyled =
+        JSON.stringify(textFormat(annotation)) !== JSON.stringify(textFormat(original)) ||
+        annotation.color !== original.color ||
+        annotation.fontSize !== original.fontSize;
+      if (isNew && text === annotation.text && !restyled) return;
+      if (isNew) {
+        onAdd({ ...annotation, text });
+        onSelect(annotation.id);
+      } else if (text !== annotation.text) onChange({ ...annotation, text });
     }
   };
 
   const commitRef = useRef(commitEditing);
   commitRef.current = commitEditing;
+
+  // Picking another tool finishes the text being typed.
+  useEffect(() => {
+    commitRef.current();
+  }, [tool]);
 
   // A click anywhere outside the open editor saves it. The click only finishes the edit: it
   // does not also start a new note or text box (on this page or another). This does not rely
@@ -249,12 +307,90 @@ export default function AnnotationLayer({
     const onPointerDownOutside = (event: globalThis.PointerEvent) => {
       const target = event.target as Element | null;
       if (target && editorRef.current?.contains(target)) return;
+      // Formatting controls change the text being typed; they do not finish it.
+      if (target?.closest(".edit-toolbar .text-format")) return;
       commitRef.current();
       if (target?.closest(".annotation-layer")) event.stopPropagation();
     };
     document.addEventListener("pointerdown", onPointerDownOutside, true);
     return () => document.removeEventListener("pointerdown", onPointerDownOutside, true);
   }, [isEditing]);
+
+  // A toolbar change while typing new text applies to it at once.
+  useEffect(() => {
+    if (!styleChange) return;
+    setEditing((previous) => {
+      if (!previous || previous.annotation.kind === "note") return previous;
+      if (styleChange.textCase) {
+        return { ...previous, value: applyTextCase(previous.value, styleChange.textCase) };
+      }
+      if (!previous.isNew) return previous;
+      const annotation = previous.annotation;
+      return {
+        ...previous,
+        annotation: { ...annotation, ...textChanges(annotation, styleChange.change) } as
+          | TextAnnotation
+          | TextEditAnnotation,
+      };
+    });
+  }, [styleChange]);
+
+  // Existing text being typed is changed in place, so show the latest saved formatting.
+  const liveEditing: Editing["annotation"] | null = editing
+    ? editing.isNew
+      ? editing.annotation
+      : ((annotations.find((item) => item.id === editing.annotation.id) as
+          | Editing["annotation"]
+          | undefined) ?? editing.annotation)
+    : null;
+
+  const editingStyleKey =
+    liveEditing && liveEditing.kind !== "note" ? JSON.stringify(styleFromText(liveEditing)) : "";
+  // Every page has a layer; only the one with open text reports, so others do not clear it.
+  const reportedStyle = useRef(false);
+  useEffect(() => {
+    if (!editingStyleKey && !reportedStyle.current) return;
+    reportedStyle.current = Boolean(editingStyleKey);
+    onEditingStyle?.(editingStyleKey ? (JSON.parse(editingStyleKey) as Partial<ToolStyle>) : null);
+  }, [editingStyleKey, onEditingStyle]);
+  useEffect(
+    () => () => {
+      if (reportedStyle.current) onEditingStyle?.(null);
+    },
+    [onEditingStyle],
+  );
+
+  /** Background and text colour under a box of the page, read from the rendered canvas. */
+  const sampleColors = (box: Box): (SampledColors & { image?: string }) | null => {
+    const layer = layerRef.current;
+    const canvas = layer
+      ?.closest(".pdf-page")
+      ?.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
+    const context = canvas?.getContext("2d", { willReadFrequently: true });
+    if (!layer || !canvas || !context || !layer.clientWidth) return null;
+    const ratio = canvas.width / layer.clientWidth;
+    const view = boxToView(box);
+    const left = Math.max(0, Math.floor(view.left * ratio));
+    const top = Math.max(0, Math.floor(view.top * ratio));
+    const width = Math.min(canvas.width - left, Math.ceil(view.width * ratio));
+    const height = Math.min(canvas.height - top, Math.ceil(view.height * ratio));
+    if (width < 2 || height < 2) return null;
+    try {
+      const pixels = context.getImageData(left, top, width, height);
+      const colors = sampleTextColors(pixels);
+      if (isPlainBackground(pixels, colors.background)) return colors;
+      // A gradient or picture behind the text: cover it with the surroundings, not a flat box.
+      const patch = document.createElement("canvas");
+      patch.width = width;
+      patch.height = height;
+      const patchContext = patch.getContext("2d");
+      if (!patchContext) return colors;
+      patchContext.putImageData(new ImageData(paintOutText(pixels), width, height), 0, 0);
+      return { ...colors, image: patch.toDataURL("image/png") };
+    } catch {
+      return null;
+    }
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
@@ -294,6 +430,13 @@ export default function AnnotationLayer({
             x: point[0],
             y: point[1] + style.fontSize * 0.6,
             fontSize: style.fontSize,
+            font: style.font,
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
+            strike: style.strike,
+            align: style.align,
+            background: style.background,
             text: "",
             width: 0,
           },
@@ -336,16 +479,26 @@ export default function AnnotationLayer({
         }
         const run = textRuns && lastWhere(textRuns, (candidate) => insideBox(point, candidate.box));
         if (run) {
+          // Match the page: cover with its background, write in the original's colour and style.
+          const colors = sampleColors(run.box);
           startEditing(
             {
               ...base,
-              color: "#000000",
+              color: colors?.text ?? "#000000",
+              background: colors?.background ?? "#ffffff",
+              coverImage: colors?.image,
+              fitWidth: run.width,
+              originalText: run.text,
               kind: "textEdit",
               cover: run.box,
               x: run.x,
               baseline: run.baseline,
               fontSize: run.fontSize,
               font: run.font,
+              // The PDF's own font when it is installed on this computer.
+              fontFace: matchInstalledFamily(cachedSystemFonts(), run.fontName),
+              bold: run.bold,
+              italic: run.italic,
               text: run.text,
             },
             true,
@@ -530,7 +683,39 @@ export default function AnnotationLayer({
       }
       case "textEdit": {
         const [x1, y1, x2, y2] = annotation.cover;
-        return <rect key={key} x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="#ffffff" />;
+        const fill = textFormat(annotation).background ?? "#ffffff";
+        if (annotation.coverImage) {
+          // Shapes are drawn in PDF space (y up), so flip the picture back upright.
+          return (
+            <g key={key} transform={`translate(0 ${y1 + y2}) scale(1 -1)`}>
+              <image
+                href={annotation.coverImage}
+                x={x1}
+                y={y1}
+                width={x2 - x1}
+                height={y2 - y1}
+                preserveAspectRatio="none"
+              />
+            </g>
+          );
+        }
+        return <rect key={key} x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill={fill} />;
+      }
+      case "text": {
+        const background = textFormat(annotation).background;
+        if (!background) return null;
+        const [x1, y1, x2, y2] = annotationBounds(annotation);
+        const pad = Math.max(2, annotation.fontSize * 0.2);
+        return (
+          <rect
+            key={key}
+            x={x1 - pad}
+            y={y1 - pad}
+            width={x2 - x1 + pad * 2}
+            height={y2 - y1 + pad * 2}
+            fill={background}
+          />
+        );
       }
       default:
         return null;
@@ -539,28 +724,58 @@ export default function AnnotationLayer({
 
   const renderText = (annotation: Annotation): ReactNode => {
     if (annotation.kind !== "text" && annotation.kind !== "textEdit") return null;
-    const font = annotation.kind === "text" ? "sans" : annotation.font;
+    const format = textFormat(annotation);
+    const css = cssTextStyle(format);
     const lines = annotation.kind === "text" ? textLines(annotation.text) : [annotation.text];
+    const boxWidth =
+      annotation.kind === "text" ? textWidth(annotation.text, annotation.fontSize, format) : 0;
+    const stretch =
+      annotation.kind === "textEdit"
+        ? fitScale(
+            annotation.fitWidth,
+            measureText(annotation.originalText ?? annotation.text, annotation.fontSize, format),
+          )
+        : 1;
     return (
       <g
         key={annotation.id}
         fill={annotation.color}
-        fontFamily={cssFontFamily(font)}
+        fontFamily={css.fontFamily}
+        fontWeight={css.fontWeight}
+        fontStyle={css.fontStyle}
         fontSize={annotation.fontSize * scale}
+        letterSpacing={format.letterSpacing ? format.letterSpacing * scale : undefined}
       >
         {lines.map((line, index) => {
           const baseline =
             annotation.kind === "text"
-              ? lineBaseline(annotation.y, annotation.fontSize, index)
+              ? lineBaseline(annotation.y, annotation.fontSize, index, format.lineHeight)
               : annotation.baseline;
-          const [x, y] = toView([annotation.x, baseline]);
+          const lineWidth = measureText(line, annotation.fontSize, format);
+          const offset =
+            format.align === "center"
+              ? (boxWidth - lineWidth) / 2
+              : format.align === "right"
+                ? boxWidth - lineWidth
+                : 0;
+          const [x, y] = toView([annotation.x + offset, baseline]);
           return (
             <text
               key={index}
               x={x}
               y={y}
               xmlSpace="preserve"
-              transform={rotation ? `rotate(${rotation} ${x} ${y})` : undefined}
+              textDecoration={css.textDecoration}
+              transform={
+                [
+                  rotation ? `rotate(${rotation} ${x} ${y})` : "",
+                  stretch !== 1
+                    ? `translate(${x} ${y}) scale(${stretch} 1) translate(${-x} ${-y})`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
             >
               {line}
             </text>
@@ -584,11 +799,13 @@ export default function AnnotationLayer({
   };
 
   const editorStyle = (): CSSProperties | undefined => {
-    if (!editing) return undefined;
-    const { annotation, value } = editing;
+    if (!editing || !liveEditing) return undefined;
+    const { value } = editing;
+    const annotation = liveEditing;
     if (annotation.kind === "note") return undefined;
-    const font = annotation.kind === "text" ? "sans" : annotation.font;
-    const widthInPoints = textWidth(value || " ", annotation.fontSize, font);
+    const format = textFormat(annotation);
+    const css = cssTextStyle(format);
+    const widthInPoints = textWidth(value || " ", annotation.fontSize, format);
     const box =
       annotation.kind === "text"
         ? boxToView(annotationBounds({ ...annotation, text: value || " ", width: widthInPoints }))
@@ -599,14 +816,36 @@ export default function AnnotationLayer({
       width: Math.max(box.width, (widthInPoints + annotation.fontSize) * scale) + 8,
       minHeight: box.height,
       fontSize: annotation.fontSize * scale,
-      fontFamily: cssFontFamily(font),
-      lineHeight: LINE_HEIGHT,
+      ...css,
+      textAlign: format.align,
+      lineHeight: format.lineHeight,
+      letterSpacing: format.letterSpacing ? format.letterSpacing * scale : undefined,
       color: annotation.color,
+      background: format.background ?? undefined,
+      ...(annotation.kind === "textEdit" && annotation.coverImage
+        ? {
+            backgroundImage: `url(${annotation.coverImage})`,
+            backgroundSize: `${box.width}px ${box.height}px`,
+            backgroundRepeat: "no-repeat",
+          }
+        : {}),
     };
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl/Cmd+F opens search from anywhere, even while typing.
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") return;
     event.stopPropagation();
+    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+      const key = event.key.toLowerCase();
+      const format =
+        key === "b" ? "bold" : key === "i" ? "italic" : key === "u" ? "underline" : null;
+      if (format) {
+        event.preventDefault();
+        onFormatShortcut?.(format);
+        return;
+      }
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       cancelEditing();
@@ -723,7 +962,12 @@ export default function AnnotationLayer({
             event.currentTarget.setSelectionRange(end, end);
           }}
           onKeyDown={onEditorKeyDown}
-          onBlur={commitEditing}
+          onBlur={(event) => {
+            // Moving to a formatting control keeps the text open.
+            const next = event.relatedTarget as Element | null;
+            if (next?.closest(".edit-toolbar .text-format")) return;
+            commitEditing();
+          }}
         />
       )}
     </div>

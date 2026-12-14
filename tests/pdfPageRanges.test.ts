@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPageRanges, parsePageRanges } from "../src/pdfPageRanges";
+import { formatPageRanges, parsePageRanges } from "../src/lib/pdf/pdfPageRanges";
 
 describe("parsePageRanges", () => {
   it("expands individual pages and ranges", () => {

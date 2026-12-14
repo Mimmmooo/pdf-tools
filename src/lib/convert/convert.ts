@@ -5,7 +5,8 @@ import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
 import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
 import { readPagesForWord } from "./pdfToWord";
-import { buildWordHtml } from "./wordLayout";
+import { setDocxPageColor } from "./docxPageColor";
+import { buildWordHtml, documentBackground } from "./wordLayout";
 import { toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
 
 export interface OutputFile {
@@ -64,12 +65,13 @@ export async function convertFromPdf(
         );
         progress("Creating the document…");
         const html = encode(buildWordHtml(pages, base));
-        return [
-          {
-            name: `${base}.${format}`,
-            bytes: await officeConvert(html, `${base}.html`, format),
-          },
-        ];
+        let document = await officeConvert(html, `${base}.html`, format);
+        // Coloured pages (exported slides, designed reports) keep their colour in Word.
+        const background = documentBackground(pages);
+        if (background && format === "docx") {
+          document = await setDocxPageColor(document, background);
+        }
+        return [{ name: `${base}.${format}`, bytes: document }];
       }
       progress("Converting with LibreOffice…");
       return [

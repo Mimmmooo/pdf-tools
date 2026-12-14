@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, StandardFonts } from "pdf-lib";
 import type { Annotation } from "../src/lib/annotations";
-import { applyAnnotations, encodableText } from "../src/pdfAnnotations";
+import { applyAnnotations, encodableText } from "../src/lib/pdf/pdfAnnotations";
 
 async function createPdf(pageCount = 2): Promise<Uint8Array> {
   const document = await PDFDocument.create();

@@ -9,7 +9,7 @@ import {
 } from "../lib/platform";
 import type { OpenedFile } from "../lib/platform";
 import { getDropHandler } from "../lib/dropTarget";
-import { isPdfPath } from "../pdfFiles";
+import { isPdfPath } from "../lib/pdf/pdfFiles";
 import { useDocumentStore } from "../store/documentStore";
 
 function errorMessage(error: unknown): string {

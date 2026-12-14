@@ -6,6 +6,7 @@ import { saveBytes } from "../lib/platform";
 import { saveDocumentAs } from "../lib/saveDocument";
 import { useDocumentStore } from "../store/documentStore";
 import type { PdfDocumentEntry } from "../store/documentStore";
+import { loadAnnotationFonts } from "../lib/systemFonts";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -49,7 +50,12 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
       const result = await runTask(async () =>
         editFn(
           annotations.length > 0
-            ? await runPdfOperation("applyAnnotations", doc.bytes, annotations)
+            ? await runPdfOperation(
+                "applyAnnotations",
+                doc.bytes,
+                annotations,
+                await loadAnnotationFonts(annotations),
+              )
             : doc.bytes,
         ),
       );

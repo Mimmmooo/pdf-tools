@@ -1,8 +1,8 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import type { PDFFont, PDFPage } from "pdf-lib";
-import { hexToRgb } from "./lib/annotations";
-import { PAGE_SIZES } from "./lib/convert/imagesToPdf";
-import type { PageSizeName } from "./lib/convert/imagesToPdf";
+import { hexToRgb } from "../annotations";
+import { PAGE_SIZES } from "../convert/imagesToPdf";
+import type { PageSizeName } from "../convert/imagesToPdf";
 import { encodableText } from "./pdfAnnotations";
 import { loadSource } from "./pdfOperations";
 import { parsePageRanges } from "./pdfPageRanges";

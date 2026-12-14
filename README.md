@@ -94,6 +94,11 @@ npm run tauri -- build  # build an installer
 
 During development, Word, PowerPoint and Excel conversion uses a LibreOffice installed on your computer, or the one set in `PDF_STUDIO_SOFFICE`. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for bundling the converter, releases and CI.
 
+## Privacy and security
+
+PDF Studio works offline: your files never leave your computer, and the app sends no data
+anywhere. See [SECURITY.md](SECURITY.md) for details and how to report a security problem.
+
 ## License
 
 PDF Studio is free and open source under the [MIT License](LICENSE).
