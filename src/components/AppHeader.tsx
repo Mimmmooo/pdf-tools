@@ -67,22 +67,24 @@ export default function AppHeader({
 
       <div className="header-actions">
         <button
-          className={`secondary-button${view === "create" ? " is-active" : ""}`}
+          className={`icon-button${view === "create" ? " is-active" : ""}`}
+          aria-label="Create a PDF"
           aria-pressed={view === "create"}
           onClick={onCreate}
         >
-          <FilePlus2 size={16} /> Create
+          <FilePlus2 size={18} />
         </button>
         <button
-          className={`secondary-button${view === "convert" ? " is-active" : ""}`}
+          className={`icon-button${view === "convert" ? " is-active" : ""}`}
+          aria-label="Convert files"
           aria-pressed={view === "convert"}
           onClick={onConvert}
         >
-          <ArrowRightLeft size={16} /> Convert
+          <ArrowRightLeft size={18} />
         </button>
         {documents.length > 0 && (
-          <button className="secondary-button" onClick={onOpen}>
-            <FolderOpen size={16} /> Open
+          <button className="icon-button" aria-label="Open a PDF" onClick={onOpen}>
+            <FolderOpen size={18} />
           </button>
         )}
         <button

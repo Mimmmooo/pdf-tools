@@ -31,6 +31,8 @@ PDF Studio has three main areas. You can reach all of them from the buttons at t
 
 Click the **PDF Studio** logo at the top left to return to your open documents. The moon/sun button switches between light and dark mode.
 
+> **Toolbar buttons are icons.** To keep the window tidy, buttons show only their icon. Rest the pointer on one (or reach it with Tab) to see its name and keyboard shortcut, for example "Save a copy ⌘S".
+
 **Opening PDFs.** Click **Open PDF**, or drag one or more PDF files onto the window. Each file opens in its own tab at the top.
 
 A dot on a tab means the document has unsaved changes. Click the **×** on a tab to close it; PDF Studio asks before closing anything you haven't saved.

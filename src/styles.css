@@ -2765,3 +2765,168 @@ footer {
     animation: none;
   }
 }
+
+/* ---------- Compact icon buttons and hover tips ---------- */
+
+.hover-tip {
+  position: fixed;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 5px 9px;
+  border: 1px solid var(--glass-border, rgb(255 255 255 / 0.2));
+  border-radius: 8px;
+  background: rgb(23 25 51 / 0.92);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgb(23 25 51 / 0.25);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  transform: translate(-50%, 0);
+  animation: hover-tip-in 140ms var(--ease-out, ease);
+}
+
+.hover-tip.is-above {
+  transform: translate(-50%, -100%);
+}
+
+.dark .hover-tip {
+  background: rgb(233 234 251 / 0.95);
+  color: #171933;
+}
+
+.hover-tip kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.16);
+  font-family: inherit;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.dark .hover-tip kbd {
+  background: rgb(23 25 51 / 0.1);
+}
+
+@keyframes hover-tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Buttons that show only their icon. */
+.secondary-button.icon-only,
+.dark .secondary-button.icon-only {
+  position: relative;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 9px;
+  gap: 5px;
+}
+
+.back-button.icon-only {
+  width: 34px;
+  height: 34px;
+  justify-content: center;
+  padding: 0;
+}
+
+.count-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--iris-strong);
+}
+
+.icon-button.is-active,
+.dark .icon-button.is-active {
+  border-color: transparent;
+  background: rgb(91 91 240 / 0.14);
+  color: var(--iris-strong);
+}
+
+.header-actions {
+  gap: 6px;
+}
+
+/* View / Edit / Organize as icons. */
+.mode-switch button {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 9px;
+}
+
+/* Save: one icon; a dot and the accent colour mean there are unsaved changes. */
+.save-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  margin-left: 4px;
+  border: 1px solid var(--mist-strong, #cbd5e1);
+  border-radius: var(--radius-m, 10px);
+  background: var(--glass-strong, #ffffff);
+  color: var(--ink-soft, #334155);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms var(--ease-out, ease);
+}
+
+.save-button:hover:not(:disabled) {
+  border-color: var(--iris);
+  color: var(--iris-strong);
+}
+
+.save-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.save-button.is-dirty {
+  border-color: transparent;
+  background: linear-gradient(135deg, #6e6bff, var(--iris) 55%, var(--violet));
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgb(91 91 240 / 0.32);
+}
+
+.save-button:disabled {
+  opacity: 0.45;
+}
+
+.save-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  background: #ffb020;
+}
+
+/* Edit ribbon selects that show an icon instead of a word. */
+.icon-select {
+  gap: 3px;
+}
+
+.icon-select svg,
+.format-icon {
+  flex: none;
+  color: var(--ink-faint, #64748b);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-tip {
+    animation: none;
+  }
+}
