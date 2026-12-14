@@ -9,6 +9,7 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [LibreOffice](https://www.libreoffice.org/) | Converting Word, PowerPoint, Excel and other documents to and from PDF | [MPL-2.0](https://www.mozilla.org/MPL/2.0/) (with parts under other open-source licenses) |
 | [pdf.js](https://github.com/mozilla/pdf.js) (`pdfjs-dist`) | Showing PDF pages, text and search | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | Editing pages, annotations, stamps and new PDFs | MIT |
+| [JSZip](https://github.com/Stuk/jszip) | Setting the page colour of Word files made from PDFs | MIT (dual-licensed MIT or GPL-3.0; used under MIT) |
 | [Tauri](https://tauri.app/) and its dialog and log plugins | The desktop app window, file dialogs and logging | MIT or Apache-2.0 |
 | [React](https://react.dev/) and React DOM | The interface | MIT |
 | [Radix UI](https://www.radix-ui.com/) primitives | Dialogs, menus and tooltips | MIT |

@@ -52,7 +52,7 @@ When a PDF is open, the toolbar has three modes on the left: **View**, **Edit** 
 | Zoom | Use the **−** and **+** buttons, pinch on a trackpad, or press Ctrl/⌘ + plus or minus. Ctrl/⌘ + 0 resets to 100%. |
 | Fit the page to the window width | Click the **↔** button. |
 | Turn the pages on screen | Click the rotate buttons. This only changes how you see the pages; to rotate pages in the file, use [Organize pages](#organizing-pages). |
-| Find words | Open the **Search** tab in the sidebar, type, and click a result to jump to it. |
+| Find words | Press Ctrl/⌘ + F, or click the round search button in the top-right corner of the page area. Type, and the list shows every match with its page, line and the text around it. Click a match (or press Enter / Shift + Enter for the next / previous one) to go to it; it is highlighted in orange, the other matches in yellow. Esc closes the search. |
 | Copy text | Select it with the mouse and press Ctrl/⌘ + C. |
 
 ---
@@ -68,7 +68,7 @@ Click **Edit** in the toolbar. A second row of tools appears. A hint on the righ
 | Tool | How to use it |
 |---|---|
 | **Select and move** (arrow) | Click an item to select it, then drag to move it. Press Delete to remove it. Double-click text or a note to change it. |
-| **Edit existing text** | Click a line of text in the PDF, type the new wording, and press Enter. |
+| **Edit existing text** | Click a line of text in the PDF, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, and a matching font (serif, sans serif or monospace, bold or italic). |
 | **Add text** (T) | Click where the text should start, then type. Press Ctrl/⌘ + Enter or click elsewhere to finish. |
 | **Highlight** | Select text on the page with the mouse. It's highlighted as soon as you let go. |
 | **Underline** | Select text to underline it. |
@@ -79,7 +79,19 @@ Click **Edit** in the toolbar. A second row of tools appears. A hint on the righ
 
 ### Colours and sizes
 
-The coloured circles next to the tools set the colour of the current tool. Click the last swatch to pick any colour. Depending on the tool, you can also set the line thickness or the text size.
+The coloured circles next to the tools set the colour of the current tool. Click the last swatch to pick any colour. For the pen and shapes you can also set the line thickness.
+
+### Formatting text
+
+With **Add text** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
+
+- **Font**: sans serif (Helvetica), serif (Times) or monospace (Courier).
+- **Size**: pick a size, or use **−** and **+** to change it a point at a time.
+- **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
+- **Alignment** (left, centre, right) for text boxes with several lines.
+- **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
+
+Changes apply straight away to the text you are typing or the selected text item.
 
 Sticky notes have their own six colours at the top of the note. Drag the note's bottom-right corner to make it wider or taller. The bin icon deletes the note.
 
@@ -91,7 +103,7 @@ Use the curved arrows at the top right, or press Ctrl/⌘ + Z to undo and Ctrl/�
 
 Your marks are saved as standard PDF annotations, so they show up in other PDF apps (Preview, Acrobat, browsers) and can still be edited there.
 
-> **Edit existing text covers, it doesn't erase.** The old text is hidden under a white box with the new text on top, but it is still inside the file. Don't use it to remove private information such as account numbers.
+> **Edit existing text covers, it doesn't erase.** The old text is hidden under a box in the page's colour with the new text on top, but it is still inside the file. Don't use it to remove private information such as account numbers.
 
 ---
 
@@ -185,7 +197,7 @@ Choose a PDF, or use the one you have open.
 
 | Tile | Gives you | Options |
 |---|---|---|
-| **PDF to Word** | An editable .docx (or .odt) | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
+| **PDF to Word** | An editable .docx (or .odt) | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
 | **PDF to PowerPoint** | A .pptx with one slide per page | |
 | **PDF to Excel** | An .xlsx | Best for PDFs with simple tables. |
 | **PDF to images** | One PNG or JPG per page | **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. |
@@ -212,6 +224,8 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 | Shortcut | Action |
 |---|---|
 | ⌘ S | Save as |
+| ⌘ F | Search (Enter / Shift Enter for next / previous match) |
+| ⌘ B / ⌘ I / ⌘ U | Bold / italic / underline while typing text (Edit mode) |
 | ⌘ Z | Undo |
 | ⌘ Shift Z or ⌘ Y | Redo |
 | ⌘ + / ⌘ − | Zoom in / out |

@@ -1,7 +1,7 @@
 import { loadPdf, pdfjsLib } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
 import { cleanFontName, isBoldName, isItalicName } from "./wordLayout";
-import type { PageContent, PageImage, StyledPiece } from "./wordLayout";
+import type { PageContent, PageFill, PageImage, StyledPiece } from "./wordLayout";
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -129,6 +129,145 @@ function imageBoxes(fnArray: number[], argsArray: unknown[][]): Box[] {
   return boxes;
 }
 
+/**
+ * Filled rectangles and box-shaped paths, with their colours: page backgrounds and the coloured
+ * boxes slides and reports put behind text. Uses pdf.js 4's operator list, where a path is built
+ * by `constructPath` ([ops, coordinates, bounds]) and painted by a separate fill operation.
+ */
+export function fillBoxes(fnArray: number[], argsArray: unknown[][]): PageFill[] {
+  const OPS = pdfjsLib.OPS;
+  const stack: Array<{ ctm: Matrix; color: string }> = [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let color = "#000000";
+  let pending: Box[] = [];
+  const fills: PageFill[] = [];
+  const fillOps = new Set<number>(
+    [
+      OPS.fill,
+      OPS.eoFill,
+      OPS.fillStroke,
+      OPS.eoFillStroke,
+      OPS.closeFillStroke,
+      OPS.closeEOFillStroke,
+    ].filter((op): op is number => typeof op === "number"),
+  );
+
+  const toPage = (x: number, y: number, width: number, height: number): Box => {
+    const corners = [
+      apply(ctm, x, y),
+      apply(ctm, x + width, y),
+      apply(ctm, x, y + height),
+      apply(ctm, x + width, y + height),
+    ];
+    const xs = corners.map(([cx]) => cx);
+    const ys = corners.map(([, cy]) => cy);
+    const left = Math.min(...xs);
+    const bottom = Math.min(...ys);
+    return { x: left, y: bottom, width: Math.max(...xs) - left, height: Math.max(...ys) - bottom };
+  };
+
+  fnArray.forEach((fn, index) => {
+    const args = argsArray[index] ?? [];
+    switch (fn) {
+      case OPS.save:
+        stack.push({ ctm, color });
+        break;
+      case OPS.restore: {
+        const state = stack.pop();
+        if (state) ({ ctm, color } = state);
+        break;
+      }
+      case OPS.transform:
+        ctm = multiply(ctm, args as unknown as Matrix);
+        break;
+      case OPS.paintFormXObjectBegin: {
+        stack.push({ ctm, color });
+        const matrix = args[0] as Matrix | null;
+        if (Array.isArray(matrix) && matrix.length === 6) ctm = multiply(ctm, matrix);
+        break;
+      }
+      case OPS.paintFormXObjectEnd: {
+        const state = stack.pop();
+        if (state) ({ ctm, color } = state);
+        break;
+      }
+      case OPS.setFillRGBColor:
+        color = fillColor(args) ?? color;
+        break;
+      case OPS.constructPath: {
+        const ops = args[0];
+        const coords = args[1];
+        if (
+          !Array.isArray(ops) ||
+          !coords ||
+          typeof (coords as ArrayLike<number>).length !== "number"
+        ) {
+          pending = [];
+          break;
+        }
+        const values = Array.from(coords as ArrayLike<number>);
+        let cursor = 0;
+        const rects: Box[] = [];
+        const points: Array<[number, number]> = [];
+        let other = false;
+        for (const op of ops as number[]) {
+          if (op === OPS.rectangle) {
+            const [x, y, width, height] = values.slice(cursor, cursor + 4);
+            rects.push(
+              toPage(
+                Math.min(x, x + width),
+                Math.min(y, y + height),
+                Math.abs(width),
+                Math.abs(height),
+              ),
+            );
+            cursor += 4;
+          } else if (op === OPS.moveTo || op === OPS.lineTo) {
+            points.push([values[cursor], values[cursor + 1]]);
+            cursor += 2;
+          } else if (op === OPS.curveTo) {
+            cursor += 6;
+            other = true;
+          } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
+            cursor += 4;
+            other = true;
+          } else if (op !== OPS.closePath) {
+            other = true;
+          }
+        }
+        // A closed four-sided path drawn with lines is a box too (common in exported slides).
+        if (!other && points.length >= 4 && points.length <= 5) {
+          const xs = points.map(([x]) => x);
+          const ys = points.map(([, y]) => y);
+          const axisAligned = points.every(
+            ([x, y]) =>
+              (Math.abs(x - Math.min(...xs)) < 0.5 || Math.abs(x - Math.max(...xs)) < 0.5) &&
+              (Math.abs(y - Math.min(...ys)) < 0.5 || Math.abs(y - Math.max(...ys)) < 0.5),
+          );
+          if (axisAligned) {
+            const left = Math.min(...xs);
+            const bottom = Math.min(...ys);
+            rects.push(toPage(left, bottom, Math.max(...xs) - left, Math.max(...ys) - bottom));
+          }
+        }
+        pending = rects;
+        break;
+      }
+      default:
+        if (fillOps.has(fn)) {
+          for (const rect of pending) {
+            if (rect.width >= 4 && rect.height >= 4) fills.push({ ...rect, color });
+          }
+          pending = [];
+        } else if (fn === OPS.stroke || fn === OPS.closeStroke || fn === OPS.endPath) {
+          pending = [];
+        }
+        break;
+    }
+  });
+  return fills;
+}
+
 /** Crop the pictures out of a rendering of the page. */
 async function cropImages(page: PDFPageProxy, boxes: Box[]): Promise<PageImage[]> {
   if (boxes.length === 0) return [];
@@ -226,11 +365,13 @@ export async function readPagesForWord(
           (pieces.length === 0 || box.width * box.height < pageArea * 0.85),
       );
       const images = await cropImages(page, boxes);
+      const fills = fillBoxes(operators.fnArray, operators.argsArray as unknown[][]);
       pages.push({
         width: view.width,
         height: view.height,
         pieces,
         images: images.map((image) => ({ ...image, x: image.x - originX, y: image.y - originY })),
+        fills: fills.map((fill) => ({ ...fill, x: fill.x - originX, y: fill.y - originY })),
       });
       onProgress?.(number, loaded.pdf.numPages);
     }

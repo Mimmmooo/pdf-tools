@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import type { Box } from "../../lib/annotations";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
 
@@ -28,6 +29,8 @@ interface PageViewProps {
    * the page's CSS pixels at the current zoom.
    */
   renderOverlay?: (page: PDFPageProxy, viewport: PageViewport) => ReactNode;
+  /** Search matches on this page (PDF user space); `active` is the one being shown. */
+  highlights?: { boxes: Box[]; active: Box[] } | null;
 }
 
 /**
@@ -45,6 +48,7 @@ export default function PageView({
   visible,
   registerElement,
   renderOverlay,
+  highlights = null,
 }: PageViewProps) {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
@@ -149,6 +153,29 @@ export default function PageView({
     >
       {visible && <div ref={canvasHostRef} className="pdf-page-canvas-host" />}
       {visible && <div ref={textLayerRef} className="textLayer" />}
+      {visible && page && viewport && highlights && (
+        <div className="search-highlights" aria-hidden="true">
+          {[
+            ...highlights.boxes.map((box) => ({ box, active: false })),
+            ...highlights.active.map((box) => ({ box, active: true })),
+          ].map(({ box, active }, index) => {
+            const [x1, y1] = viewport.convertToViewportPoint(box[0], box[1]);
+            const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]);
+            return (
+              <span
+                key={index}
+                className={active ? "is-active" : undefined}
+                style={{
+                  left: Math.min(x1, x2),
+                  top: Math.min(y1, y2),
+                  width: Math.abs(x2 - x1),
+                  height: Math.abs(y2 - y1),
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
       {visible && page && viewport && renderOverlay?.(page, viewport)}
       {failed && <span className="pdf-page-error">This page could not be displayed.</span>}
     </div>
