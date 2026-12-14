@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  Eye,
+  LayoutGrid,
   Redo2,
+  SquarePen,
   Save,
   Undo2,
   ChevronLeft,
@@ -15,6 +18,12 @@ import {
 import { formatZoom } from "../../lib/zoom";
 
 export type ViewerMode = "view" | "edit" | "organize";
+
+const MODES: Array<{ value: ViewerMode; label: string; icon: typeof Eye }> = [
+  { value: "view", label: "View", icon: Eye },
+  { value: "edit", label: "Edit", icon: SquarePen },
+  { value: "organize", label: "Organize pages", icon: LayoutGrid },
+];
 
 interface ViewerToolbarProps {
   mode: ViewerMode;
@@ -76,19 +85,17 @@ export default function ViewerToolbar({
   return (
     <div className="viewer-toolbar" role="toolbar" aria-label="Viewer controls">
       <div className="mode-switch" role="tablist" aria-label="Mode">
-        <button role="tab" aria-selected={mode === "view"} onClick={() => onModeChange("view")}>
-          View
-        </button>
-        <button role="tab" aria-selected={mode === "edit"} onClick={() => onModeChange("edit")}>
-          Edit
-        </button>
-        <button
-          role="tab"
-          aria-selected={mode === "organize"}
-          onClick={() => onModeChange("organize")}
-        >
-          Organize pages
-        </button>
+        {MODES.map(({ value, label, icon: Icon }) => (
+          <button
+            key={value}
+            role="tab"
+            aria-label={label}
+            aria-selected={mode === value}
+            onClick={() => onModeChange(value)}
+          >
+            <Icon size={16} aria-hidden="true" />
+          </button>
+        ))}
       </div>
 
       {mode !== "organize" && (
@@ -134,13 +141,28 @@ export default function ViewerToolbar({
           </div>
 
           <div className="toolbar-group">
-            <button className="tool-button" aria-label="Zoom out" onClick={onZoomOut}>
+            <button
+              className="tool-button"
+              aria-label="Zoom out"
+              data-shortcut="Mod+-"
+              onClick={onZoomOut}
+            >
               <ZoomOut size={17} />
             </button>
-            <button className="zoom-label" aria-label="Reset zoom to 100%" onClick={onResetZoom}>
+            <button
+              className="zoom-label"
+              aria-label="Reset zoom to 100%"
+              data-shortcut="Mod+0"
+              onClick={onResetZoom}
+            >
               {formatZoom(zoom)}
             </button>
-            <button className="tool-button" aria-label="Zoom in" onClick={onZoomIn}>
+            <button
+              className="tool-button"
+              aria-label="Zoom in"
+              data-shortcut="Mod+="
+              onClick={onZoomIn}
+            >
               <ZoomIn size={17} />
             </button>
             <button className="tool-button" aria-label="Fit to width" onClick={onFitWidth}>
@@ -163,7 +185,7 @@ export default function ViewerToolbar({
         <button
           className="tool-button"
           aria-label="Undo"
-          title="Undo (Ctrl+Z)"
+          data-shortcut="Mod+Z"
           disabled={!canUndo || busy}
           onClick={onUndo}
         >
@@ -172,19 +194,21 @@ export default function ViewerToolbar({
         <button
           className="tool-button"
           aria-label="Redo"
-          title="Redo (Ctrl+Shift+Z)"
+          data-shortcut="Mod+Shift+Z"
           disabled={!canRedo || busy}
           onClick={onRedo}
         >
           <Redo2 size={17} />
         </button>
         <button
-          className={dirty ? "primary-button compact" : "secondary-button"}
-          title="Save as (Ctrl+S)"
+          className={`save-button${dirty ? " is-dirty" : ""}`}
+          aria-label={dirty ? "Save as… (unsaved changes)" : "Save a copy"}
+          data-shortcut="Mod+S"
           disabled={busy}
           onClick={onSave}
         >
-          <Save size={15} /> {dirty ? "Save as…" : "Save a copy"}
+          <Save size={17} />
+          {dirty && <span className="save-dot" aria-hidden="true" />}
         </button>
       </div>
     </div>

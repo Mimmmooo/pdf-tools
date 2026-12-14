@@ -89,8 +89,8 @@ export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: Conv
   return (
     <section className="convert-page">
       <div className="convert-heading">
-        <button className="back-button" onClick={onBack}>
-          <ArrowLeft size={16} /> Back
+        <button className="back-button icon-only" aria-label="Back" onClick={onBack}>
+          <ArrowLeft size={18} />
         </button>
         <h1>Convert</h1>
         <p>Turn documents and pictures into PDFs, or PDFs into files you can edit.</p>
@@ -129,8 +129,12 @@ function ToolWorkspace(props: WorkspaceProps) {
   return (
     <div className="tool-workspace">
       <div className="convert-heading">
-        <button className="back-button" onClick={onBack}>
-          <ArrowLeft size={16} /> All conversions
+        <button
+          className="back-button icon-only"
+          aria-label="Back to all conversions"
+          onClick={onBack}
+        >
+          <ArrowLeft size={18} />
         </button>
         <span className="tool-flow is-large" aria-hidden="true">
           <FormatBadge badge={tool.from} />

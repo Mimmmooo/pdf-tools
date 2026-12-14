@@ -82,6 +82,19 @@
   showing the current tool; the choice is remembered.
 - ESLint ignores the bundled `src-tauri/libreoffice` folder.
 
+### Next update: compact icon buttons
+
+- Toolbars show icons only: the header (Create, Convert, Open), the viewer toolbar (View / Edit /
+  Organize pages and Save), Organize's page actions, Back buttons and the Edit ribbon's
+  spacing, case and fill controls. Save turns into the accent colour with a dot when there are
+  unsaved changes; Organize's select button shows how many pages are selected.
+- Every icon control has a name: one app-wide hover tip (`HoverTips`) reads the control's
+  `aria-label` (or `data-tip`) and its `data-shortcut`, shows it in a small glass label after a
+  short rest (at once when moving along a toolbar), on keyboard focus too, and writes shortcuts
+  as ⌘/⇧ on a Mac. Native `title` tooltips on these buttons were removed so two labels never
+  show at once.
+- Home screen buttons, dialog buttons and form buttons keep their words.
+
 ### Repository housekeeping (December 2026)
 
 - `src/` reorganized: PDF writing code moved to `src/lib/pdf/`, `theme.ts` to `src/lib/`, and
