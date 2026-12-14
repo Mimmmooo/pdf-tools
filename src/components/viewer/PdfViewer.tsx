@@ -2,7 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { FormEvent } from "react";
 import { useDocumentActions } from "../../hooks/useDocumentActions";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
-import { createAnnotationId, mergeLineBoxes, normalizeBox } from "../../lib/annotations";
+import {
+  createAnnotationId,
+  mergeLineBoxes,
+  normalizeBox,
+  textFormat,
+} from "../../lib/annotations";
+import { textWidth } from "../../lib/measureText";
 import type { Annotation, Box, MarkupAnnotation } from "../../lib/annotations";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
 import { visiblePageRange } from "../../lib/pageWindow";
@@ -17,13 +23,25 @@ import {
 } from "../../lib/zoom";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 import AnnotationLayer from "../editor/AnnotationLayer";
+import type { StyleChange } from "../editor/AnnotationLayer";
 import EditToolbar from "../editor/EditToolbar";
-import { DEFAULT_TOOL_STYLES, MARKUP_TOOLS } from "../editor/tools";
-import type { EditTool, ToolStyle } from "../editor/tools";
+import {
+  applyTextCase,
+  DEFAULT_TOOL_STYLES,
+  MARKUP_TOOLS,
+  styleFromText,
+  TEXT_TOOLS,
+  textChanges,
+} from "../editor/tools";
+import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
 import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
 import type { PageSize, PageViewport } from "./PageView";
-import SearchPanel from "./SearchPanel";
+import SearchBar from "./SearchBar";
+import { loadSystemFonts } from "../../lib/systemFonts";
+
+const RIBBON_COLLAPSED_KEY = "pdf-studio.ribbon-collapsed";
+import type { SearchHit } from "../../lib/textSearch";
 import Thumbnail from "./Thumbnail";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
@@ -119,13 +137,46 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   const [rotation, setRotation] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [range, setRange] = useState({ first: 1, last: Math.min(pdf.numPages, 3) });
-  const [sidebar, setSidebar] = useState<"pages" | "search" | null>("pages");
+  const [sidebar, setSidebar] = useState<"pages" | null>("pages");
+
+  // Search: a floating bar (Ctrl/Cmd+F) whose matches are highlighted on the pages.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocus, setSearchFocus] = useState(0);
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [activeHit, setActiveHit] = useState(-1);
+  const onSearchResults = useCallback((hits: SearchHit[], active: number) => {
+    setSearchHits(hits);
+    setActiveHit(active);
+  }, []);
   const pendingScrollPage = useRef<number | null>(null);
 
   // Edit mode.
   const [tool, setTool] = useState<EditTool>("select");
   const [toolStyles, setToolStyles] = useState(DEFAULT_TOOL_STYLES);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
+  const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
+  // The Edit ribbon can be folded to one slim row; remembered between runs.
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(RIBBON_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleRibbon = () =>
+    setRibbonCollapsed((value) => {
+      try {
+        window.localStorage.setItem(RIBBON_COLLAPSED_KEY, value ? "0" : "1");
+      } catch {
+        // Not remembered; the ribbon still toggles.
+      }
+      return !value;
+    });
+  // Installed fonts are read once when editing starts, for the font menu and "Edit text".
+  useEffect(() => {
+    if (mode === "edit") void loadSystemFonts();
+  }, [mode]);
   const viewports = useRef(new Map<number, PageViewport>());
   const { updateAnnotations, flattenAnnotations } = actions;
 
@@ -381,8 +432,47 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     setTool(next);
     if (next !== "select") setSelectedId(null);
   };
-  const changeToolStyle = (change: Partial<ToolStyle>) =>
-    setToolStyles((styles) => ({ ...styles, [tool]: { ...styles[tool], ...change } }));
+  const selectedText = doc.annotations.find(
+    (annotation) =>
+      annotation.id === selectedId &&
+      (annotation.kind === "text" || annotation.kind === "textEdit"),
+  ) as Extract<Annotation, { kind: "text" | "textEdit" }> | undefined;
+  /** The toolbar shows the formatting of the text being typed or selected. */
+  const toolbarStyle: ToolStyle = {
+    ...toolStyles[tool],
+    ...(editingStyle ?? (selectedText ? styleFromText(selectedText) : {})),
+  };
+  const showTextFormat = TEXT_TOOLS.has(tool) || Boolean(selectedText) || Boolean(editingStyle);
+
+  const changeToolStyle = (change: Partial<ToolStyle>) => {
+    // New text being typed picks the change up from here.
+    setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change }));
+    if (selectedText) {
+      const next = { ...selectedText, ...textChanges(selectedText, change) };
+      if (next.kind === "text") {
+        next.width = textWidth(next.text, next.fontSize, textFormat(next));
+      }
+      changeAnnotation(next as Annotation);
+    }
+    // Replaced text keeps each original's style, so only other tools remember a change.
+    if (tool !== "editText" && !(selectedText && tool === "select")) {
+      setToolStyles((styles) => ({ ...styles, [tool]: { ...styles[tool], ...change } }));
+    }
+  };
+
+  const changeTextCase = (textCase: TextCase) => {
+    // Text being typed is changed in its field; it is saved when the typing ends.
+    if (editingStyle) {
+      setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change: {}, textCase }));
+      return;
+    }
+    if (!selectedText) return;
+    const next = { ...selectedText, text: applyTextCase(selectedText.text, textCase) };
+    if (next.kind === "text") {
+      next.width = textWidth(next.text, next.fontSize, textFormat(next));
+    }
+    changeAnnotation(next as Annotation);
+  };
 
   // Page operations work on the PDF itself, so pending annotations are written in first.
   const changeMode = async (next: ViewerMode) => {
@@ -485,11 +575,76 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
             onChange={changeAnnotation}
             onRemove={removeAnnotation}
             registerViewport={registerViewport}
+            styleChange={styleChange}
+            onEditingStyle={setEditingStyle}
+            onFormatShortcut={(key) => changeToolStyle({ [key]: !toolbarStyle[key] })}
           />
         )
       : undefined;
 
   const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+
+  const highlightsByPage = useMemo(() => {
+    const byPage = new Map<number, { boxes: Box[]; active: Box[] }>();
+    searchHits.forEach((hit, index) => {
+      let entry = byPage.get(hit.page);
+      if (!entry) {
+        entry = { boxes: [], active: [] };
+        byPage.set(hit.page, entry);
+      }
+      if (index === activeHit) entry.active.push(...hit.boxes);
+      else entry.boxes.push(...hit.boxes);
+    });
+    return byPage;
+  }, [activeHit, searchHits]);
+
+  // Bring the chosen match into view, about a third of the way down the window.
+  const active = activeHit >= 0 ? searchHits[activeHit] : undefined;
+  const activeKey = active ? `${active.page}:${active.start}` : "";
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void pdf.getPage(active.page).then((page) => {
+      const container = scrollRef.current;
+      const element = pageElements.current.get(active.page);
+      if (cancelled || !container || !element || !active.boxes[0]) return;
+      const viewport = page.getViewport({
+        scale: zoomRef.current,
+        rotation: (page.rotate + rotation) % 360,
+      });
+      const [box] = active.boxes;
+      const [x1, y1] = viewport.convertToViewportPoint(box[0], box[1]);
+      const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]);
+      const top = element.offsetTop + Math.min(y1, y2);
+      const left = element.offsetLeft + Math.min(x1, x2);
+      container.scrollTo({
+        top: Math.max(0, top - container.clientHeight * 0.35),
+        left:
+          left < container.scrollLeft || left > container.scrollLeft + container.clientWidth - 40
+            ? Math.max(0, left - container.clientWidth / 3)
+            : container.scrollLeft,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Only when the chosen match changes, not as more results stream in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey, pdf]);
+
+  // Ctrl/Cmd+F opens search (and selects the query when it is already open).
+  useEffect(() => {
+    if (mode === "organize") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen(true);
+        setSearchFocus((value) => value + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode]);
 
   return (
     <section className="viewer">
@@ -528,52 +683,45 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
           {mode === "edit" && (
             <EditToolbar
               tool={tool}
-              style={toolStyles[tool]}
+              style={toolbarStyle}
+              showTextFormat={showTextFormat}
+              canAlign={selectedText ? selectedText.kind === "text" : tool === "text"}
               hasSelection={selectedId !== null}
               onToolChange={changeTool}
               onStyleChange={changeToolStyle}
+              onTextCase={changeTextCase}
               onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
+              collapsed={ribbonCollapsed}
+              onToggleCollapsed={toggleRibbon}
             />
           )}
           <div className="viewer-body">
             {sidebar && (
               <aside className="viewer-sidebar">
-                <div className="sidebar-tabs" role="tablist">
-                  <button
-                    role="tab"
-                    aria-selected={sidebar === "pages"}
-                    onClick={() => setSidebar("pages")}
-                  >
-                    Pages
-                  </button>
-                  <button
-                    role="tab"
-                    aria-selected={sidebar === "search"}
-                    onClick={() => setSidebar("search")}
-                  >
-                    Search
-                  </button>
+                <div className="thumbnail-list">
+                  {pageNumbers.map((pageNumber) => (
+                    <Thumbnail
+                      key={pageNumber}
+                      pdf={pdf}
+                      pageNumber={pageNumber}
+                      rotation={rotation}
+                      aspectRatio={baseSize.width / baseSize.height}
+                      active={pageNumber === currentPage}
+                      onSelect={goToPage}
+                    />
+                  ))}
                 </div>
-                {sidebar === "pages" ? (
-                  <div className="thumbnail-list">
-                    {pageNumbers.map((pageNumber) => (
-                      <Thumbnail
-                        key={pageNumber}
-                        pdf={pdf}
-                        pageNumber={pageNumber}
-                        rotation={rotation}
-                        aspectRatio={baseSize.width / baseSize.height}
-                        active={pageNumber === currentPage}
-                        onSelect={goToPage}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <SearchPanel pdf={pdf} onSelectPage={goToPage} />
-                )}
               </aside>
             )}
 
+            <SearchBar
+              pdf={pdf}
+              open={searchOpen}
+              focusSignal={searchFocus}
+              onOpen={() => setSearchOpen(true)}
+              onClose={() => setSearchOpen(false)}
+              onResults={onSearchResults}
+            />
             <div className="page-scroller" ref={scrollRef}>
               {pageNumbers.map((pageNumber) => (
                 <PageView
@@ -587,6 +735,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
                   visible={pageNumber >= range.first && pageNumber <= range.last}
                   registerElement={registerElement}
                   renderOverlay={renderOverlay}
+                  highlights={highlightsByPage.get(pageNumber) ?? null}
                 />
               ))}
             </div>

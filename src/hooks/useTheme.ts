@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getInitialDarkMode } from "../theme";
+import { getInitialDarkMode } from "../lib/theme";
 
 const THEME_STORAGE_KEY = "pdf-studio-theme";
 

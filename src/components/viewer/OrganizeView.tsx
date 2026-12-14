@@ -23,7 +23,7 @@ import {
 import { runPdfOperation } from "../../lib/pdfOperationsClient";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
 import { isDesktop, pickPdfPaths, readBrowserFile, readPdfPath } from "../../lib/platform";
-import { formatPageRanges } from "../../pdfPageRanges";
+import { formatPageRanges } from "../../lib/pdf/pdfPageRanges";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 
 type Actions = ReturnType<typeof useDocumentActions>;

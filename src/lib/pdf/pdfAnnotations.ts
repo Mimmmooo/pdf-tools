@@ -1,27 +1,44 @@
-import { PDFHexString, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
+import {
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFOperator,
+  PDFOperatorNames,
+  PDFString,
+  StandardFonts,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setCharacterSpacing,
+} from "pdf-lib";
 import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import {
   arrowHead,
+  fitScale,
+  fontFileKey,
   hexToRgb,
   lineBaseline,
-  LINE_HEIGHT,
   NOTE_SIZE,
   normalizeBox,
   padBox,
+  textFormat,
   textLines,
   unionBoxes,
-} from "./lib/annotations";
+} from "../annotations";
 import type {
   Annotation,
   Box,
   FontFamily,
+  FontFiles,
   InkAnnotation,
   MarkupAnnotation,
   NoteAnnotation,
   ShapeAnnotation,
   TextAnnotation,
   TextEditAnnotation,
-} from "./lib/annotations";
+  TextFormat,
+} from "../annotations";
 import { loadSource } from "./pdfOperations";
 
 /** Opacity of highlights, drawn with the Multiply blend mode so text stays readable. */
@@ -33,24 +50,95 @@ const fmt = (value: number) => {
 };
 const nums = (...values: number[]) => values.map(fmt).join(" ");
 
-class FontCache {
-  private fonts = new Map<FontFamily, PDFFont>();
-  constructor(private doc: PDFDocument) {}
+/** The PDF standard font for a family and style (the 12 fonts every PDF viewer has). */
+export function standardFontName(family: FontFamily, bold = false, italic = false): StandardFonts {
+  const fonts: Record<FontFamily, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
+    sans: [
+      StandardFonts.Helvetica,
+      StandardFonts.HelveticaBold,
+      StandardFonts.HelveticaOblique,
+      StandardFonts.HelveticaBoldOblique,
+    ],
+    serif: [
+      StandardFonts.TimesRoman,
+      StandardFonts.TimesRomanBold,
+      StandardFonts.TimesRomanItalic,
+      StandardFonts.TimesRomanBoldItalic,
+    ],
+    mono: [
+      StandardFonts.Courier,
+      StandardFonts.CourierBold,
+      StandardFonts.CourierOblique,
+      StandardFonts.CourierBoldOblique,
+    ],
+  };
+  return fonts[family][(bold ? 1 : 0) + (italic ? 2 : 0)];
+}
 
-  async get(family: FontFamily): Promise<PDFFont> {
-    let font = this.fonts.get(family);
+class FontCache {
+  private fonts = new Map<string, PDFFont>();
+  private fontkitReady = false;
+  constructor(
+    private doc: PDFDocument,
+    private files: FontFiles = {},
+  ) {}
+
+  async get(family: FontFamily, bold = false, italic = false): Promise<PDFFont> {
+    const name = standardFontName(family, bold, italic);
+    let font = this.fonts.get(name);
     if (!font) {
-      const name =
-        family === "serif"
-          ? StandardFonts.TimesRoman
-          : family === "mono"
-            ? StandardFonts.Courier
-            : StandardFonts.Helvetica;
       font = await this.doc.embedFont(name);
-      this.fonts.set(family, font);
+      this.fonts.set(name, font);
     }
     return font;
   }
+
+  /** The installed font of the format when its file was supplied, else the standard font. */
+  async forFormat(format: TextFormat): Promise<PDFFont> {
+    if (format.fontFace) {
+      const key = fontFileKey(format.fontFace, format.bold, format.italic);
+      const file = this.files[key];
+      if (file) {
+        let font = this.fonts.get(key);
+        if (!font) {
+          if (!this.fontkitReady) {
+            this.doc.registerFontkit(fontkit);
+            this.fontkitReady = true;
+          }
+          try {
+            font = await this.doc.embedFont(file.bytes, { subset: file.subset });
+            this.fonts.set(key, font);
+          } catch {
+            // A font pdf-lib cannot read falls back to the standard font below.
+          }
+        }
+        if (font) return font;
+      }
+    }
+    return this.get(format.font, format.bold, format.italic);
+  }
+}
+
+/** Underline and strikethrough lines for one line of text, as [x1, x2, y, thickness]. */
+export function decorationLines(
+  format: Pick<TextFormat, "underline" | "strike">,
+  x: number,
+  baseline: number,
+  width: number,
+  size: number,
+): Array<[number, number, number, number]> {
+  const thickness = Math.max(0.5, size * 0.06);
+  const lines: Array<[number, number, number, number]> = [];
+  if (format.underline) lines.push([x, x + width, baseline - size * 0.12, thickness]);
+  if (format.strike) lines.push([x, x + width, baseline + size * 0.3, thickness]);
+  return lines;
+}
+
+/** Horizontal offset of a line inside a text box of `boxWidth`. */
+export function alignOffset(align: TextFormat["align"], boxWidth: number, lineWidth: number) {
+  if (align === "center") return (boxWidth - lineWidth) / 2;
+  if (align === "right") return boxWidth - lineWidth;
+  return 0;
 }
 
 /**
@@ -58,6 +146,15 @@ class FontCache {
  * text only) with "?", so saving never fails on them.
  */
 export function encodableText(font: PDFFont, text: string): string {
+  // Embedded fonts can encode anything but draw an empty box for characters they lack.
+  const glyphs = (font as unknown as { embedder?: { font?: { hasGlyphForCodePoint?: unknown } } })
+    .embedder?.font;
+  if (glyphs && typeof glyphs.hasGlyphForCodePoint === "function") {
+    const has = glyphs.hasGlyphForCodePoint as (codePoint: number) => boolean;
+    return [...text]
+      .map((char) => (/\s/.test(char) || has.call(glyphs, char.codePointAt(0) ?? 0) ? char : "?"))
+      .join("");
+  }
   let result = "";
   for (const char of text) {
     try {
@@ -212,25 +309,57 @@ function shape(annotation: ShapeAnnotation): Built {
 }
 
 function freeText(annotation: TextAnnotation, font: PDFFont): Built {
+  const format = textFormat(annotation);
   const [r, g, b] = hexToRgb(annotation.color);
   const size = annotation.fontSize;
+  const spacing = format.letterSpacing;
   const lines = textLines(annotation.text).map((line) => encodableText(font, line));
-  const width = Math.max(1, ...lines.map((line) => font.widthOfTextAtSize(line, size)));
-  const height = size * LINE_HEIGHT * lines.length;
-  let appearance = `BT /Helv ${fmt(size)} Tf ${nums(r, g, b)} rg\n`;
+  const widths = lines.map(
+    (line) => font.widthOfTextAtSize(line, size) + spacing * [...line].length,
+  );
+  const width = Math.max(1, ...widths);
+  const height = size * format.lineHeight * lines.length;
+  const pad = format.background ? Math.max(2, size * 0.2) : 1;
+  const rect: Box = [
+    annotation.x - pad,
+    annotation.y - height - pad,
+    annotation.x + width + pad + 1,
+    annotation.y + pad,
+  ];
+
+  let appearance = "";
+  if (format.background) {
+    const [br, bg, bb] = hexToRgb(format.background);
+    appearance += `${nums(br, bg, bb)} rg ${nums(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])} re f\n`;
+  }
+  appearance += `BT /F1 ${fmt(size)} Tf ${nums(r, g, b)} rg${spacing ? ` ${fmt(spacing)} Tc` : ""}\n`;
+  const positions = lines.map((_, index) => ({
+    x: annotation.x + alignOffset(format.align, width, widths[index]),
+    baseline: lineBaseline(annotation.y, size, index, format.lineHeight),
+  }));
   lines.forEach((line, index) => {
-    const baseline = lineBaseline(annotation.y, size, index);
-    appearance += `1 0 0 1 ${nums(annotation.x, baseline)} Tm ${font.encodeText(line).toString()} Tj\n`;
+    const { x, baseline } = positions[index];
+    appearance += `1 0 0 1 ${nums(x, baseline)} Tm ${font.encodeText(line).toString()} Tj\n`;
   });
   appearance += "ET\n";
+  const decorations = lines.flatMap((_, index) =>
+    decorationLines(format, positions[index].x, positions[index].baseline, widths[index], size),
+  );
+  if (decorations.length) {
+    appearance += `${nums(r, g, b)} RG\n`;
+    for (const [x1, x2, y, thickness] of decorations) {
+      appearance += `${fmt(thickness)} w ${nums(x1, y)} m ${nums(x2, y)} l S\n`;
+    }
+  }
   return {
     subtype: "FreeText",
-    rect: [annotation.x - 1, annotation.y - height - 1, annotation.x + width + 2, annotation.y + 1],
+    rect,
     appearance,
-    resources: { Font: { Helv: font.ref } },
+    resources: { Font: { F1: font.ref } },
     extra: {
       Contents: PDFHexString.fromText(annotation.text),
-      DA: PDFString.of(`/Helv ${fmt(size)} Tf ${nums(r, g, b)} rg`),
+      DA: PDFString.of(`/F1 ${fmt(size)} Tf ${nums(r, g, b)} rg`),
+      Q: format.align === "center" ? 1 : format.align === "right" ? 2 : 0,
       BS: { W: 0 },
     },
   };
@@ -297,36 +426,91 @@ function isolateContent(doc: PDFDocument, page: PDFPage) {
   page.node.wrapContentStreams(start, end);
 }
 
+/** The cover picture of a text edit embedded in the document, or null when it has none. */
+async function coverPicture(page: PDFPage, dataUrl: string | undefined) {
+  if (!dataUrl?.startsWith("data:image/png;base64,")) return null;
+  try {
+    return await page.doc.embedPng(dataUrl);
+  } catch {
+    return null;
+  }
+}
+
 async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
+  const format = textFormat(annotation);
   const [x1, y1, x2, y2] = annotation.cover;
-  page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(1, 1, 1) });
+  const cover = await coverPicture(page, annotation.coverImage);
+  if (cover) {
+    // The page behind the old text with the letters painted out (gradients, pictures).
+    page.drawImage(cover, { x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+  } else {
+    const [br, bg, bb] = hexToRgb(format.background ?? "#ffffff");
+    page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
+  }
   const text = textLines(annotation.text).join(" ");
   if (!text) return;
-  const font = await fonts.get(annotation.font);
+  const font = await fonts.forFormat(format);
   const [r, g, b] = hexToRgb(annotation.color);
-  page.drawText(encodableText(font, text), {
+  const encodable = encodableText(font, text);
+  const size = annotation.fontSize;
+  const spacing = format.letterSpacing;
+  const natural = (value: string) =>
+    font.widthOfTextAtSize(value, size) + spacing * [...value].length;
+  // The standard font takes the same room as the PDF's own font did.
+  const stretch = fitScale(
+    annotation.fitWidth,
+    natural(encodableText(font, annotation.originalText ?? text)),
+  );
+  page.pushOperators(pushGraphicsState());
+  if (spacing) page.pushOperators(setCharacterSpacing(spacing));
+  if (stretch !== 1) {
+    page.pushOperators(
+      PDFOperator.of(PDFOperatorNames.SetTextHorizontalScaling, [
+        PDFNumber.of(Math.round(stretch * 1000) / 10),
+      ]),
+    );
+  }
+  page.drawText(encodable, {
     x: annotation.x,
     y: annotation.baseline,
-    size: annotation.fontSize,
+    size,
     font,
     color: rgb(r, g, b),
   });
+  page.pushOperators(popGraphicsState());
+  const width = natural(encodable) * stretch;
+  for (const [lx1, lx2, y, thickness] of decorationLines(
+    format,
+    annotation.x,
+    annotation.baseline,
+    width,
+    annotation.fontSize,
+  )) {
+    page.drawLine({
+      start: { x: lx1, y },
+      end: { x: lx2, y },
+      thickness,
+      color: rgb(r, g, b),
+    });
+  }
 }
 
 /**
  * Write annotations into the PDF. Highlights, shapes, ink, text boxes and notes become standard
  * PDF annotations (with appearances, so every viewer shows them and other editors can change
- * them). Text edits are drawn into the page content: a white box over the old text and the new
- * text on top. The old text is covered, not removed, so it can still be selected or extracted.
+ * them). Text edits are drawn into the page content: a box in the page's background colour over the
+ * old text and the new text on top. The old text is covered, not removed, so it can still be selected or extracted.
  */
 export async function applyAnnotations(
   bytes: Uint8Array,
   annotations: Annotation[],
+  /** Installed fonts used by text, from loadAnnotationFonts (main thread only). */
+  fontFiles: FontFiles = {},
 ): Promise<Uint8Array> {
   if (annotations.length === 0) return bytes;
   const doc = await loadSource(bytes);
   const pages = doc.getPages();
-  const fonts = new FontCache(doc);
+  const fonts = new FontCache(doc, fontFiles);
   const isolated = new Set<number>();
 
   for (const annotation of annotations) {
@@ -355,7 +539,7 @@ export async function applyAnnotations(
         break;
       case "text":
         if (annotation.text.trim()) {
-          const font = await fonts.get("sans");
+          const font = await fonts.forFormat(textFormat(annotation));
           addAnnotation(doc, page, annotation.id, annotation.color, freeText(annotation, font));
         }
         break;

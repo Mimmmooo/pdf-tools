@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getInitialDarkMode } from "../src/theme";
-import { isPdfFile, isPdfPath } from "../src/pdfFiles";
+import { getInitialDarkMode } from "../src/lib/theme";
+import { isPdfFile, isPdfPath } from "../src/lib/pdf/pdfFiles";
 
 describe("getInitialDarkMode", () => {
   it("uses the saved dark preference", () => {

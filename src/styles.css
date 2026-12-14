@@ -407,6 +407,7 @@ footer {
 }
 
 .viewer-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -423,31 +424,6 @@ footer {
 
 .dark .viewer-sidebar {
   border-color: #263247;
-}
-
-.sidebar-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 8px;
-}
-
-.sidebar-tabs button {
-  flex: 1;
-  padding: 6px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font-size: 13px;
-}
-
-.sidebar-tabs button[aria-selected="true"] {
-  background: #e8edf6;
-  font-weight: 600;
-}
-
-.dark .sidebar-tabs button[aria-selected="true"] {
-  background: #223049;
 }
 
 .thumbnail-list {
@@ -540,78 +516,6 @@ footer {
   place-items: center;
   color: #b91c1c;
   font-size: 13px;
-}
-
-.search-panel {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  padding: 0 8px;
-}
-
-.search-form {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-}
-
-.dark .search-form {
-  border-color: #475569;
-}
-
-.search-form input {
-  flex: 1;
-  width: 100%;
-  min-width: 0;
-  padding: 7px 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-}
-
-.search-status {
-  margin: 8px 4px;
-  font-size: 12px;
-}
-
-.search-results {
-  overflow-y: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.search-results button {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: left;
-}
-
-.search-results button:hover {
-  background: #e8edf6;
-}
-
-.dark .search-results button:hover {
-  background: #223049;
-}
-
-.search-results span {
-  color: #64748b;
-  line-height: 1.4;
 }
 
 .password-prompt {
@@ -968,6 +872,85 @@ footer {
 
 .dark .edit-select select {
   border-color: #475569;
+}
+
+.text-format {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.text-format .tool-button {
+  min-width: 28px;
+  height: 28px;
+}
+
+.text-format .edit-select select,
+.size-stepper select {
+  color: var(--ink, #172033);
+}
+
+.size-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.size-stepper select {
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.dark .size-stepper select {
+  border-color: #475569;
+}
+
+.format-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: #cbd5e1;
+}
+
+.dark .format-divider {
+  background: #334155;
+}
+
+.format-label {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.color-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.color-swatch.is-none {
+  background:
+    linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      #e5484d calc(50% - 1px),
+      #e5484d calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    #ffffff;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .edit-hint {
@@ -1754,17 +1737,6 @@ footer {
   background: var(--glass);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-}
-
-.sidebar-tabs button {
-  border-radius: var(--radius-s);
-  color: var(--ink-soft);
-}
-
-.sidebar-tabs button[aria-selected="true"],
-.dark .sidebar-tabs button[aria-selected="true"] {
-  background: rgb(91 91 240 / 0.12);
-  color: var(--iris-strong);
 }
 
 .thumbnail-frame canvas {
@@ -2558,4 +2530,238 @@ footer {
   font-family: -apple-system, system-ui, sans-serif;
   font-size: 11px;
   transform: translateX(-50%);
+}
+
+/* ---------- Search ---------- */
+
+/* Floating button in the top-right corner; it fades while idle and comes back on hover. */
+.search-fab {
+  position: absolute;
+  top: 14px;
+  right: 22px;
+  z-index: 20;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid var(--glass-border, #e2e8f0);
+  border-radius: 50%;
+  background: var(--glass-strong, #ffffff);
+  color: var(--ink, #172033);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0.18;
+  transition:
+    opacity 400ms ease,
+    transform 200ms var(--ease-out, ease);
+}
+
+.search-fab.is-awake,
+.search-fab:hover,
+.search-fab:focus-visible {
+  opacity: 1;
+}
+
+.search-fab:hover {
+  transform: scale(1.06);
+}
+
+.search-popover {
+  position: absolute;
+  top: 12px;
+  right: 22px;
+  z-index: 20;
+  display: flex;
+  width: min(440px, calc(100% - 44px));
+  max-height: calc(100% - 24px);
+  flex-direction: column;
+  border: 1px solid var(--glass-border, #e2e8f0);
+  border-radius: var(--radius-m, 12px);
+  background: var(--glass-strong, #ffffff);
+  box-shadow: var(--shadow-lift);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: search-pop 180ms var(--ease-out, ease);
+}
+
+@keyframes search-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 12px;
+  color: var(--ink-soft, #64748b);
+}
+
+.search-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink, inherit);
+  font: inherit;
+  font-size: 14px;
+}
+
+.search-count {
+  min-width: 48px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.search-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px 8px;
+  font-size: 12px;
+  color: var(--ink-faint, #64748b);
+}
+
+.search-hits {
+  max-height: min(360px, 55vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 6px 6px;
+  border-top: 1px solid var(--mist, #e2e8f0);
+  list-style: none;
+}
+
+.search-hits button {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-s, 8px);
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.search-hits button:hover {
+  background: rgb(91 91 240 / 0.08);
+}
+
+.search-hits button.is-active {
+  background: rgb(91 91 240 / 0.14);
+}
+
+.search-hit-where {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--iris-strong, #4747d8);
+}
+
+.search-hit-text {
+  overflow: hidden;
+  color: var(--ink-soft, #475569);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-hit-text mark {
+  border-radius: 3px;
+  background: #ffe066;
+  color: #1f2937;
+  padding: 0 1px;
+}
+
+.search-more {
+  padding: 8px 9px;
+  font-size: 12px;
+  color: var(--ink-faint, #64748b);
+}
+
+.search-highlights {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.search-highlights span {
+  position: absolute;
+  border-radius: 2px;
+  background: rgb(255 214 0 / 0.38);
+  mix-blend-mode: multiply;
+}
+
+.search-highlights span.is-active {
+  background: rgb(255 140 0 / 0.55);
+  box-shadow: 0 0 0 2px rgb(255 140 0 / 0.75);
+  animation: search-hit-pulse 900ms ease 1;
+}
+
+@keyframes search-hit-pulse {
+  0% {
+    box-shadow: 0 0 0 8px rgb(255 140 0 / 0.35);
+  }
+}
+
+/* Font menu: wide enough for long names, never wider than the ribbon. */
+.font-picker select {
+  width: 190px;
+  max-width: 40vw;
+  text-overflow: ellipsis;
+}
+
+/* Small button at the right end of the Edit ribbon that folds it to one slim row. */
+.ribbon-toggle {
+  min-width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 50%;
+  color: var(--ink-faint, #64748b);
+  opacity: 0.75;
+  transition:
+    opacity 200ms ease,
+    background-color 200ms ease;
+}
+
+.ribbon-toggle:hover,
+.ribbon-toggle:focus-visible {
+  opacity: 1;
+}
+
+.edit-toolbar.is-collapsed {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  animation: ribbon-fold 200ms var(--ease-out, ease);
+}
+
+.ribbon-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-faint, #64748b);
+}
+
+@keyframes ribbon-fold {
+  from {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edit-toolbar.is-collapsed {
+    animation: none;
+  }
 }

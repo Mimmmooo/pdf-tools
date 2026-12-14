@@ -9,6 +9,32 @@ export type Box = [number, number, number, number];
 export type Point = [number, number];
 
 export type FontFamily = "sans" | "serif" | "mono";
+export type TextAlign = "left" | "center" | "right";
+
+/**
+ * Character and paragraph formatting of added or replaced text. Every field is optional on the
+ * annotations so documents edited with older versions keep working; `textFormat` fills defaults.
+ */
+export interface TextFormatting {
+  /** Standard font family; also the fallback when `fontFace` is not installed. */
+  font?: FontFamily;
+  /** An installed font family (such as "Georgia"), embedded into the PDF when saved. */
+  fontFace?: string | null;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  /** Alignment of the lines of an added text box. */
+  align?: TextAlign;
+  /** Fill behind the text as #rrggbb; null or missing for none (added text) or white (edits). */
+  background?: string | null;
+  /** Distance between lines of an added text box, as a multiple of the font size. */
+  lineHeight?: number;
+  /** Extra space after each character, in points (negative is tighter). */
+  letterSpacing?: number;
+}
+
+export type TextFormat = Required<TextFormatting>;
 
 interface AnnotationBase {
   id: string;
@@ -38,7 +64,7 @@ export interface ShapeAnnotation extends AnnotationBase {
   width: number;
 }
 
-export interface TextAnnotation extends AnnotationBase {
+export interface TextAnnotation extends AnnotationBase, TextFormatting {
   kind: "text";
   /** Left edge. */
   x: number;
@@ -59,18 +85,27 @@ export interface NoteAnnotation extends AnnotationBase {
 }
 
 /**
- * Replacement text: a white box covers the original text and the new text is drawn on top.
- * This is written into the page content when saved, not as a comment.
+ * Replacement text: a box in the page's own background colour covers the original text and
+ * the new text is drawn on top in the original's font style, size and colour. This is written
+ * into the page content when saved, not as a comment.
  */
-export interface TextEditAnnotation extends AnnotationBase {
+export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   kind: "textEdit";
-  /** Area covered with white. */
+  /** Area covered with `background` (white when missing). */
   cover: Box;
   x: number;
   baseline: number;
   fontSize: number;
   font: FontFamily;
   text: string;
+  /**
+   * A picture of the page behind the old text with the letters painted out, as a PNG data URL.
+   * Used instead of a flat colour when the text sits on a gradient or picture (slides).
+   */
+  coverImage?: string;
+  /** Width of the original text in points, and the original text, so new text can be fitted. */
+  fitWidth?: number;
+  originalText?: string;
 }
 
 export type Annotation =
@@ -82,6 +117,50 @@ export type Annotation =
   | TextEditAnnotation;
 
 export type AnnotationKind = Annotation["kind"];
+
+/** The formatting of added or replaced text, with defaults for missing fields. */
+export function textFormat(annotation: TextAnnotation | TextEditAnnotation): TextFormat {
+  return {
+    font: annotation.font ?? "sans",
+    fontFace: annotation.fontFace ?? null,
+    bold: annotation.bold ?? false,
+    italic: annotation.italic ?? false,
+    underline: annotation.underline ?? false,
+    strike: annotation.strike ?? false,
+    align: annotation.kind === "text" ? (annotation.align ?? "left") : "left",
+    lineHeight: annotation.kind === "text" ? (annotation.lineHeight ?? LINE_HEIGHT) : LINE_HEIGHT,
+    letterSpacing: annotation.letterSpacing ?? 0,
+    background:
+      annotation.kind === "textEdit"
+        ? (annotation.background ?? "#ffffff")
+        : (annotation.background ?? null),
+  };
+}
+
+/** CSS font list for a format: the installed font first, then the standard one. */
+export function cssFontStack(format: Pick<TextFormat, "font"> & { fontFace?: string | null }) {
+  const standard = cssFontFamily(format.font);
+  return format.fontFace ? `"${format.fontFace.replace(/["\\]/g, "")}", ${standard}` : standard;
+}
+
+/** Key of an installed font file for a family and style (see FontFiles). */
+export function fontFileKey(face: string, bold: boolean, italic: boolean): string {
+  return `${face}|${bold ? 1 : 0}|${italic ? 1 : 0}`;
+}
+
+/** Installed font files to embed when saving, by fontFileKey. */
+export type FontFiles = Record<string, { bytes: Uint8Array; subset: boolean }>;
+
+/** CSS font-weight / font-style / text-decoration for a format. */
+export function cssTextStyle(format: TextFormat) {
+  const decorations = [format.underline && "underline", format.strike && "line-through"];
+  return {
+    fontFamily: cssFontStack(format),
+    fontWeight: format.bold ? 700 : 400,
+    fontStyle: format.italic ? "italic" : "normal",
+    textDecoration: decorations.filter(Boolean).join(" ") || "none",
+  } as const;
+}
 
 /** Size of a sticky-note icon, in points. */
 export const NOTE_SIZE = 20;
@@ -121,8 +200,23 @@ export function textLines(text: string): string[] {
 }
 
 /** Baseline of line `index` of added text whose top edge is `top`. */
-export function lineBaseline(top: number, fontSize: number, index: number): number {
-  return top - fontSize * (ASCENT + LINE_HEIGHT * index);
+export function lineBaseline(
+  top: number,
+  fontSize: number,
+  index: number,
+  lineHeight = LINE_HEIGHT,
+): number {
+  return top - fontSize * (ASCENT + lineHeight * index);
+}
+
+/**
+ * Horizontal scale that makes replaced text as wide as the original was, so a standard font
+ * standing in for the PDF's own font takes the same room. `naturalWidth` is the original text's
+ * width in the replacement font. Kept between 0.7 and 1.3 so letters never look distorted.
+ */
+export function fitScale(fitWidth: number | undefined, naturalWidth: number): number {
+  if (!fitWidth || !(naturalWidth > 0)) return 1;
+  return Math.max(0.7, Math.min(1.3, fitWidth / naturalWidth));
 }
 
 /** Length of the arrow head for a line of the given width. */
@@ -177,7 +271,7 @@ export function annotationBounds(annotation: Annotation): Box {
     }
     case "text": {
       const lines = textLines(annotation.text).length;
-      const height = annotation.fontSize * LINE_HEIGHT * lines;
+      const height = annotation.fontSize * (annotation.lineHeight ?? LINE_HEIGHT) * lines;
       return [annotation.x, annotation.y - height, annotation.x + annotation.width, annotation.y];
     }
     case "note":
@@ -390,4 +484,43 @@ export function fontFamilyFromCss(family: string | undefined): FontFamily {
   if (/sans/i.test(family)) return "sans";
   if (/serif/i.test(family)) return "serif";
   return "sans";
+}
+
+export interface DetectedFont {
+  family: FontFamily;
+  bold: boolean;
+  italic: boolean;
+}
+
+const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucida ?console|andale|cousine/i;
+const SERIF_NAME =
+  /times|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|caladea|tinos|gelasio|cormorant|libre ?baskerville|serif/i;
+
+/** Common sans-serif fonts, including the open fonts LibreOffice uses in place of Office ones. */
+const SANS_NAME =
+  /arial|helvetica|calibri|carlito|aptos|verdana|tahoma|segoe|roboto|inter|lato|montserrat|arimo|liberation ?sans|dejavu ?sans|noto ?sans|open ?sans|source ?sans|poppins|nunito|raleway|ubuntu|futura|avenir|gill ?sans|century ?gothic|trebuchet|candara|corbel|franklin|myriad|frutiger|univers|sf ?pro|san ?francisco|lucida ?grande|lucida ?sans/i;
+
+/**
+ * Font family and style of PDF text, from the embedded font's name (such as
+ * "ABCDEF+Georgia-BoldItalic") and the generic family pdf.js reports. Text replaced in Edit mode
+ * is drawn with the closest standard font in the same style.
+ */
+export function detectFont(
+  name: string | undefined,
+  cssFamily: string | undefined,
+  flags: { bold?: boolean; black?: boolean; italic?: boolean } = {},
+): DetectedFont {
+  const clean = (name ?? "").replace(/^[A-Z]{6}\+/, "");
+  let family: FontFamily;
+  if (!clean) family = fontFamilyFromCss(cssFamily);
+  else if (MONO_NAME.test(clean)) family = "mono";
+  else if (/sans/i.test(clean)) family = "sans";
+  else if (SERIF_NAME.test(clean)) family = "serif";
+  else if (SANS_NAME.test(clean)) family = "sans";
+  else family = fontFamilyFromCss(cssFamily);
+  return {
+    family,
+    bold: Boolean(flags.bold || flags.black) || /bold|black|heavy|semibold|demi/i.test(clean),
+    italic: Boolean(flags.italic) || /italic|oblique/i.test(clean),
+  };
 }

@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { fileNameFromPath, isPdfFile, looksLikePdf } from "../pdfFiles";
+import { fileNameFromPath, isPdfFile, looksLikePdf } from "./pdf/pdfFiles";
 import { logInfo } from "./log";
 
 /** A file loaded into memory, with its path when it came from the desktop. */
