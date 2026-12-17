@@ -23,6 +23,7 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [rustls](https://github.com/rustls/rustls) (Rust) | Secure connections for updates | Apache-2.0, ISC or MIT |
 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) (Rust) | Checking the signature of updates | MIT |
 | [sha2](https://github.com/RustCrypto/hashes) (Rust) | Checking the LibreOffice download | MIT or Apache-2.0 |
+| [msi](https://github.com/mdsteele/rust-msi) and [cab](https://github.com/mdsteele/rust-cab) (Rust, Windows only) | Adding LibreOffice on Windows | MIT |
 | [objc2](https://github.com/madsmtm/objc2) (Rust) | Changing the Dock icon | MIT (some parts Zlib or Apache-2.0) |
 | [serde](https://serde.rs/) and serde_json (Rust) | Passing data to the interface | MIT or Apache-2.0 |
 
@@ -30,9 +31,9 @@ PDF Studio does not ship any fonts of its own beyond the 12 standard PDF fonts e
 
 ### About LibreOffice
 
-The PDF Studio installer includes an unmodified official build of LibreOffice, and the app can download the same build later. It comes from [download.documentfoundation.org](https://download.documentfoundation.org/libreoffice/stable/) and checked against its published SHA-256. On Windows and Linux, to keep the download small, the help files, galleries, extensions and most interface translations are left out; nothing else is changed.
+The Mac installer of PDF Studio includes an unmodified official build of LibreOffice, and the app can download the same version on every system. It comes from [download.documentfoundation.org](https://download.documentfoundation.org/libreoffice/stable/) and checked against its published SHA-256.
 
-LibreOffice's own license and credits files are included inside the bundled copy (on a Mac: `/Library/Application Support/PDF Studio/converter`). The complete source code of LibreOffice is available from [libreoffice.org](https://www.libreoffice.org/about-us/source-code/). LibreOffice is a trademark of The Document Foundation; PDF Studio is not affiliated with or endorsed by The Document Foundation.
+LibreOffice's own license and credits files are included inside that copy (the `converter` folder in `/Library/Application Support/PDF Studio` or in the app's data folder). The complete source code of LibreOffice is available from [libreoffice.org](https://www.libreoffice.org/about-us/source-code/). LibreOffice is a trademark of The Document Foundation; PDF Studio is not affiliated with or endorsed by The Document Foundation.
 
 ## Used only to build and test
 

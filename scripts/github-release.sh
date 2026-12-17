@@ -21,8 +21,13 @@ if [[ -z "$release" ]]; then
     const fs=require('fs');
     console.log(JSON.stringify({tag_name:process.env.TAG,name:process.env.TITLE,
       body:fs.readFileSync(process.env.NOTES,'utf8'),draft:false,prerelease:false,make_latest:'false'}))")"
-  release="$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body")"
-  echo "Created release $tag"
+  if release="$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body")"; then
+    echo "Created release $tag"
+  else
+    # The job of another system created it at the same moment.
+    sleep 5
+    release="$(curl -fsS --retry 5 --retry-all-errors "${auth[@]}" "$api/releases/tags/$tag")"
+  fi
 fi
 id="$(printf '%s' "$release" | json 'v.id')"
 

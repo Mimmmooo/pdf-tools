@@ -91,7 +91,7 @@ The coloured circles next to the tools set the colour of the current tool. Click
 
 With **Add text** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
 
-- **Font**: every font installed on your Mac (Arial, Georgia, Avenir, Futura… and any font you added yourself), plus the three standard PDF fonts: sans serif (Helvetica), serif (Times) and monospace (Courier). The letters you use from an installed font are embedded in the PDF when you save, so it looks the same on other computers.
+- **Font**: every font installed on your computer (Arial, Georgia, Avenir, Futura… and any font you added yourself), plus the three standard PDF fonts: sans serif (Helvetica), serif (Times) and monospace (Courier). The letters you use from an installed font are embedded in the PDF when you save, so it looks the same on other computers.
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
 - **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
@@ -99,7 +99,7 @@ With **Add text** or **Edit existing text**, or when a text item is selected, th
 - **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
 - **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
 
-Replaced text uses the PDF's own font when that font is installed on your Mac (for example Georgia or Arial); otherwise it uses the closest standard font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
+Replaced text uses the PDF's own font when that font is installed on your computer (for example Georgia or Arial); otherwise it uses the closest standard font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
 
 Changes apply straight away to the text you are typing or the selected text item.
 
@@ -203,9 +203,9 @@ Click **Convert** at the top. Each tile is one conversion. Click a tile, add you
 
 ### Without LibreOffice
 
-Word, PowerPoint and Excel conversions use LibreOffice, which is part of the full installation. If you left it out, those tiles are blurred and say **Needs LibreOffice**. Click one to:
+Word, PowerPoint and Excel conversions use LibreOffice, which is part of the full Mac installation and an extra on Windows and Linux. Without it, those tiles are blurred and say **Needs LibreOffice**. Click one to:
 
-- **Install LibreOffice.** It is a 300 MB download that you only do once. You can keep working, or press **Stop** and continue later from the same point.
+- **Install LibreOffice.** It is a 220 to 380 MB download, depending on your system, that you only do once. You can keep working, or press **Stop** and continue later from the same point.
 - **Use basic.** A simpler conversion that works right away:
 
 | Tile | Basic conversion |
@@ -249,9 +249,9 @@ When you quit with unsaved changes, PDF Studio asks whether to save them first.
 
 ## Themes, preferences and updates
 
-Click the **?** button at the top right (or press ⌘ , for preferences).
+Click the **?** button at the top right (or press Ctrl/⌘ + , for preferences).
 
-**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the Dock icon while PDF Studio is open.
+**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the icon in the Dock or taskbar while PDF Studio is open, where the system allows it.
 
 **Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen.
 
@@ -264,13 +264,17 @@ Click the **?** button at the top right (or press ⌘ , for preferences).
 | **Install automatically** | The update is downloaded and then installed when you quit. |
 | **Off** | PDF Studio never checks. **Check now** still works. |
 
-PDF Studio asks about unsaved changes before it restarts for an update. Your Mac then asks for your password, because the app is protected against being deleted by accident.
+PDF Studio asks about unsaved changes before it restarts for an update. A Mac, and Ubuntu with the `.deb`, then ask for your password, because the app belongs to the system there.
 
 ---
 
 ## Uninstalling
 
-Open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. Choose whether to keep your settings. The app and the LibreOffice that came with it are removed; your PDFs, and a LibreOffice you installed yourself, are not touched.
+**On a Mac,** open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. Choose whether to keep your settings. The app and the LibreOffice that came with it are removed; your PDFs, and a LibreOffice you installed yourself, are not touched.
+
+**On Windows,** use **?** → **Preferences** → **Uninstall…**, or Windows **Settings → Apps**. Tick **Delete the application data** to also remove your settings and the LibreOffice that PDF Studio downloaded.
+
+**On Ubuntu,** run `sudo apt remove pdf-studio`. To remove the LibreOffice that PDF Studio downloaded, first use **?** → **Preferences** → **Document converter** → **Remove**. An `.AppImage` is just a file: delete it.
 
 ---
 
@@ -310,6 +314,12 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 **macOS won't open the installer.**
 It isn't signed with a paid Apple certificate yet. Try to open it once, then go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+
+**Windows warns about the installer.**
+It isn't signed with a paid certificate yet. Choose **More info**, then **Run anyway**.
+
+**The AppImage doesn't open on Ubuntu.**
+Make it executable (right-click → **Properties** → **Executable as Program**). If it still doesn't open, install the `.deb` instead.
 
 **The LibreOffice download stops.**
 Check your connection and click **Try again**. It continues where it stopped.

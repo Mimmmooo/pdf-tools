@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { currentSystem } from "./changelog";
 import { fileNameFromPath, isPdfFile, looksLikePdf } from "./pdf/pdfFiles";
 import { logInfo } from "./log";
 
@@ -136,6 +137,13 @@ export async function getLaunchPdfPaths(): Promise<string[]> {
   return invoke<string[]>("launch_pdf_paths");
 }
 
+/** The path with the first extension added, unless it already ends in one of them. */
+export function withExtension(path: string, extensions: string[]): string {
+  const lower = path.toLowerCase();
+  const there = extensions.some((extension) => lower.endsWith(`.${extension.toLowerCase()}`));
+  return there || extensions.length === 0 ? path : `${path}.${extensions[0]}`;
+}
+
 /**
  * Ask where to save and write the bytes. On the desktop the native Save dialog
  * is used and the file is written atomically; in a browser it is downloaded.
@@ -152,7 +160,17 @@ export async function saveBytes(
   }
 
   logInfo(`Save dialog opening for "${suggestedName}" (${bytes.byteLength} bytes)`);
-  const path = await save({ defaultPath: suggestedName, filters: [filter] });
+  let path = await save({ defaultPath: suggestedName, filters: [filter] });
+  // The Linux dialog does not add the extension. Adding it here skips the dialog's "Replace this
+  // file?" question, so when that file exists the dialog opens again with the complete name.
+  while (path && currentSystem() === "Linux") {
+    const complete = withExtension(path, filter.extensions);
+    if (complete === path || !(await invoke<boolean>("file_exists", { path: complete }))) {
+      path = complete;
+      break;
+    }
+    path = await save({ defaultPath: complete, filters: [filter] });
+  }
   if (!path) {
     logInfo("Save dialog cancelled");
     return null;
@@ -196,7 +214,9 @@ export async function downloadUpdate(
   await invoke("download_update", { onProgress: channel });
 }
 
-export const installUpdate = (): Promise<void> => invoke("install_update");
+/** On Windows the installer closes the app, and opens the new version when `restart` is true. */
+export const installUpdate = (restart: boolean): Promise<void> =>
+  invoke("install_update", { restart });
 
 export const restartApp = (): Promise<void> => invoke("restart_app");
 

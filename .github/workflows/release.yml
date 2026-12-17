@@ -23,9 +23,6 @@ jobs:
           echo "Building for: $systems"
           echo "systems=$systems" >> "$GITHUB_OUTPUT"
 
-  # Windows and Linux releases are paused while the app is finished on macOS. To bring them
-  # back, restore the Windows/Ubuntu entries from git history (v0.3.0) next to these two,
-  # with a condition like the one below, and add the system to BUILT in update-manifest.mjs.
   publish:
     needs: plan
     if: contains(needs.plan.outputs.systems, 'macOS')
@@ -110,10 +107,100 @@ jobs:
           scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
             "$RUNNER_TEMP/release.md" "$bundle"/pkg/*.pkg "$bundle"/update/*
 
+  # The Windows and Linux packages leave LibreOffice out; the app adds it when asked.
+  publish-linux:
+    needs: plan
+    if: contains(needs.plan.outputs.systems, 'Linux')
+    name: publish (linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file
+      - run: npm install
+      - name: Check that the tag matches the app version
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
+            exit 1
+          fi
+      - run: npm test
+      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      - name: Build the signed installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY repository secret is missing."
+            exit 1
+          fi
+          npm run tauri -- build --ci --bundles deb,appimage --config src-tauri/tauri.updater.conf.json
+      - name: Publish
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/update-manifest.mjs notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release.md"
+          bundle="src-tauri/target/release/bundle"
+          scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/release.md" "$bundle"/deb/*.deb{,.sig} \
+            "$bundle"/appimage/*.AppImage{,.sig}
+
+  publish-windows:
+    needs: plan
+    if: contains(needs.plan.outputs.systems, 'Windows')
+    name: publish (windows)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install
+      - name: Check that the tag matches the app version
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
+            exit 1
+          fi
+      - run: npm test
+      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      - name: Build the signed installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY repository secret is missing."
+            exit 1
+          fi
+          npm run tauri -- build --ci --bundles nsis --config src-tauri/tauri.updater.conf.json
+      - name: Publish
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/update-manifest.mjs notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release.md"
+          bundle="src-tauri/target/release/bundle"
+          scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/release.md" "$bundle"/nsis/*-setup.exe{,.sig}
+
   # Runs once every build is uploaded: adds the unchanged apps of the other systems and the update
   # manifests, then marks the release as the latest one, which is when installed apps see it.
   offer-update:
-    needs: [plan, publish]
+    needs: [plan, publish, publish-linux, publish-windows]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: self-hosted
     steps:
