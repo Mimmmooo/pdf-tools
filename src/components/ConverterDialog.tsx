@@ -60,7 +60,7 @@ export default function ConverterDialog() {
               </div>
             </div>
             {downloadSize === null ? (
-              <p>It can be added in the PDF Studio app for Mac.</p>
+              <p>Install LibreOffice on this computer, then open PDF Studio again.</p>
             ) : (
               <p>
                 It is free and works offline. The download is {formatMegabytes(downloadSize)} and

@@ -1,6 +1,7 @@
 name: Office bundle check
-# Builds the installers with LibreOffice (as a release does, without publishing) and checks that
-# their LibreOffice converts a file. Runs for converter branches and on demand.
+# Builds the Mac installers with LibreOffice (as a release does, without publishing) and checks that
+# their LibreOffice converts a file. On Windows and Linux, checks that the app can add LibreOffice
+# by itself. Runs for converter branches and on demand.
 on:
   push:
     branches: ["feat/converter**", "fix/mac-release"]
@@ -12,7 +13,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   bundle:
-    # Windows and Linux are paused for now (see release.yml).
     strategy:
       fail-fast: false
       matrix:
@@ -54,3 +54,34 @@ jobs:
         run: >-
           scripts/smoke-test-office.sh "${{ matrix.office }}"
           "src-tauri/target/${{ matrix.target }}/release/bundle/pkg"
+
+  add-in-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - office: linux-x86_64
+            runner: ubuntu-24.04
+          - office: windows-x86_64
+            runner: windows-2025
+    name: add in app (${{ matrix.office }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file
+      - run: npm install
+      - run: npm run build
+      - name: Download LibreOffice
+        shell: bash
+        run: LIBREOFFICE_CACHE=office-package scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
+      - name: Add it like the app does, and convert a file
+        shell: bash
+        run: |
+          export PDF_STUDIO_TEST_PACKAGE="$(node -p "require('path').resolve('office-package', require('fs').readdirSync('office-package')[0])")"
+          cargo test --release --manifest-path src-tauri/Cargo.toml -- --ignored --nocapture

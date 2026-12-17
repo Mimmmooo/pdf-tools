@@ -1,15 +1,16 @@
 //! Document conversion with LibreOffice, run headless as a separate process.
 //!
-//! On Macs the installer puts LibreOffice next to the app's shared files, or the app downloads
-//! it (see `converter.rs`); on Windows and Linux it ships inside the app. Without either, a
-//! LibreOffice installed on the computer is used. Everything here is plain `std`
-//! so it can be unit-tested without a window.
+//! The Mac installer puts LibreOffice next to the app's shared files, and on every system the app
+//! can download it (see `converter.rs`). Without either, a LibreOffice installed on the computer
+//! is used. Everything here is plain `std` so it can be unit-tested without a window.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::system;
 
 /// A conversion that takes longer than this is stopped.
 pub const CONVERSION_TIMEOUT: Duration = Duration::from_secs(240);
@@ -63,7 +64,7 @@ pub fn is_convertible_input(path: &Path) -> bool {
 pub const SHARED_CONVERTER: &str = "/Library/Application Support/PDF Studio/converter";
 
 /// The program inside a folder that holds PDF Studio's own copy of LibreOffice.
-fn soffice_in(folder: &Path) -> PathBuf {
+pub fn soffice_in(folder: &Path) -> PathBuf {
     if cfg!(target_os = "windows") {
         folder.join("program").join("soffice.exe")
     } else if cfg!(target_os = "macos") {
@@ -98,7 +99,7 @@ fn system_candidates() -> Vec<PathBuf> {
     } else {
         candidates.push(PathBuf::from("/usr/lib/libreoffice/program/soffice"));
         candidates.push(PathBuf::from("/usr/bin/soffice"));
-        candidates.push(PathBuf::from("/snap/bin/libreoffice"));
+        // Not the Snap package: it may not read the folders that conversions run in.
         if let Ok(entries) = fs::read_dir("/opt") {
             let mut found: Vec<PathBuf> = entries
                 .flatten()
@@ -194,7 +195,7 @@ pub fn convert(
     timeout: Duration,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(out_dir)?;
-    let mut command = Command::new(soffice);
+    let mut command = system::command(soffice);
     command
         .arg(format!("-env:UserInstallation={}", file_url(profile)))
         .args([
@@ -230,18 +231,6 @@ pub fn convert(
         .arg(out_dir)
         .arg(input)
         .stdin(Stdio::null())
-        // LibreOffice brings its own libraries; settings that the AppImage launcher points at
-        // the app's bundled GTK/Python must not leak into it.
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("LD_PRELOAD")
-        .env_remove("PYTHONHOME")
-        .env_remove("PYTHONPATH")
-        .env_remove("GIO_MODULE_DIR")
-        .env_remove("GDK_PIXBUF_MODULE_FILE")
-        .env_remove("GTK_PATH")
-        .env_remove("GTK_DATA_PREFIX")
-        .env_remove("GTK_EXE_PREFIX")
-        .env_remove("GSETTINGS_SCHEMA_DIR")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 

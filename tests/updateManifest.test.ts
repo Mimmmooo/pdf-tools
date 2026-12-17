@@ -74,11 +74,12 @@ afterAll(() => {
 });
 
 describe("update-manifest.mjs", () => {
-  it("says which systems a version is for, and refuses one that is not built", async () => {
-    expect((await run("node", [SCRIPT, "systems", "1.0.2"], { env })).stdout.trim()).toBe("macOS");
-    await expect(run("node", [SCRIPT, "systems", "1.0.3"], { env })).rejects.toMatchObject({
-      stderr: expect.stringContaining("Windows") as string,
-    });
+  it("says which systems a version is for", async () => {
+    const systems = async (version: string) =>
+      (await run("node", [SCRIPT, "systems", version], { env })).stdout.trim();
+    expect(await systems("1.0.2")).toBe("macOS");
+    expect(await systems("1.0.3")).toBe("Windows");
+    expect(await systems("1.0.0")).toBe("macOS Windows Linux");
   });
 
   it("keeps the previous app for a system that did not change", async () => {

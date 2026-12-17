@@ -4,6 +4,7 @@ mod files;
 mod fonts;
 mod links;
 mod office;
+mod system;
 mod uninstall;
 mod updates;
 
@@ -24,6 +25,12 @@ async fn read_pdf(path: String) -> Result<Response, String> {
     files::read_pdf(&path)
         .map(Response::new)
         .map_err(|error| format!("Could not open {}: {error}", path.display()))
+}
+
+/// Whether a file is already at the path, for the Save dialog (see `saveBytes` in platform.ts).
+#[tauri::command]
+fn file_exists(path: String) -> bool {
+    Path::new(&path).exists()
 }
 
 /// Save raw bytes to the path chosen in the Save dialog, atomically.
@@ -370,6 +377,7 @@ pub fn run() {
             read_pdf,
             read_document,
             write_file,
+            file_exists,
             launch_pdf_paths,
             converter_status,
             install_converter,

@@ -1,111 +1,129 @@
 <div align="center">
 
-<img src="docs/logo.png" width="104" alt="PDF Studio logo">
+<img src="docs/logo.png" width="96" alt="PDF Studio logo">
 
 # PDF Studio
 
-**A free, offline PDF app: read, mark up, organize, create and convert PDFs on your own computer.**
+**Read, edit, organize, create and convert PDFs. Free, offline, on your own computer.**
 
 [![Latest release](https://img.shields.io/github/v/release/Mimmmooo/pdf-tools?label=download&color=5b5bf0)](https://github.com/Mimmmooo/pdf-tools/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6)](LICENSE)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-171933)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-171933)
+![Ubuntu 24.04 or newer](https://img.shields.io/badge/Ubuntu-24.04%2B-171933)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8b5cf6)](LICENSE)
 
-[Download](#download) · [User manual](docs/USER_MANUAL.md) · [Report a problem](https://github.com/Mimmmooo/pdf-tools/issues)
+[Download](#download) · [Install](#install) · [First steps](#first-steps) · [User manual](docs/USER_MANUAL.md) · [Report a problem](https://github.com/Mimmmooo/pdf-tools/issues)
 
-<img src="docs/screenshots/edit.webp" alt="PDF Studio editing a report: a highlighted sentence, an underline, a circled number and a sticky note" width="900">
+<img src="docs/screenshots/edit.webp" alt="PDF Studio editing a report: a highlighted sentence, an underline, a circled number and a sticky note" width="860">
 
 </div>
 
 ## What you can do
 
-| Area | What it does |
+| | |
 |---|---|
-| **Read** | Open several PDFs in tabs, zoom, search the text, jump between pages with thumbnails, and switch to dark mode. |
-| **Edit** | Highlight, underline or strike out text. Draw with a pen, add shapes, arrows, text boxes and sticky notes, or replace existing text. Everything can be undone. |
-| **Organize** | Drag pages into a new order. Rotate, delete, extract or split pages, add blank pages, and add pages from other PDFs. |
-| **Create** | Start a blank PDF, write a document and save it as a PDF, combine files into one PDF, or add page numbers, a header, a footer or a watermark. |
-| **Convert** | Turn Word, PowerPoint, Excel, pictures and other files into PDFs. Turn PDFs into Word, PowerPoint, Excel, images, text, Markdown or a web page. |
+| **Read** | Tabs, search, thumbnails, book view, full screen and dark mode |
+| **Edit** | Highlight, draw, add shapes, text and sticky notes, or replace existing text |
+| **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
+| **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
+| **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, Excel, images or text |
 
-**Private by design.** PDF Studio works without an internet connection, and your files never leave your computer. Nothing is uploaded, and there is no account. It only goes online to look for updates, which you can turn off, and to download LibreOffice if you ask for it.
-
-**Make it yours.** Choose from 11 themes or create your own, under the **?** button. The logo and Dock icon change with your theme.
-
-**Install what you need.** The installer includes LibreOffice for Word, PowerPoint and Excel conversion. You can leave it out and add it later with one click; simple conversions work without it.
-
-## Screenshots
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/screenshots/home.webp" alt="Start screen"><br><sub>Start screen: open, create or convert</sub></td>
-    <td width="50%"><img src="docs/screenshots/viewer-dark.webp" alt="Reading a PDF in dark mode"><br><sub>Reading a PDF in dark mode</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/convert.webp" alt="Convert screen"><br><sub>Every conversion on one screen</sub></td>
-    <td><img src="docs/screenshots/organize.webp" alt="Organize pages"><br><sub>Organize pages</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/create.webp" alt="Create screen"><br><sub>Create a new PDF</sub></td>
-    <td><img src="docs/screenshots/write.webp" alt="Writing a document"><br><sub>Write a document, then save it as a PDF</sub></td>
-  </tr>
-</table>
+Your files never leave your computer: no account, no uploads. There are 11 themes, and you can make your own.
 
 ## Download
 
-Get the latest version from the **[Releases page](https://github.com/Mimmmooo/pdf-tools/releases/latest)**, under **Assets**.
+Open the **[latest release](https://github.com/Mimmmooo/pdf-tools/releases/latest)** and pick your file under **Assets**:
 
-| Your computer | File to download |
+| Your computer | File ending in |
 |---|---|
-| Mac with Apple Silicon (M1, M2, M3, M4, M5) | `PDF.Studio_<version>_aarch64.pkg` |
-| Mac with an Intel processor | `PDF.Studio_<version>_x64.pkg` |
-| Windows and Linux | Coming soon |
+| **Windows** 10 or 11 (64-bit) | `x64-setup.exe` |
+| **Mac** with Apple Silicon (M1 or newer) | `aarch64.pkg` |
+| **Mac** with an Intel processor | `x64.pkg` |
+| **Ubuntu** 24.04 or newer, Debian 13 | `amd64.deb` |
+| **Other Linux**, or no installation | `amd64.AppImage` |
 
-Not sure which Mac you have? Open the Apple menu → **About This Mac** and look at **Chip** (Apple M…) or **Processor** (Intel).
+Not sure which Mac you have? Look at **Apple menu → About This Mac**.
 
-### Install on a Mac
+## Install
 
-1. Open the `.pkg` file. The first time, macOS blocks it because it is not signed with a paid Apple certificate yet: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
-2. Choose what to install. Keep both items ticked for the **full installation**, or untick **Document converter (LibreOffice)** to install only the app and save about 800 MB.
-3. Enter your Mac password. PDF Studio goes into **Applications**, where macOS protects it from being deleted by accident.
+The installers are not signed with a paid certificate yet, so Windows and macOS show a warning the first time.
 
-**Uninstall:** open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. You can keep or remove your settings; your PDFs are never touched.
+### Windows
 
-PDF Studio 0.7.0 and newer tell you about new versions and can install them for you (**?** → **Check for updates**). To update from an older version, quit PDF Studio, then open the new `.pkg`.
+1. Open the `.exe` file. If Windows shows a warning, choose **More info → Run anyway**.
+2. Follow the steps. You don't need to be an administrator.
+3. Open **PDF Studio** from the Start menu.
 
-## Get started
+### Mac
+
+1. Open the `.pkg` file. When macOS blocks it, go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+2. Choose what to install. Untick **Document converter (LibreOffice)** to save about 800 MB.
+3. Enter your Mac password, then open **PDF Studio** from Applications.
+
+### Ubuntu
+
+1. Open a terminal in the folder with the download.
+2. Run `sudo apt install ./PDF.Studio_*_amd64.deb`
+3. Open **PDF Studio** from your apps.
+
+For the AppImage, run `chmod +x PDF.Studio_*.AppImage` once, then open the file.
+
+<details>
+<summary><b>Update or uninstall</b></summary>
+
+<br>
+
+**Update:** PDF Studio tells you when a new version is out. To look yourself, use **?** → **Check for updates**.
+
+**Uninstall:** your PDFs are never touched.
+
+| System | How |
+|---|---|
+| Windows | **?** → **Preferences** → **Uninstall…**, or Windows **Settings → Apps** |
+| Mac | Open **Uninstall PDF Studio** in Applications |
+| Ubuntu | `sudo apt remove pdf-studio` |
+| AppImage | Delete the file |
+
+</details>
+
+## First steps
 
 1. **Open a PDF.** Drop it onto the window, or click **Open PDF**.
-2. **Make changes.** Switch to **Edit** to mark it up, or **Organize pages** to rearrange it.
-3. **Save.** Click the save icon at the top right (Ctrl/⌘ + S). Your original file is never overwritten unless you choose it.
+2. **Change it.** Use **Edit** to mark it up, or **Organize pages** to rearrange it.
+3. **Save it.** Press Ctrl + S (⌘ S on a Mac) and choose where. Your original stays as it is unless you replace it.
 
-Read the **[User manual](docs/USER_MANUAL.md)** for a guide to every tool and shortcut.
+**Converting Word, PowerPoint or Excel?** This uses LibreOffice, which is free. The full Mac installation includes it. Otherwise, open **Convert**, click a tile marked **Needs LibreOffice**, then **Install LibreOffice**. You only do this once.
 
-## Build from source
+The **[User manual](docs/USER_MANUAL.md)** explains every tool and shortcut, and helps when something goes wrong.
 
-You need Node.js 22 or newer, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
+## Screenshots
+
+| Start screen | Dark mode |
+|---|---|
+| <img src="docs/screenshots/home.webp" alt="Start screen with buttons to open, create and convert"> | <img src="docs/screenshots/viewer-dark.webp" alt="Reading a PDF in dark mode"> |
+| **Convert** | **Organize pages** |
+| <img src="docs/screenshots/convert.webp" alt="Convert screen with every conversion"> | <img src="docs/screenshots/organize.webp" alt="Organizing the pages of a PDF"> |
+
+## Privacy
+
+PDF Studio goes online only to check GitHub for updates, which you can turn off, and to download LibreOffice when you ask for it. Nothing about you or your files is sent. More in [SECURITY.md](SECURITY.md).
+
+## For developers
+
+Built with Tauri 2 (Rust), React and TypeScript. You need Node.js 22, stable Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
 ```bash
 git clone https://github.com/Mimmmooo/pdf-tools.git
 cd pdf-tools
 npm install
-npm run tauri dev       # run the app
-npm test                # run the tests
-npm run tauri -- build  # build an installer
+npm run tauri dev    # run the app
+npm test             # run the tests
 ```
 
-During development, Word, PowerPoint and Excel conversion uses a LibreOffice installed on your computer, or the one set in `PDF_STUDIO_SOFFICE`. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for bundling the converter, releases and CI.
+Building installers, releases and CI are covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Privacy and security
+## Credits and license
 
-PDF Studio works offline and your files never leave your computer. It uses the
-internet only to check GitHub for updates, which you can turn off, and to download LibreOffice when you ask for it. See [SECURITY.md](SECURITY.md) for details and how to report a security problem.
+Made by [Selina Akter Mim](https://github.com/Mimmmooo) and [Hasibur Rahman Ayon](https://github.com/hasiiib). Send suggestions to [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com). If you like PDF Studio, a star helps other people find it.
 
-## Made by
-
-[Selina Akter Mim](https://github.com/Mimmmooo) & [Hasibur Rahman Ayon](https://github.com/hasiiib)
-
-Suggestions are welcome at [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com). If you like PDF Studio, please give this repository a star. It helps other people find it.
-
-## License
-
-PDF Studio is free and open source under the [MIT License](LICENSE).
-It is built on open-source projects, including LibreOffice (MPL-2.0), pdf.js (Apache-2.0), pdf-lib, Tauri and React. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for their licenses.
+Free and open source under the [MIT License](LICENSE). It builds on [other open-source projects](THIRD_PARTY_NOTICES.md), including LibreOffice, pdf.js and pdf-lib.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Download LibreOffice and unpack it into a folder that the app bundles as a resource.
+# Download LibreOffice and unpack it into a folder, for the Mac installer and the converter checks.
 #
 #   scripts/fetch-libreoffice.sh <platform> <destination>
 #
 # platform:    linux-x86_64 | windows-x86_64 | macos-aarch64 | macos-x86_64
-# destination: usually src-tauri/libreoffice (see src-tauri/tauri.libreoffice.conf.json)
+# destination: usually src-tauri/libreoffice
 #
 # The result matches what src-tauri/src/office.rs looks for:
 #   Linux    <destination>/program/soffice
@@ -49,8 +49,8 @@ if [[ ! -s "$archive" ]]; then
   mv "$archive.part" "$archive"
 fi
 
-# Refuse a download that does not match: Mac packages have their SHA-256 in converter.json, the
-# others are compared with the one the download server publishes.
+# Refuse a download that does not match the SHA-256 in converter.json. Other versions are
+# compared with the one the download server publishes.
 expected=""
 if [[ "$version" == "$(pin c.version)" ]]; then
   expected="$(pin "c.downloads['$platform']?.sha256 ?? ''")"

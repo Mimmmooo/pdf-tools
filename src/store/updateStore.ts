@@ -26,8 +26,8 @@ interface UpdateState {
   /** Look for an update. Automatic checks fail quietly and respect "Skip this version". */
   check: (automatic: boolean) => Promise<void>;
   download: () => Promise<void>;
-  /** Install the downloaded update; true when it worked. */
-  install: () => Promise<boolean>;
+  /** Install the downloaded update; true when it worked. `restart` opens the new version. */
+  install: (restart: boolean) => Promise<boolean>;
   installAndRestart: () => Promise<void>;
   skip: () => void;
   openPrompt: () => void;
@@ -97,11 +97,11 @@ export const useUpdateStore = create<UpdateState>()((set, get) => ({
     }
   },
 
-  install: async () => {
+  install: async (restart) => {
     if (get().status !== "ready") return false;
     set({ status: "installing", error: "" });
     try {
-      await installUpdate();
+      await installUpdate(restart);
       return true;
     } catch (error) {
       logError("Update installation failed:", error);
@@ -113,7 +113,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => ({
   },
 
   installAndRestart: async () => {
-    if (await get().install()) await restartApp();
+    if (await get().install(true)) await restartApp();
     else set({ promptOpen: true });
   },
 
