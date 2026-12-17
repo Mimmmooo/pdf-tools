@@ -251,7 +251,7 @@ When you quit with unsaved changes, PDF Studio asks whether to save them first.
 
 Click the **?** button at the top right (or press Ctrl/⌘ + , for preferences).
 
-**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the icon in the Dock or taskbar while PDF Studio is open, where the system allows it.
+**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the icon in the Dock or taskbar while PDF Studio is open. On Linux the title bar follows too, and the dock icon may need a few seconds; with the AppImage, the desktop chooses the icon.
 
 **Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen.
 

@@ -3,12 +3,24 @@
 use tauri::ipc::{InvokeBody, Request};
 use tauri::AppHandle;
 
-/// Show a PNG as the app's icon while it runs. The icon of the closed app does not change.
+/// Header sent when the theme's icon is the app's normal one.
+#[cfg(target_os = "linux")]
+const STANDARD_HEADER: &str = "x-standard-icon";
+
+/// Show a PNG as the app's icon. On Macs and Windows this lasts while the app runs; a Linux
+/// desktop keeps it until the theme changes.
 #[tauri::command]
 pub fn set_app_icon(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let InvokeBody::Raw(png) = request.body() else {
         return Err("Expected a picture.".into());
     };
+    #[cfg(target_os = "linux")]
+    {
+        let standard = request.headers().contains_key(STANDARD_HEADER);
+        if let Err(error) = crate::launcher::set_icon((!standard).then_some(png.as_slice())) {
+            log::warn!("Could not change the icon in the dock: {error}");
+        }
+    }
     let png = png.clone();
     let handle = app.clone();
     app.run_on_main_thread(move || show(&handle, &png))

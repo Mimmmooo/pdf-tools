@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { shortcutLabel, tipFor } from "../lib/hoverTips";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { shortcutLabel, tipFor, tipLeft } from "../lib/hoverTips";
 
 /** How long the pointer rests on a control before its name shows. */
 const SHOW_DELAY = 350;
@@ -9,7 +9,8 @@ const WARM_WINDOW = 600;
 interface Tip {
   text: string;
   shortcut?: string;
-  left: number;
+  /** Middle of the control. */
+  center: number;
   top: number;
   above: boolean;
 }
@@ -24,6 +25,14 @@ export default function HoverTips() {
   const timer = useRef<number | undefined>(undefined);
   const current = useRef<Element | null>(null);
   const lastHidden = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+
+  // The width is known only once the text is on the page; this runs before it is painted.
+  useLayoutEffect(() => {
+    if (!tip || !box.current) return;
+    const width = box.current.getBoundingClientRect().width;
+    box.current.style.left = `${tipLeft(tip.center, width, window.innerWidth)}px`;
+  }, [tip]);
 
   useEffect(() => {
     const hide = () => {
@@ -40,7 +49,7 @@ export default function HoverTips() {
       setTip({
         text,
         shortcut: element.getAttribute("data-shortcut") ?? undefined,
-        left: Math.min(window.innerWidth - 12, Math.max(12, rect.left + rect.width / 2)),
+        center: rect.left + rect.width / 2,
         top: above ? rect.top - 8 : rect.bottom + 8,
         above,
       });
@@ -109,9 +118,10 @@ export default function HoverTips() {
   if (!tip) return null;
   return (
     <div
+      ref={box}
       className={`hover-tip${tip.above ? " is-above" : ""}`}
       role="tooltip"
-      style={{ left: tip.left, top: tip.top }}
+      style={{ top: tip.top }}
     >
       {tip.text}
       {tip.shortcut && <kbd>{shortcutLabel(tip.shortcut)}</kbd>}

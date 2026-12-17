@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { updateAppIcon } from "../lib/appIcon";
+import { updateAppWindow } from "../lib/appWindow";
 import { applyTheme, isDarkColor, resolveTheme } from "../lib/theme";
 import { usePreferencesStore } from "../store/preferencesStore";
 
@@ -17,7 +17,7 @@ export function applyPreferences(): void {
   const { preferences } = usePreferencesStore.getState();
   const theme = resolveTheme(preferences, systemPrefersDark());
   applyTheme(theme);
-  updateAppIcon(theme);
+  updateAppWindow(theme);
   document.documentElement.classList.toggle("reduce-motion", preferences.reduceMotion);
 }
 

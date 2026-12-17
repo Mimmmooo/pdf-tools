@@ -2868,6 +2868,7 @@ footer {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  width: max-content;
   max-width: min(320px, calc(100vw - 24px));
   padding: 5px 9px;
   border: 1px solid var(--glass-border, rgb(255 255 255 / 0.2));
@@ -2877,17 +2878,16 @@ footer {
   font-size: 12px;
   font-weight: 550;
   line-height: 1.35;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   box-shadow: 0 6px 20px rgb(23 25 51 / 0.25);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   pointer-events: none;
-  transform: translate(-50%, 0);
   animation: hover-tip-in 140ms var(--ease-out, ease);
 }
 
 .hover-tip.is-above {
-  transform: translate(-50%, -100%);
+  transform: translateY(-100%);
 }
 
 .dark .hover-tip {
@@ -2896,6 +2896,8 @@ footer {
 }
 
 .hover-tip kbd {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgb(255 255 255 / 0.16);
@@ -3852,4 +3854,34 @@ footer {
   .spin {
     animation: none !important;
   }
+}
+
+/*
+ * Dropdowns on Windows and Linux. Linux paints a dropdown white whatever its colours are, which
+ * hides light text, so the app draws it. The colour scheme makes the parts that stay with the
+ * system (lists, number arrows, scrollbars) light or dark like the theme.
+ */
+:root:not(.mac) {
+  color-scheme: light;
+}
+
+:root.dark:not(.mac) {
+  color-scheme: dark;
+}
+
+:root:not(.mac) select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 24px;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%),
+    linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+  background-position:
+    right 12px center,
+    right 8px center;
+  background-size:
+    4px 4px,
+    4px 4px;
+  background-repeat: no-repeat;
 }

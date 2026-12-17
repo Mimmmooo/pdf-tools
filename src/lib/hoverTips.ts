@@ -11,6 +11,14 @@ export function shortcutLabel(shortcut: string): string {
     .replace(/Alt\+/g, "⌥");
 }
 
+/** Space kept between a tip and the edges of the window. */
+const EDGE = 8;
+
+/** Left side of a tip: centred on its control, but always completely inside the window. */
+export function tipLeft(center: number, width: number, windowWidth: number): number {
+  return Math.max(EDGE, Math.min(center - width / 2, windowWidth - width - EDGE));
+}
+
 /** The control a pointer is over and the name to show for it, if any. */
 export function tipFor(target: EventTarget | null): { element: Element; text: string } | null {
   if (!(target instanceof Element)) return null;
