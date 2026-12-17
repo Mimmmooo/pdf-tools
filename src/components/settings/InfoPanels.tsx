@@ -1,6 +1,8 @@
 import changelog from "../../../CHANGELOG.md?raw";
 import { parseChangelog } from "../../lib/changelog";
+import { Mail, Star } from "lucide-react";
 import { shortcutLabel } from "../../lib/hoverTips";
+import { openLink, SUGGESTION_EMAIL } from "../../lib/links";
 import Logo from "../Logo";
 import ReleaseList from "./ReleaseList";
 
@@ -73,14 +75,44 @@ export function AboutPanel() {
       <strong>PDF Studio</strong>
       <span>Version {__APP_VERSION__}</span>
       <p>
-        A free, open-source PDF app. Your files never leave this computer: PDF Studio only goes
-        online to look for updates, and you can turn that off.
+        Made by{" "}
+        <button className="link-button" onClick={() => openLink("mim")}>
+          Selina Akter Mim
+        </button>{" "}
+        &amp;{" "}
+        <button className="link-button" onClick={() => openLink("ayon")}>
+          Hasibur Rahman Ayon
+        </button>
       </p>
+      <p>
+        A free, open-source PDF app. Your files never leave this computer: PDF Studio only goes
+        online to look for updates, which you can turn off, and to download LibreOffice if you ask
+        for it.
+      </p>
+      <div className="about-card">
+        <Star size={18} />
+        <span className="setting-text">
+          <strong>Enjoying PDF Studio?</strong>
+          <span>A star on GitHub helps other people find it.</span>
+        </span>
+        <button className="secondary-button" onClick={() => openLink("repository")}>
+          Star on GitHub
+        </button>
+      </div>
+      <div className="about-card">
+        <Mail size={18} />
+        <span className="setting-text">
+          <strong>Have a suggestion?</strong>
+          <span className="about-email">{SUGGESTION_EMAIL}</span>
+        </span>
+        <button className="secondary-button" onClick={() => openLink("suggestion")}>
+          Send an email
+        </button>
+      </div>
       <p>
         Released under the MIT License. Built with LibreOffice, pdf.js, pdf-lib, Tauri, React and
         other open-source projects.
       </p>
-      <span className="about-link">github.com/Mimmmooo/pdf-tools</span>
     </div>
   );
 }

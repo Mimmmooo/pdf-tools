@@ -2,11 +2,25 @@
 
 ## Snapshot
 
-- Last updated (UTC): 2026-12-15
-- Current app version on `main`: 0.7.0 (0.6.1 released 2026-12-14)
+- Last updated (UTC): 2026-12-17
+- Current app version on `main`: 0.7.0; 0.8.0 is ready to merge
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on macOS before any merge. CI and releases are macOS-only until the app is
   finished; Windows and Ubuntu come back for the final builds.
+
+## v0.8.0 Installer options, converter on demand
+
+- `.pkg` installer (`scripts/make-pkg.sh`, `packaging/macos`) with the app, an uninstaller and an
+  optional LibreOffice. It replaces the disk images. Files belong to root, so macOS asks for a
+  password before the app is deleted; updates keep it that way (`install_protected`).
+- LibreOffice moved out of the app bundle, so the app and its updates are about 17 MB. It can be
+  added from inside the app (`converter.rs`: pinned version, SHA-256 check, resume, stop).
+- Without it, the affected tiles are blurred and offer the installation or a basic conversion
+  (`basicOffice.ts`).
+- The logo and the Dock icon follow the theme. The Dock icon goes back when the app quits.
+- About page with the authors, a suggestion address and a link to star the repository; a one-time
+  star request after five starts.
+- Not done yet: the same installer options for Windows and Linux.
 
 ## Shipped through v0.6.0
 
@@ -261,11 +275,9 @@
 ## Release status (December 2026)
 
 - Windows and Linux builds are paused while the app is finished on macOS: releases build only
-  the two macOS disk images and CI runs only on macOS. Restore the matrix entries from v0.3.0 /
+  the two macOS installers and CI runs only on macOS. Restore the matrix entries from v0.3.0 /
   v0.5.0 to bring them back.
-- macOS disk images are made with `scripts/make-dmg.sh` (`hdiutil create -srcfolder`) instead of
-  Tauri's dmg step, which could not eject its working image once LibreOffice made the app ~1 GB
-  ("Resource busy"). `scripts/github-release.sh` creates the release and uploads the files.
+- Since 0.8.0 Macs get a `.pkg` instead of a disk image (see above). `scripts/github-release.sh` creates the release and uploads the files.
 
 ## Remaining high-priority work
 

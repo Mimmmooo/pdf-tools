@@ -12,6 +12,7 @@ interface SettingsDialogProps {
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
   onInstallUpdate: () => void;
+  onUninstall: () => void;
 }
 
 /** Themes, preferences, updates and help in one window, opened from the question-mark menu. */
@@ -20,6 +21,7 @@ export default function SettingsDialog({
   onSectionChange,
   onClose,
   onInstallUpdate,
+  onUninstall,
 }: SettingsDialogProps) {
   const title = SECTIONS.find((entry) => entry.id === section)?.title;
   return (
@@ -52,7 +54,7 @@ export default function SettingsDialog({
               </header>
               <div className="settings-body" key={section}>
                 {section === "themes" && <ThemesPanel />}
-                {section === "preferences" && <PreferencesPanel />}
+                {section === "preferences" && <PreferencesPanel onUninstall={onUninstall} />}
                 {section === "updates" && <UpdatesPanel onInstall={onInstallUpdate} />}
                 {section === "whats-new" && <WhatsNewPanel />}
                 {section === "shortcuts" && <ShortcutsPanel />}

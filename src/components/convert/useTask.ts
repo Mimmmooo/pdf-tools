@@ -1,25 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { logError } from "../../lib/log";
-import { getOfficeStatus } from "../../lib/platform";
-import type { OfficeStatus } from "../../lib/platform";
 
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Whether the built-in document converter is available ("checking" until known). */
-export function useOfficeStatus() {
-  const [office, setOffice] = useState<OfficeStatus | "checking">("checking");
-  useEffect(() => {
-    let cancelled = false;
-    getOfficeStatus()
-      .then((value) => !cancelled && setOffice(value))
-      .catch(() => !cancelled && setOffice(null));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return office;
 }
 
 /** Busy flag, progress message and error for one conversion or creation task. */

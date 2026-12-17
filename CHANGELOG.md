@@ -3,6 +3,19 @@
 This file is shown in the app (the **?** button → **What's new**), in the update pop-up and as
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 
+## 0.8.0 (2026-12-17)
+
+- The logo and the Dock icon now take the colours of your theme, including your own themes.
+- New Mac installer with options: the full installation, or only the app without LibreOffice.
+- Add LibreOffice later with one click from the Convert screen. A stopped download continues
+  where it left off.
+- Basic conversions without LibreOffice: PDF to Word and Excel, and .docx and .txt to PDF.
+- PDF Studio is now protected against being deleted by accident: macOS asks for your password.
+- Uninstall easily: open Uninstall PDF Studio in Applications, or use Preferences.
+- Much smaller updates: LibreOffice is no longer downloaded again with every new version. If you
+  update from 0.7.0 inside the app, add LibreOffice once from the Convert screen.
+- About page: the people behind PDF Studio, and a way to send a suggestion or leave a star.
+
 ## 0.7.0 (2026-12-15)
 
 - New ? button at the top right: themes, preferences, updates, keyboard shortcuts and what's new.

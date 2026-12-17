@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Mac installer's pages and options. scripts/make-pkg.sh fills in the @…@ values. -->
+<installer-gui-script minSpecVersion="2">
+  <title>PDF Studio</title>
+  <welcome file="welcome.html"/>
+  <license file="license.txt"/>
+  <conclusion file="conclusion.html"/>
+  <options customize="always" require-scripts="false" hostArchitectures="@HOST@"/>
+  <!-- Always for the whole computer: the app belongs to the system in /Applications. -->
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions><os-version min="@MIN_OS@"/></allowed-os-versions>
+  </volume-check>
+  <choices-outline>
+    <line choice="app"/>
+    <line choice="converter"/>
+  </choices-outline>
+  <choice id="app" title="PDF Studio" enabled="false" selected="true"
+    description="Read, mark up, organize and create PDFs. Includes an uninstaller. Always installed.">
+    <pkg-ref id="com.pdfstudio.desktop.app"/>
+  </choice>
+  <choice id="converter" title="Document converter (LibreOffice)" start_selected="true"
+    description="Needed to convert Word, PowerPoint and Excel files. Leave it ticked for the full installation. Without it, PDF Studio offers simpler conversions, and you can add the converter later from inside the app.">
+    <pkg-ref id="com.pdfstudio.desktop.converter"/>
+  </choice>
+  <pkg-ref id="com.pdfstudio.desktop.app" version="@VERSION@">app.pkg</pkg-ref>
+  <pkg-ref id="com.pdfstudio.desktop.converter" version="@CONVERTER_VERSION@">converter.pkg</pkg-ref>
+  <pkg-ref id="com.pdfstudio.desktop.app">
+    <must-close><app id="com.pdfstudio.desktop"/></must-close>
+  </pkg-ref>
+</installer-gui-script>

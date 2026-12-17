@@ -55,13 +55,42 @@ export async function readAnyBrowserFile(file: File): Promise<OpenedFile> {
   return { name: file.name, path: null, bytes: new Uint8Array(await file.arrayBuffer()) };
 }
 
-export type OfficeStatus = "bundled" | "system" | null;
+/**
+ * Where LibreOffice comes from: PDF Studio's installer, a download made in the app, or the
+ * computer itself.
+ */
+export type ConverterSource = "included" | "downloaded" | "system";
+
+export interface ConverterStatus {
+  source: ConverterSource | null;
+  /** Size of the download in bytes, or null when the app cannot add the converter here. */
+  downloadSize: number | null;
+}
 
 /** Whether LibreOffice is available for document conversion (desktop only). */
-export async function getOfficeStatus(): Promise<OfficeStatus> {
-  if (!isDesktop()) return null;
-  return (await invoke<OfficeStatus>("office_status")) ?? null;
+export async function getConverterStatus(): Promise<ConverterStatus> {
+  if (!isDesktop()) return { source: null, downloadSize: null };
+  return invoke<ConverterStatus>("converter_status");
 }
+
+export type ConverterProgress =
+  | { phase: "downloading"; received: number; total: number }
+  | { phase: "checking" }
+  | { phase: "installing" };
+
+/** Download LibreOffice and add it to the app. Rejects with "cancelled" when stopped. */
+export async function installConverter(
+  onProgress: (progress: ConverterProgress) => void,
+): Promise<void> {
+  const channel = new Channel<ConverterProgress>();
+  channel.onmessage = onProgress;
+  await invoke("install_converter", { onProgress: channel });
+}
+
+export const cancelConverterInstall = (): Promise<void> => invoke("cancel_converter_install");
+
+/** Delete the converter that was downloaded in the app. */
+export const removeConverter = (): Promise<void> => invoke("remove_converter");
 
 /** Convert a document with LibreOffice: "pdf", "docx", "odt", "pptx", or "xlsx" (from CSV). */
 export async function officeConvert(
@@ -170,3 +199,17 @@ export async function downloadUpdate(
 export const installUpdate = (): Promise<void> => invoke("install_update");
 
 export const restartApp = (): Promise<void> => invoke("restart_app");
+
+/** Show a PNG as the app's icon in the Dock or taskbar. */
+export const setAppIcon = (png: Uint8Array): Promise<void> => invoke("set_app_icon", png);
+
+/** Open one of the addresses in links.rs in the browser or mail app. */
+export const openLinkInSystem = (name: string): Promise<void> => invoke("open_link", { name });
+
+/** Whether this copy of the app can start its own uninstaller. */
+export async function canUninstall(): Promise<boolean> {
+  return isDesktop() && invoke<boolean>("can_uninstall");
+}
+
+/** Start the uninstaller. It waits for the app to quit. */
+export const startUninstall = (): Promise<void> => invoke("start_uninstall");

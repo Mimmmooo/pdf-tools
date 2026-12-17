@@ -93,6 +93,8 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 - [x] Settings page, themes (built-in and custom) and shortcut list (shortcuts cannot be changed yet)
 - [x] Tauri auto-update from GitHub Releases, with signature and version verification; the old app is kept if installing fails
 - [x] Release history and update controls (going back to an older version is not supported)
+- [x] Mac installer with options, an uninstaller, and LibreOffice on demand
+- [ ] The same installer options for Windows and Linux
 - [ ] English and Bengali localization
 - [ ] Crash handling and prefilled GitHub issue reporting
 - [ ] Document signing/notarization requirements

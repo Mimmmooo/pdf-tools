@@ -11,23 +11,19 @@
 #   Windows  <destination>/program/soffice.exe
 #   macOS    <destination>/LibreOffice.app/Contents/MacOS/soffice
 #
-# LIBREOFFICE_VERSION picks a version (default: the newest on the stable channel).
+# The version is the one in src-tauri/converter.json, which the app also uses when the converter
+# is added later. LIBREOFFICE_VERSION picks another one.
 # LIBREOFFICE_CACHE keeps downloads between runs (default: ~/.cache/pdf-studio-libreoffice).
 set -euo pipefail
 
 platform="${1:?platform}"
 destination="${2:?destination}"
 base="https://download.documentfoundation.org/libreoffice/stable"
-fallback_version="26.8.3"
+pinned="$(dirname "$0")/../src-tauri/converter.json"
 cache="${LIBREOFFICE_CACHE:-$HOME/.cache/pdf-studio-libreoffice}"
 
-version="${LIBREOFFICE_VERSION:-}"
-if [[ -z "$version" ]]; then
-  version="$(curl -fsSL --retry 3 "$base/" |
-    grep -oE 'href="[0-9]+\.[0-9]+\.[0-9]+/"' |
-    grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
-fi
-version="${version:-$fallback_version}"
+pin() { node -p "const c = JSON.parse(require('fs').readFileSync(process.argv[1])); $1" "$pinned"; }
+version="${LIBREOFFICE_VERSION:-$(pin c.version)}"
 
 case "$platform" in
   linux-x86_64) file="LibreOffice_${version}_Linux_x86-64_deb.tar.gz"; folder="deb/x86_64" ;;
@@ -42,13 +38,27 @@ mkdir -p "$cache"
 archive="$cache/$file"
 if [[ ! -s "$archive" ]]; then
   echo "Downloading LibreOffice $version: $url"
-  curl -fL --retry 3 --retry-delay 5 -o "$archive.part" "$url"
+  if ! curl -fL --retry 3 --retry-delay 5 -o "$archive.part" "$url"; then
+    # Older versions move to the archive, where they carry the full build number.
+    build="$(pin c.build)"
+    [[ "$version" == "$(pin c.version)" ]] || exit 1
+    url="https://downloadarchive.documentfoundation.org/libreoffice/old/$build/$folder/${file/$version/$build}"
+    echo "Trying the archive: $url"
+    curl -fL --retry 3 --retry-delay 5 -o "$archive.part" "$url"
+  fi
   mv "$archive.part" "$archive"
 fi
 
-# The download server publishes a SHA-256 for every file; refuse a download that does not match.
-if expected="$(curl -fsSL --retry 3 "$url.sha256" 2>/dev/null | grep -oE '[0-9a-f]{64}' | head -n 1)" &&
-  [[ -n "$expected" ]]; then
+# Refuse a download that does not match: Mac packages have their SHA-256 in converter.json, the
+# others are compared with the one the download server publishes.
+expected=""
+if [[ "$version" == "$(pin c.version)" ]]; then
+  expected="$(pin "c.downloads['$platform']?.sha256 ?? ''")"
+fi
+if [[ -z "$expected" ]]; then
+  expected="$(curl -fsSL --retry 3 "$url.sha256" 2>/dev/null | grep -oE '[0-9a-f]{64}' | head -n 1 || true)"
+fi
+if [[ -n "$expected" ]]; then
   if command -v sha256sum >/dev/null; then
     actual="$(sha256sum "$archive" | cut -d ' ' -f 1)"
   else

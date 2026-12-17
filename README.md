@@ -26,11 +26,11 @@
 | **Create** | Start a blank PDF, write a document and save it as a PDF, combine files into one PDF, or add page numbers, a header, a footer or a watermark. |
 | **Convert** | Turn Word, PowerPoint, Excel, pictures and other files into PDFs. Turn PDFs into Word, PowerPoint, Excel, images, text, Markdown or a web page. |
 
-**Private by design.** PDF Studio works without an internet connection, and your files never leave your computer. Nothing is uploaded, and there is no account. It only goes online to look for updates, and you can turn that off.
+**Private by design.** PDF Studio works without an internet connection, and your files never leave your computer. Nothing is uploaded, and there is no account. It only goes online to look for updates, which you can turn off, and to download LibreOffice if you ask for it.
 
-**Make it yours.** Choose from 11 themes or create your own, under the **?** button.
+**Make it yours.** Choose from 11 themes or create your own, under the **?** button. The logo and Dock icon change with your theme.
 
-**Nothing else to install.** The document converter is built into the app, so Word, PowerPoint and Excel conversion works out of the box.
+**Install what you need.** The installer includes LibreOffice for Word, PowerPoint and Excel conversion. You can leave it out and add it later with one click; simple conversions work without it.
 
 ## Screenshots
 
@@ -55,23 +55,21 @@ Get the latest version from the **[Releases page](https://github.com/Mimmmooo/pd
 
 | Your computer | File to download |
 |---|---|
-| Mac with Apple Silicon (M1, M2, M3, M4, M5) | `PDF.Studio_<version>_aarch64.dmg` |
-| Mac with an Intel processor | `PDF.Studio_<version>_x64.dmg` |
+| Mac with Apple Silicon (M1, M2, M3, M4, M5) | `PDF.Studio_<version>_aarch64.pkg` |
+| Mac with an Intel processor | `PDF.Studio_<version>_x64.pkg` |
 | Windows and Linux | Coming soon |
 
 Not sure which Mac you have? Open the Apple menu → **About This Mac** and look at **Chip** (Apple M…) or **Processor** (Intel).
 
 ### Install on a Mac
 
-1. Open the `.dmg` file and drag **PDF Studio** into **Applications**.
-2. The first time, right-click PDF Studio in Applications and choose **Open**, then **Open** again.
-3. If macOS says the app "is damaged", open Terminal and run:
-   ```bash
-   xattr -cr "/Applications/PDF Studio.app"
-   ```
-   This happens because the app is not signed with a paid Apple certificate yet. It is safe to run.
+1. Open the `.pkg` file. The first time, macOS blocks it because it is not signed with a paid Apple certificate yet: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+2. Choose what to install. Keep both items ticked for the **full installation**, or untick **Document converter (LibreOffice)** to install only the app and save about 800 MB.
+3. Enter your Mac password. PDF Studio goes into **Applications**, where macOS protects it from being deleted by accident.
 
-PDF Studio 0.7.0 and newer tell you about new versions and can install them for you (**?** → **Check for updates**). To update from an older version, quit PDF Studio, then install the new `.dmg` the same way and choose **Replace**.
+**Uninstall:** open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. You can keep or remove your settings; your PDFs are never touched.
+
+PDF Studio 0.7.0 and newer tell you about new versions and can install them for you (**?** → **Check for updates**). To update from an older version, quit PDF Studio, then open the new `.pkg`.
 
 ## Get started
 
@@ -98,8 +96,14 @@ During development, Word, PowerPoint and Excel conversion uses a LibreOffice ins
 
 ## Privacy and security
 
-PDF Studio works offline and your files never leave your computer. The only thing it uses the
-internet for is checking GitHub for updates, which you can turn off. See [SECURITY.md](SECURITY.md) for details and how to report a security problem.
+PDF Studio works offline and your files never leave your computer. It uses the
+internet only to check GitHub for updates, which you can turn off, and to download LibreOffice when you ask for it. See [SECURITY.md](SECURITY.md) for details and how to report a security problem.
+
+## Made by
+
+[Selina Akter Mim](https://github.com/Mimmmooo) & [Hasibur Rahman Ayon](https://github.com/hasiiib)
+
+Suggestions are welcome at [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com). If you like PDF Studio, please give this repository a star. It helps other people find it.
 
 ## License
 

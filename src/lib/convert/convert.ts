@@ -1,5 +1,6 @@
 import { officeConvert } from "../platform";
-import { baseName, inputKind, pageFileName } from "./formats";
+import { blocksToDocx, blocksToPdf, docxToBlocks, rowsToXlsx, textToBlocks } from "./basicOffice";
+import { baseName, extensionOf, inputKind, pageFileName } from "./formats";
 import type { FromPdfFormat } from "./formats";
 import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
@@ -7,7 +8,7 @@ import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
 import { readPagesForWord } from "./pdfToWord";
 import { setDocxPageColor } from "./docxPageColor";
 import { buildWordHtml, documentBackground } from "./wordLayout";
-import { toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
+import { toBlocks, toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
 
 export interface OutputFile {
   name: string;
@@ -28,6 +29,17 @@ const encode = (text: string) => new TextEncoder().encode(text);
 export async function documentToPdf(bytes: Uint8Array, name: string): Promise<OutputFile> {
   if (inputKind(name) !== "office") throw new Error(`${name} cannot be converted to PDF.`);
   return { name: `${baseName(name)}.pdf`, bytes: await officeConvert(bytes, name, "pdf") };
+}
+
+/** The text of a .docx or .txt file as a PDF, without LibreOffice. */
+export async function basicDocumentToPdf(bytes: Uint8Array, name: string): Promise<OutputFile> {
+  const extension = extensionOf(name);
+  if (extension !== "docx" && extension !== "txt") {
+    throw new Error(`${name} needs LibreOffice to be converted.`);
+  }
+  const blocks = extension === "docx" ? await docxToBlocks(bytes) : textToBlocks(bytes);
+  const title = baseName(name);
+  return { name: `${title}.pdf`, bytes: await blocksToPdf(blocks, title) };
 }
 
 /** Images (in order) to one PDF. */
@@ -52,13 +64,24 @@ export async function convertFromPdf(
   bytes: Uint8Array,
   name: string,
   format: FromPdfFormat,
-  options: { dpi: number; wordLayout?: WordLayout },
+  options: {
+    dpi: number;
+    wordLayout?: WordLayout;
+    /** Make Word and Excel files without LibreOffice. */
+    basic?: boolean;
+  },
   progress: Progress = () => undefined,
 ): Promise<OutputFile[]> {
   const base = baseName(name);
   switch (format) {
     case "docx":
     case "odt":
+      if (options.basic) {
+        progress("Reading the text…");
+        const blocks = toBlocks(await extractTextLines(bytes));
+        if (blocks.length === 0) throw new Error("This PDF has no text to put in a document.");
+        return [{ name: `${base}.docx`, bytes: await blocksToDocx(blocks) }];
+      }
       if (options.wordLayout !== "exact") {
         const pages = await readPagesForWord(bytes, (done, total) =>
           progress(`Reading page ${done} of ${total}…`),
@@ -87,6 +110,7 @@ export async function convertFromPdf(
       const rows = toRows(await extractTextLines(bytes));
       if (rows.length === 0) throw new Error("This PDF has no text to put in a spreadsheet.");
       progress("Creating the spreadsheet…");
+      if (options.basic) return [{ name: `${base}.xlsx`, bytes: await rowsToXlsx(rows) }];
       const csv = encode(toCsv(rows));
       return [{ name: `${base}.xlsx`, bytes: await officeConvert(csv, `${base}.csv`, "xlsx") }];
     }

@@ -24,6 +24,10 @@ export interface Preferences {
   lastUpdateCheck: number;
   /** App version that ran last, to point out what's new after an update. */
   lastVersion: string | null;
+  /** How often the app was started, up to the moment it asks for a star on GitHub. */
+  launches: number;
+  /** The one-time request for a star was answered. */
+  starAnswered: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -40,7 +44,12 @@ export const DEFAULT_PREFERENCES: Preferences = {
   skippedVersion: null,
   lastUpdateCheck: 0,
   lastVersion: null,
+  launches: 0,
+  starAnswered: false,
 };
+
+/** Ask for a star only once someone has come back to the app a few times. */
+export const STAR_AFTER_LAUNCHES = 5;
 
 export const MAX_THEME_NAME = 30;
 
@@ -106,5 +115,7 @@ export function parsePreferences(saved: string | null, legacyTheme: string | nul
     lastUpdateCheck:
       typeof raw.lastUpdateCheck === "number" && raw.lastUpdateCheck > 0 ? raw.lastUpdateCheck : 0,
     lastVersion: text(raw.lastVersion),
+    launches: typeof raw.launches === "number" && raw.launches > 0 ? Math.floor(raw.launches) : 0,
+    starAnswered: flag(raw.starAnswered, defaults.starAnswered),
   };
 }
