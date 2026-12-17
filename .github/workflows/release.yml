@@ -1,0 +1,139 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  # Windows and Linux releases are paused while the app is finished on macOS. To bring them
+  # back, restore the Windows/Ubuntu entries from git history (v0.3.0) next to these two.
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Two Mac builds, each with the matching LibreOffice, built on the owner's own Mac
+          # (a self-hosted runner).
+          - platform: macos-apple-silicon
+            office: macos-aarch64
+            target: aarch64-apple-darwin
+            dmg_arch: aarch64
+          - platform: macos-intel
+            office: macos-x86_64
+            target: x86_64-apple-darwin
+            dmg_arch: x64
+    name: publish (${{ matrix.platform }})
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: npm install
+      - name: Check that the tag matches the app version
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
+            exit 1
+          fi
+      - run: npm test
+      # A "PDF Studio" disk image left mounted (for example after installing a previous
+      # release) or a half-built image from a failed run gets in the way of a new one.
+      - name: Detach leftover PDF Studio disk images
+        shell: bash
+        run: |
+          for volume in /Volumes/PDF\ Studio*; do
+            if [[ -d "$volume" ]]; then hdiutil detach "$volume" -force || true; fi
+          done
+          find src-tauri/target -name '*.dmg' -delete 2>/dev/null || true
+      # LibreOffice is bundled for Word/PowerPoint/Excel conversion (see scripts/fetch-libreoffice.sh).
+      - name: Download LibreOffice
+        shell: bash
+        run: scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
+      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      - name: Build the app and its signed update
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY repository secret is missing."
+            exit 1
+          fi
+          npm run tauri -- build --target ${{ matrix.target }} --bundles app \
+            --config src-tauri/tauri.libreoffice.conf.json \
+            --config src-tauri/tauri.updater.conf.json
+          version="$(node -p "require('./package.json').version")"
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          rm -rf "$bundle/update" && mkdir -p "$bundle/update"
+          for suffix in "" .sig; do
+            mv "$bundle/macos/PDF Studio.app.tar.gz$suffix" \
+              "$bundle/update/PDF.Studio_${version}_${{ matrix.dmg_arch }}.app.tar.gz$suffix"
+          done
+      - name: Make the disk image
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir -p "$bundle/dmg"
+          scripts/make-dmg.sh "$bundle/macos/PDF Studio.app" \
+            "$bundle/dmg/PDF.Studio_${version}_${{ matrix.dmg_arch }}.dmg"
+      - name: Check the bundled LibreOffice
+        shell: bash
+        run: >-
+          scripts/smoke-test-office.sh "${{ matrix.office }}"
+          "src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+      - name: Publish
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Download the disk image for your Mac from the assets below.
+
+          - **Apple Silicon (M1 and newer):** `aarch64.dmg`
+          - **Intel Macs:** `x64.dmg`
+
+          Open the disk image and drag **PDF Studio** to **Applications**. The app is not signed, so the first time right-click it and choose **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/PDF Studio.app"` in Terminal.
+
+          Everything is included: the document converter (Word, PowerPoint and Excel) is built in, so there is nothing else to install.
+
+          The `.app.tar.gz`, `.sig` and `latest.json` files are used by the app's own updater.
+
+          Windows and Linux builds are paused for now and will return in a later release.
+          NOTES
+          sed -i '' 's/^          //' "$RUNNER_TEMP/notes.md"
+          { node scripts/update-manifest.mjs notes "${GITHUB_REF_NAME#v}"; echo; cat "$RUNNER_TEMP/notes.md"; } \
+            > "$RUNNER_TEMP/release.md"
+          bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
+          scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/release.md" "$bundle"/dmg/*.dmg "$bundle"/update/*
+
+  # Runs once both builds are uploaded: publishes latest.json, then marks the release as the
+  # latest one, which is when installed apps start to see the update.
+  offer-update:
+    needs: publish
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish the update manifest
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/update-manifest.mjs manifest "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/latest.json"
+          scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/latest.json"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases"
+          auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+          id="$(curl -fsS "${auth[@]}" "$api/tags/$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0)).id')"
+          curl -fsS "${auth[@]}" -X PATCH "$api/$id" -d '{"make_latest":"true"}' >/dev/null
