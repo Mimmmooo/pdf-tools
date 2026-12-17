@@ -35,13 +35,19 @@ interface ToolBase {
   description: string;
   from: Badge;
   to: Badge;
+  /** What the app can do without LibreOffice, for tools that otherwise need it. */
+  basic?: {
+    description: string;
+    /** The only file types ("to" tools) the basic conversion reads. */
+    extensions?: string[];
+  };
 }
 
 export interface ToPdfTool extends ToolBase {
   direction: "to";
   /** File types this tool accepts. */
   extensions: string[];
-  /** Needs the built-in document converter. */
+  /** Needs LibreOffice. */
   office: boolean;
 }
 
@@ -63,6 +69,10 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
     to: BADGES.pdf,
     extensions: ["doc", "docx", "docm", "dot", "dotx", "rtf", "odt", "ott", "pages"],
     office: true,
+    basic: {
+      description: "Only the text of .docx files, without pictures, fonts or layout.",
+      extensions: ["docx"],
+    },
   },
   {
     id: "powerpoint-to-pdf",
@@ -103,6 +113,7 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
     to: BADGES.pdf,
     extensions: ["txt", "html", "htm", "xml", "wpd", "odg", "vsd", "vsdx", "pub"],
     office: true,
+    basic: { description: "Plain text files (.txt) only.", extensions: ["txt"] },
   },
 ];
 
@@ -118,6 +129,7 @@ export const FROM_PDF_TOOLS: FromPdfTool[] = [
       { id: "docx", label: "Word (.docx)" },
       { id: "odt", label: "OpenDocument (.odt)" },
     ],
+    basic: { description: "Headings and paragraphs as a .docx file, without pictures or design." },
   },
   {
     id: "pdf-to-powerpoint",
@@ -136,6 +148,7 @@ export const FROM_PDF_TOOLS: FromPdfTool[] = [
     from: BADGES.pdf,
     to: BADGES.excel,
     formats: [{ id: "xlsx", label: "Excel (.xlsx)" }],
+    basic: { description: "The same rows and columns, in a plain .xlsx file." },
   },
   {
     id: "pdf-to-images",
@@ -166,10 +179,15 @@ export const FROM_PDF_TOOLS: FromPdfTool[] = [
 
 export const ALL_TOOLS: ConvertTool[] = [...TO_PDF_TOOLS, ...FROM_PDF_TOOLS];
 
-/** Formats that need the built-in document converter. */
+/** Formats that need LibreOffice, or the basic conversion. */
 export const OFFICE_FORMATS: ReadonlySet<FromPdfFormat> = new Set<FromPdfFormat>([
   "docx",
   "odt",
   "pptx",
   "xlsx",
 ]);
+
+export const needsOffice = (tool: ConvertTool): boolean =>
+  tool.direction === "to"
+    ? tool.office
+    : tool.formats.every((format) => OFFICE_FORMATS.has(format.id));

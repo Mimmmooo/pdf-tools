@@ -36,7 +36,9 @@ import type { OpenedFile } from "../../lib/platform";
 import { useDocumentStore } from "../../store/documentStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
 import { DropArea, StatusLine } from "../convert/shared";
-import { message, useOfficeStatus, useTask } from "../convert/useTask";
+import ConverterNote from "../convert/ConverterNote";
+import { message, useTask } from "../convert/useTask";
+import { selectConverterReady, useConverterStore } from "../../store/converterStore";
 import { DEFAULT_STAMP } from "../../lib/pdf/pdfCreate";
 import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
 import DocumentEditor from "./DocumentEditor";
@@ -87,8 +89,7 @@ export default function CreatePage({
   onBack,
 }: CreatePageProps) {
   const [toolId, setToolId] = useState<CreateToolId | null>(null);
-  const office = useOfficeStatus();
-  const officeReady = office === "bundled" || office === "system";
+  const officeReady = useConverterStore(selectConverterReady);
   const tool = TOOLS.find((item) => item.id === toolId);
 
   if (tool) {
@@ -368,11 +369,10 @@ function CombineWorkspace({
           </button>
         </div>
       )}
-      {needsOffice && !officeReady && (
-        <p className="tool-hint">
-          Word, PowerPoint and Excel files need the document converter, which is part of the PDF
-          Studio app for Mac.
-        </p>
+      {needsOffice && (
+        <ConverterNote task="Combining Office files">
+          Word, PowerPoint and Excel files need LibreOffice.
+        </ConverterNote>
       )}
       <StatusLine busy={task.busy} status={task.status} error={task.error} />
       <div className="tool-actions">
@@ -422,12 +422,9 @@ function WriteWorkspace({
     });
   return (
     <div className="tool-body">
-      {!officeReady && (
-        <p className="tool-hint">
-          Saving a written document as a PDF uses the document converter in the PDF Studio app for
-          Mac. You can still write here; your draft is kept.
-        </p>
-      )}
+      <ConverterNote task="Saving a written document">
+        Saving as a PDF needs LibreOffice. You can write already; your draft is kept.
+      </ConverterNote>
       <StatusLine busy={task.busy} status={task.status} error={task.error} />
       <DocumentEditor
         busy={task.busy}

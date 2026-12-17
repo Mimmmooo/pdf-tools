@@ -1932,19 +1932,46 @@ footer {
   }
 }
 
-.tool-tile:hover:not(:disabled) {
+.tool-tile:hover {
   border-color: rgb(var(--iris-rgb) / 0.35);
   box-shadow: var(--shadow-lift);
   transform: translateY(-3px);
 }
 
-.tool-tile:active:not(:disabled) {
+.tool-tile:active {
   transform: translateY(-1px) scale(0.99);
 }
 
-.tool-tile:disabled {
-  opacity: 0.45;
-  cursor: default;
+/* Needs LibreOffice, which is not installed: blurred, but a click explains and offers it. */
+.tool-tile.is-locked .tool-flow,
+.tool-tile.is-locked .tool-description {
+  opacity: 0.5;
+  filter: blur(1.6px);
+  transition:
+    filter 220ms ease,
+    opacity 220ms ease;
+}
+
+.tool-tile.is-locked strong {
+  color: var(--ink-soft);
+}
+
+.tool-tile.is-locked:is(:hover, :focus-visible) :is(.tool-flow, .tool-description) {
+  opacity: 0.8;
+  filter: none;
+}
+
+.tool-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgb(var(--iris-rgb) / 0.14);
+  color: var(--iris-strong);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .tool-tile strong {
@@ -2005,11 +2032,6 @@ footer {
 
 .tone-office {
   background: #8b5cf6;
-}
-
-.convert-note {
-  margin-top: 26px;
-  font-size: 13px;
 }
 
 .tool-workspace {
@@ -2272,7 +2294,7 @@ footer {
   color: var(--iris-strong);
 }
 
-.tool-tile:hover:not(:disabled) .tool-icon {
+.tool-tile:hover .tool-icon {
   background: linear-gradient(135deg, var(--iris-light), var(--violet));
   color: var(--on-iris);
   transition: background 220ms ease;
@@ -3029,7 +3051,8 @@ footer {
 }
 
 .modal.settings h2,
-.modal.update-dialog h2 {
+.modal.update-dialog h2,
+.modal.converter-dialog h2 {
   font-weight: 700;
 }
 
@@ -3563,11 +3586,96 @@ footer {
   margin-top: 12px;
 }
 
-.about .about-link {
-  margin-top: 14px;
+.about-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-m);
+  text-align: left;
+}
+
+.about-card > svg {
+  flex: none;
   color: var(--iris-strong);
+}
+
+.about-card .setting-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.about-email {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* LibreOffice: the window that offers it, and the notes on the Convert and Create screens */
+
+.modal.converter-dialog {
+  width: min(500px, calc(100vw - 48px));
+}
+
+.converter-dialog .update-heading {
+  margin-bottom: 12px;
+}
+
+.converter-dialog .modal-actions {
+  justify-content: flex-end;
+}
+
+.basic-offer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-m);
+}
+
+.basic-offer .setting-text {
+  flex: 1;
+}
+
+.basic-offer .secondary-button,
+.about-card .secondary-button {
+  flex: none;
+}
+
+.converter-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-m);
+  background: rgb(var(--iris-rgb) / 0.1);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+}
+
+.converter-note > span {
+  flex: 1;
+}
+
+.converter-download {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+}
+
+.converter-download .download {
+  flex: 1;
+}
+
+.converter-note .download,
+.converter-note .download progress {
+  margin: 0;
 }
 
 /* ---------- Recent files ---------- */

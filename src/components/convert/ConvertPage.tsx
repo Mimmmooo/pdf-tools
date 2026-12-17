@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FileText, X } from "lucide-react";
-import { convertFromPdf, documentToPdf, imageFilesToPdf } from "../../lib/convert/convert";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FileText, Lock, X } from "lucide-react";
+import {
+  basicDocumentToPdf,
+  convertFromPdf,
+  documentToPdf,
+  imageFilesToPdf,
+} from "../../lib/convert/convert";
 import type { OutputFile, WordLayout } from "../../lib/convert/convert";
 import { baseName, extensionOf, inputKind } from "../../lib/convert/formats";
 import type { FromPdfFormat } from "../../lib/convert/formats";
@@ -22,11 +27,17 @@ import {
   writeFileAt,
 } from "../../lib/platform";
 import type { OpenedFile } from "../../lib/platform";
+import {
+  selectConverterMissing,
+  selectConverterReady,
+  useConverterStore,
+} from "../../store/converterStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
-import { FROM_PDF_TOOLS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
+import { FROM_PDF_TOOLS, needsOffice, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
 import type { Badge, ConvertTool, FromPdfTool, ToPdfTool } from "./convertTools";
 import { DropArea, StatusLine } from "./shared";
-import { message, useOfficeStatus, useTask } from "./useTask";
+import ConverterNote from "./ConverterNote";
+import { message, useTask } from "./useTask";
 import { loadAnnotationFonts } from "../../lib/systemFonts";
 
 interface ConvertPageProps {
@@ -43,14 +54,9 @@ function FormatBadge({ badge }: { badge: Badge }) {
 /** The Convert screen: every conversion as a tile; a tile opens its own simple workspace. */
 export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: ConvertPageProps) {
   const [tool, setTool] = useState<ConvertTool | null>(null);
-  const office = useOfficeStatus();
-  const officeReady = office === "bundled" || office === "system";
-  const officeMissing = office !== "checking" && !officeReady;
-
-  const needsOffice = (candidate: ConvertTool) =>
-    candidate.direction === "to"
-      ? candidate.office
-      : candidate.formats.every((format) => OFFICE_FORMATS.has(format.id));
+  const officeReady = useConverterStore(selectConverterReady);
+  const officeMissing = useConverterStore(selectConverterMissing);
+  const ask = useConverterStore((state) => state.ask);
 
   if (tool) {
     return (
@@ -67,13 +73,21 @@ export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: Conv
   }
 
   const tile = (candidate: ConvertTool) => {
-    const unavailable = needsOffice(candidate) && officeMissing;
+    const locked = needsOffice(candidate) && officeMissing;
+    const { basic } = candidate;
+    const open = () => setTool(candidate);
     return (
       <button
         key={candidate.id}
-        className="tool-tile"
-        disabled={unavailable}
-        onClick={() => setTool(candidate)}
+        className={`tool-tile${locked ? " is-locked" : ""}`}
+        onClick={() =>
+          locked
+            ? ask({
+                task: candidate.title,
+                basic: basic && { description: basic.description, start: open },
+              })
+            : open()
+        }
       >
         <span className="tool-flow" aria-hidden="true">
           <FormatBadge badge={candidate.from} />
@@ -82,6 +96,11 @@ export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: Conv
         </span>
         <strong>{candidate.title}</strong>
         <span className="tool-description">{candidate.description}</span>
+        {locked && (
+          <span className="tool-lock">
+            <Lock size={11} /> Needs LibreOffice
+          </span>
+        )}
       </button>
     );
   };
@@ -105,13 +124,9 @@ export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: Conv
         <div className="tool-grid">{FROM_PDF_TOOLS.map(tile)}</div>
       </div>
 
-      {officeMissing && (
-        <p className="convert-note">
-          {isDesktop()
-            ? "Word, PowerPoint and Excel conversion is missing from this copy of PDF Studio. Reinstall it from the official download to bring it back."
-            : "Word, PowerPoint and Excel conversion works in the PDF Studio app for Mac."}
-        </p>
-      )}
+      <ConverterNote task="Converting Office files">
+        Word, PowerPoint and Excel conversion uses LibreOffice, which is not installed.
+      </ConverterNote>
     </section>
   );
 }
@@ -125,7 +140,7 @@ interface WorkspaceProps {
 }
 
 function ToolWorkspace(props: WorkspaceProps) {
-  const { tool, onBack } = props;
+  const { tool, officeReady, onBack } = props;
   return (
     <div className="tool-workspace">
       <div className="convert-heading">
@@ -142,7 +157,7 @@ function ToolWorkspace(props: WorkspaceProps) {
           <FormatBadge badge={tool.to} />
         </span>
         <h1>{tool.title}</h1>
-        <p>{tool.description}</p>
+        {(officeReady || !needsOffice(tool)) && <p>{tool.description}</p>}
       </div>
       {tool.direction === "to" ? (
         <ToPdfWorkspace {...props} tool={tool} />
@@ -163,6 +178,9 @@ let nextFileId = 1;
 
 function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { tool: ToPdfTool }) {
   const task = useTask();
+  // Without LibreOffice this screen only opens for tools that have a basic conversion.
+  const basic = tool.office && !officeReady;
+  const extensions = (basic && tool.basic?.extensions) || tool.extensions;
   const [queue, setQueue] = useState<QueuedFile[]>([]);
   const [combine, setCombine] = useState(true);
   const [imageOptions, setImageOptions] = useState<ImagePageOptions>(DEFAULT_IMAGE_OPTIONS);
@@ -170,10 +188,10 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
   const isImages = tool.id === "images-to-pdf";
 
   const accept = (files: OpenedFile[]) => {
-    const fitting = files.filter((file) => tool.extensions.includes(extensionOf(file.name)));
+    const fitting = files.filter((file) => extensions.includes(extensionOf(file.name)));
     if (fitting.length < files.length) {
       task.setError(
-        `Some files were left out: ${tool.title} takes ${tool.extensions
+        `Some files were left out: ${tool.title} takes ${extensions
           .slice(0, 6)
           .map((extension) => `.${extension}`)
           .join(", ")} files.`,
@@ -191,12 +209,12 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
   useEffect(() => {
     setDropHandler((paths) => {
       void Promise.all(
-        paths.filter((path) => tool.extensions.includes(extensionOf(path))).map(readDocumentPath),
+        paths.filter((path) => extensions.includes(extensionOf(path))).map(readDocumentPath),
       ).then(accept, (failure: unknown) => task.setError(message(failure)));
     });
     return () => setDropHandler(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool]);
+  }, [tool, basic]);
 
   const choose = async () => {
     if (!isDesktop()) {
@@ -204,7 +222,7 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
       return;
     }
     try {
-      const paths = await pickFilePaths([{ name: tool.title, extensions: tool.extensions }]);
+      const paths = await pickFilePaths([{ name: tool.title, extensions: extensions }]);
       accept(await Promise.all(paths.map(readDocumentPath)));
     } catch (failure) {
       task.setError(message(failure));
@@ -239,7 +257,9 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
           results.push(
             inputKind(file.name) === "image"
               ? await imageFilesToPdf([file], imageOptions, `${baseName(file.name)}.pdf`)
-              : await documentToPdf(file.bytes, file.name),
+              : basic
+                ? await basicDocumentToPdf(file.bytes, file.name)
+                : await documentToPdf(file.bytes, file.name),
           );
         }
       }
@@ -248,17 +268,20 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
       return "";
     });
 
-  const blocked = tool.office && !officeReady;
-
   return (
     <div className="tool-body">
+      {basic && tool.basic && (
+        <ConverterNote
+          task={tool.title}
+        >{`Basic conversion. ${tool.basic.description}`}</ConverterNote>
+      )}
       {queue.length === 0 ? (
         <DropArea
           title={isImages ? "Drop pictures here" : "Drop files here"}
-          hint={`${tool.extensions
+          hint={`${extensions
             .slice(0, 5)
             .map((extension) => `.${extension}`)
-            .join("  ")}${tool.extensions.length > 5 ? "  …" : ""}`}
+            .join("  ")}${extensions.length > 5 ? "  …" : ""}`}
           onChoose={() => void choose()}
           onDropFiles={(files) => void Promise.all(files.map(readAnyBrowserFile)).then(accept)}
         />
@@ -384,7 +407,7 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
       <div className="tool-actions">
         <button
           className="primary-button"
-          disabled={task.busy || queue.length === 0 || blocked}
+          disabled={task.busy || queue.length === 0}
           onClick={() => void convert()}
         >
           {task.busy
@@ -400,7 +423,7 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: WorkspaceProps & { to
         className="file-input"
         type="file"
         multiple
-        accept={tool.extensions.map((extension) => `.${extension}`).join(",")}
+        accept={extensions.map((extension) => `.${extension}`).join(",")}
         aria-label={`Choose files for ${tool.title}`}
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
@@ -498,18 +521,23 @@ function FromPdfWorkspace({
         bytes,
         current.name,
         format,
-        { dpi, wordLayout: layout },
+        { dpi, wordLayout: layout, basic },
         task.setStatus,
       );
       return saveOutputs(outputs);
     });
 
-  const blocked = OFFICE_FORMATS.has(format) && !officeReady;
+  const basic = OFFICE_FORMATS.has(format) && !officeReady;
   const isWord = format === "docx" || format === "odt";
   const isImages = format === "png" || format === "jpg";
 
   return (
     <div className="tool-body">
+      {basic && tool.basic && (
+        <ConverterNote
+          task={tool.title}
+        >{`Basic conversion. ${tool.basic.description}`}</ConverterNote>
+      )}
       {current ? (
         <div className="tool-source">
           <span className="tool-source-icon">
@@ -535,7 +563,7 @@ function FromPdfWorkspace({
         />
       )}
 
-      {(tool.formats.length > 1 || isWord || isImages) && (
+      {!basic && (tool.formats.length > 1 || isWord || isImages) && (
         <div className="tool-options">
           {tool.formats.length > 1 && (
             <div className="segmented" role="radiogroup" aria-label="Save as">
@@ -602,7 +630,7 @@ function FromPdfWorkspace({
       <div className="tool-actions">
         <button
           className="primary-button"
-          disabled={task.busy || !current || blocked}
+          disabled={task.busy || !current}
           onClick={() => void convert()}
         >
           {task.busy ? "Converting…" : `Convert to ${tool.to.label}`}

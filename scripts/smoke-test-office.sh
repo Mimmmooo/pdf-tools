@@ -10,11 +10,7 @@ set -euo pipefail
 platform="${1:?platform}"
 bundle="${2:?bundle folder}"
 work="$(mktemp -d)"
-cleanup() {
-  if [[ -d "$work/mount" ]]; then hdiutil detach "$work/mount" -force >/dev/null 2>&1 || true; fi
-  rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 
 case "$platform" in
   linux-x86_64)
@@ -35,9 +31,15 @@ case "$platform" in
     soffice="$(find "$work/root" -ipath '*libreoffice/program/soffice.exe' -type f | head -n 1)"
     ;;
   macos-*)
-    package="$(find "$bundle" -name '*.dmg' | head -n 1)"
-    hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$work/mount" "$package" >/dev/null
-    soffice="$(find "$work/mount" -path '*Resources/libreoffice/LibreOffice.app/Contents/MacOS/soffice' | head -n 1)"
+    package="$(find "$bundle" -name '*.pkg' | head -n 1)"
+    pkgutil --expand-full "$package" "$work/pkg"
+    for part in "app.pkg/Payload/Applications/PDF Studio.app/Contents/MacOS/pdf-studio" \
+      "app.pkg/Payload/Applications/Uninstall PDF Studio.app/Contents/MacOS/applet"; do
+      if [[ ! -x "$work/pkg/$part" ]]; then echo "The installer does not contain $part." >&2; exit 1; fi
+    done
+    # The same place as office.rs looks in (SHARED_CONVERTER).
+    soffice="$work/pkg/converter.pkg/Payload/Library/Application Support/PDF Studio/converter/LibreOffice.app/Contents/MacOS/soffice"
+    if [[ ! -x "$soffice" ]]; then soffice=""; fi
     if [[ "$platform" == "macos-x86_64" && "$(uname -m)" == "arm64" ]] &&
       ! arch -x86_64 /usr/bin/true 2>/dev/null; then
       echo "Found $soffice; Rosetta is not installed here, so the Intel build is not run."

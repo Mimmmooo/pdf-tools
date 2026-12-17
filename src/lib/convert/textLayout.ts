@@ -106,6 +106,30 @@ const joinParagraph = (lines: TextLine[]) =>
     .replace(/\s+/g, " ")
     .trim();
 
+export interface TextBlock {
+  text: string;
+  /** Heading level 1 to 3, or 0 for body text. */
+  level: number;
+  /** Starts on a new page. */
+  newPage?: boolean;
+}
+
+/** Headings and paragraphs in reading order, for the basic PDF to Word conversion. */
+export function toBlocks(pages: TextLine[][]): TextBlock[] {
+  const body = bodySize(pages);
+  return pages.flatMap((lines, pageIndex) => {
+    const blocks: TextBlock[] = [];
+    for (const block of paragraphs(lines)) {
+      const text = joinParagraph(block);
+      if (!text) continue;
+      const level = text.length < 160 ? headingLevel(block[0].size, body) : 0;
+      blocks.push({ text, level });
+    }
+    if (pageIndex > 0 && blocks.length > 0) blocks[0].newPage = true;
+    return blocks;
+  });
+}
+
 export function toPlainText(pages: TextLine[][]): string {
   return pages
     .map((lines) => lines.map(lineText).join("\n"))

@@ -9,7 +9,7 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [LibreOffice](https://www.libreoffice.org/) | Converting Word, PowerPoint, Excel and other documents to and from PDF | [MPL-2.0](https://www.mozilla.org/MPL/2.0/) (with parts under other open-source licenses) |
 | [pdf.js](https://github.com/mozilla/pdf.js) (`pdfjs-dist`) | Showing PDF pages, text and search | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | Editing pages, annotations, stamps and new PDFs | MIT |
-| [JSZip](https://github.com/Stuk/jszip) | Setting the page colour of Word files made from PDFs | MIT (dual-licensed MIT or GPL-3.0; used under MIT) |
+| [JSZip](https://github.com/Stuk/jszip) | Page colour of Word files made from PDFs, and the basic Word and Excel conversions | MIT (dual-licensed MIT or GPL-3.0; used under MIT) |
 | [Tauri](https://tauri.app/) and its dialog, log and updater plugins | The desktop app window, file dialogs, logging and app updates | MIT or Apache-2.0 |
 | [React](https://react.dev/) and React DOM | The interface | MIT |
 | [Radix UI](https://www.radix-ui.com/) primitives | Dialogs, menus and tooltips | MIT |
@@ -22,15 +22,17 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [reqwest](https://github.com/seanmonstar/reqwest) (Rust) | Downloading updates | MIT or Apache-2.0 |
 | [rustls](https://github.com/rustls/rustls) (Rust) | Secure connections for updates | Apache-2.0, ISC or MIT |
 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) (Rust) | Checking the signature of updates | MIT |
+| [sha2](https://github.com/RustCrypto/hashes) (Rust) | Checking the LibreOffice download | MIT or Apache-2.0 |
+| [objc2](https://github.com/madsmtm/objc2) (Rust) | Changing the Dock icon | MIT (some parts Zlib or Apache-2.0) |
 | [serde](https://serde.rs/) and serde_json (Rust) | Passing data to the interface | MIT or Apache-2.0 |
 
 PDF Studio does not ship any fonts of its own beyond the 12 standard PDF fonts every viewer has. When you choose a font installed on your computer, the letters you use are embedded into the PDF you save, as any app does when it prints to PDF.
 
-### About the bundled LibreOffice
+### About LibreOffice
 
-PDF Studio ships an unmodified official build of LibreOffice, downloaded from [download.documentfoundation.org](https://download.documentfoundation.org/libreoffice/stable/) and checked against its published SHA-256. To keep the download small, the help files, galleries, extensions and most interface translations are left out; nothing else is changed.
+The PDF Studio installer includes an unmodified official build of LibreOffice, and the app can download the same build later. It comes from [download.documentfoundation.org](https://download.documentfoundation.org/libreoffice/stable/) and checked against its published SHA-256. On Windows and Linux, to keep the download small, the help files, galleries, extensions and most interface translations are left out; nothing else is changed.
 
-LibreOffice's own license and credits files are included inside the bundled copy (in the app's `libreoffice` resources folder). The complete source code of LibreOffice is available from [libreoffice.org](https://www.libreoffice.org/about-us/source-code/). LibreOffice is a trademark of The Document Foundation; PDF Studio is not affiliated with or endorsed by The Document Foundation.
+LibreOffice's own license and credits files are included inside the bundled copy (on a Mac: `/Library/Application Support/PDF Studio/converter`). The complete source code of LibreOffice is available from [libreoffice.org](https://www.libreoffice.org/about-us/source-code/). LibreOffice is a trademark of The Document Foundation; PDF Studio is not affiliated with or endorsed by The Document Foundation.
 
 ## Used only to build and test
 

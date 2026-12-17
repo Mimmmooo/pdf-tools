@@ -11,11 +11,18 @@ version of PDF Studio. You will get an answer as soon as possible.
 - Everything runs on your computer: there is no telemetry, no analytics and no cloud
   conversion. The content security policy only allows the app's own files and its connection to
   the desktop shell.
-- The app goes online for one thing only: looking for updates on this project's GitHub releases,
-  and downloading one if you want it. It sends nothing about you or your files (GitHub sees your
+- The app goes online for two things only: looking for updates on this project's GitHub releases
+  (and downloading one if you want it), and downloading LibreOffice from The Document Foundation
+  when you choose to install it. It sends nothing about you or your files (the server sees your
   IP address, as with any download). Turn it off under **?** → **Check for updates** → **Off**.
 - Updates are signed. The app checks the signature and the version it was made for after the
   download and again before installing, and refuses anything that does not match.
+- LibreOffice downloads are compared with a SHA-256 that is part of the app, and refused if they
+  do not match.
+- The Mac installer gives the app to the system account, so deleting or replacing it needs an
+  administrator's password. The app itself runs as you, without special rights; it asks macOS for
+  your password only to install an update or to uninstall.
+- Links in the app open a fixed list of addresses (this project, its authors, their e-mail).
 - The list of recent files (names and folders) is kept on your computer only. You can clear it
   or turn it off in Preferences.
 - Files are only read when you open them and only written where you choose to save.

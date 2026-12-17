@@ -1,7 +1,7 @@
 //! App updates from the project's GitHub releases.
 //!
-//! This is the only part of PDF Studio that uses the network, and it sends nothing about the
-//! user or their files: it downloads `latest.json` and, when asked to, the new version. Every
+//! Besides adding the document converter (`converter.rs`), this is the only part of PDF Studio
+//! that uses the network, and it sends nothing about the user or their files: it downloads `latest.json` and, when asked to, the new version. Every
 //! package must carry a valid signature for the public key in `tauri.conf.json`, checked after
 //! the download and again right before installing.
 
@@ -186,12 +186,109 @@ pub async fn install_update(
             return Err(format!("The downloaded update is damaged: {error}"));
         }
         log::info!("Installing PDF Studio {}", update.version);
+        #[cfg(target_os = "macos")]
+        match protected_app() {
+            // `bytes` were verified above.
+            Some(bundle) => install_protected(&bytes, &bundle)?,
+            None => update.install(&bytes).map_err(|error| error.to_string())?,
+        }
+        #[cfg(not(target_os = "macos"))]
         update.install(&bytes).map_err(|error| error.to_string())?;
         let _ = std::fs::remove_file(&package);
         Ok(())
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// This app's bundle when it belongs to the system, as the Mac installer leaves it so that it
+/// cannot be deleted by accident. Replacing it needs an administrator's password.
+#[cfg(target_os = "macos")]
+fn protected_app() -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+
+    let executable = std::env::current_exe().ok()?;
+    let bundle = executable
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|extension| extension == "app"))?;
+    (std::fs::metadata(bundle).ok()?.uid() == 0).then(|| bundle.to_path_buf())
+}
+
+/// Replaces "$2" with "$1". The old app is put back if the new one cannot be copied.
+#[cfg(target_os = "macos")]
+const REPLACE_APP: &str = r#"set -e
+old="$2.old"
+/bin/rm -rf "$old"
+/bin/mv "$2" "$old"
+if /usr/bin/ditto "$1" "$2"; then
+  /usr/sbin/chown -R "$3" "$2"
+  /bin/chmod -R go-w "$2"
+  /bin/rm -rf "$old"
+else
+  /bin/rm -rf "$2"
+  /bin/mv "$old" "$2"
+  exit 1
+fi"#;
+
+/// Install a verified package over an app that belongs to the system, and keep it that way.
+#[cfg(target_os = "macos")]
+fn install_protected(bytes: &[u8], bundle: &Path) -> Result<(), String> {
+    use std::process::Command;
+
+    /// Runs the shell script in the first argument as an administrator.
+    const AS_ADMINISTRATOR: &str = r#"on run argv
+  set command to "/bin/sh -c " & quoted form of (item 1 of argv) & " update"
+  repeat with index from 2 to count of argv
+    set command to command & " " & quoted form of (item index of argv)
+  end repeat
+  do shell script command with prompt "PDF Studio needs your password to install the update." with administrator privileges
+end run"#;
+
+    let folder = crate::office::scratch_folder("update").map_err(|error| error.to_string())?;
+    let result = unpack_app(bytes, &folder).and_then(|app| {
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", AS_ADMINISTRATOR, REPLACE_APP])
+            .arg(&app)
+            .arg(bundle)
+            .arg("root:wheel")
+            .output()
+            .map_err(|error| error.to_string())?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        // -128 is how macOS reports "Cancel" in the password window.
+        Err(if details.contains("-128") {
+            "The password was not entered.".into()
+        } else {
+            details
+        })
+    });
+    let _ = std::fs::remove_dir_all(&folder);
+    result
+}
+
+/// Unpack an update and return the app inside it.
+#[cfg(target_os = "macos")]
+fn unpack_app(bytes: &[u8], folder: &Path) -> Result<PathBuf, String> {
+    let archive = folder.join("update.tar.gz");
+    std::fs::write(&archive, bytes).map_err(|error| error.to_string())?;
+    let output = std::process::Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(folder)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    std::fs::read_dir(folder)
+        .map_err(|error| error.to_string())?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "app"))
+        .ok_or_else(|| "The update contains no app.".into())
 }
 
 /// Start the app again, after an update was installed.
@@ -235,5 +332,57 @@ mod tests {
         remove_packages(&folder, None);
         assert!(!current.exists());
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn replaces_the_app_or_keeps_the_old_one() {
+        use std::process::Command;
+
+        let root = crate::office::scratch_folder("replace").unwrap();
+        let source = root.join("source");
+        std::fs::create_dir_all(source.join("My App.app")).unwrap();
+        std::fs::write(source.join("My App.app/version"), "new").unwrap();
+        let archive = root.join("package.tar.gz");
+        assert!(Command::new("/usr/bin/tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&source)
+            .arg("My App.app")
+            .status()
+            .unwrap()
+            .success());
+        let unpacked = root.join("unpacked");
+        std::fs::create_dir_all(&unpacked).unwrap();
+        let app = unpack_app(&std::fs::read(&archive).unwrap(), &unpacked).unwrap();
+
+        let installed = root.join("Installed App.app");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join("version"), "old").unwrap();
+        std::fs::write(installed.join("leftover"), "").unwrap();
+        // The test is not an administrator, so it keeps its own user as the owner.
+        let user = Command::new("/usr/bin/id").arg("-un").output().unwrap();
+        let user = String::from_utf8(user.stdout).unwrap().trim().to_string();
+        let replace = |from: &Path| {
+            Command::new("/bin/sh")
+                .args(["-c", REPLACE_APP, "update"])
+                .arg(from)
+                .arg(&installed)
+                .arg(&user)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        let version = || std::fs::read_to_string(installed.join("version")).unwrap();
+
+        assert!(!replace(&root.join("missing.app")));
+        assert_eq!(version(), "old");
+        assert!(replace(&app));
+        assert_eq!(version(), "new");
+        assert!(!installed.join("leftover").exists());
+        assert!(!root.join("Installed App.app.old").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
