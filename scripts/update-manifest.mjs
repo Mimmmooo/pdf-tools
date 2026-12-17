@@ -18,8 +18,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-/** Systems that the release workflow builds now. Add the others when their jobs return. */
-const BUILT = ["macOS"];
+/** Systems that the release workflow builds. Take one out to pause it. */
+const BUILT = ["macOS", "Windows", "Linux"];
 
 /** Versions whose notes go into a manifest, for users who skipped a few updates. */
 const NOTES_VERSIONS = 10;
@@ -47,7 +47,7 @@ const SYSTEMS = {
       [/_x64_[\w-]+\.msi$/, ["windows-x86_64-msi"]],
     ],
     required: ["windows-x86_64"],
-    help: "run the `.exe` (or the `.msi`).",
+    help: "run `x64-setup.exe`; no administrator is needed. Windows may warn about it the first time, because it is not signed with a paid certificate yet: choose **More info → Run anyway**. Add the document converter (LibreOffice) later with one click from the Convert screen.",
   },
   Linux: {
     target: "linux",
@@ -57,7 +57,7 @@ const SYSTEMS = {
       [/_amd64\.deb$/, ["linux-x86_64-deb"]],
     ],
     required: ["linux-x86_64"],
-    help: "use the `.AppImage` or the `.deb`.",
+    help: "on Ubuntu 24.04 or newer, install `amd64.deb` (`sudo apt install ./PDF.Studio_*_amd64.deb`), or make `amd64.AppImage` executable and run it without installing. Add the document converter (LibreOffice) later with one click from the Convert screen.",
   },
 };
 const NAMES = Object.keys(SYSTEMS);

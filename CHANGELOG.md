@@ -4,6 +4,13 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.9.1 (2026-12-18) [Windows, Linux]
+
+- PDF Studio is back on Windows and Linux, with everything the Mac app can do: edit mode, themes,
+  create, convert, book view, full screen and automatic updates.
+- Small downloads: add LibreOffice with one click from the Convert screen when you need it.
+- Saving on Linux adds .pdf to the name when you leave it out.
+
 ## 0.9.0 (2026-12-17)
 
 - Book view: two pages side by side, with the new button at the bottom right of the page.

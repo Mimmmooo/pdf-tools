@@ -30,7 +30,7 @@ src-tauri/                 Rust: file access, atomic saves, LibreOffice conversi
 tests/                     Vitest unit tests
 scripts/                   Release, LibreOffice and install scripts
 packaging/macos/           Mac installer pages and options, and the uninstaller
-docs/                      User manual, roadmap, progress notes and screenshots
+docs/                      User manual, these notes and screenshots
 ```
 
 ## Run and test
@@ -51,7 +51,7 @@ In the browser-only mode, Office conversions and writing documents to PDF are un
 `src-tauri/src/office.rs` looks for LibreOffice in this order:
 
 1. `PDF_STUDIO_SOFFICE`
-2. inside the app (`libreoffice` resources; Windows and Linux packages)
+2. inside the app (a `libreoffice` resource folder; no current package has one)
 3. `/Library/Application Support/PDF Studio/converter` (the Mac installer)
 4. the app's data folder, where `converter.rs` puts a copy downloaded from inside the app
 5. an installed LibreOffice
@@ -60,7 +60,7 @@ In the browser-only mode, Office conversions and writing documents to PDF are un
 
 Without LibreOffice the app offers the basic conversions in `src/lib/convert/basicOffice.ts`.
 
-To test an installation inside the app with the real package: `PDF_STUDIO_TEST_PACKAGE=<LibreOffice .dmg> cargo test -- --ignored` in `src-tauri`.
+To test an installation inside the app with the real package of your system: `PDF_STUDIO_TEST_PACKAGE=<LibreOffice .dmg, .msi or _deb.tar.gz> cargo test -- --ignored` in `src-tauri`. The **Office bundle check** workflow does this on Ubuntu and Windows; start it by hand after changing `converter.rs` or `converter.json`.
 
 ## The Mac installer
 
@@ -71,13 +71,24 @@ scripts/install-local.sh --choose   # build, then open the installer to pick the
 
 `scripts/make-pkg.sh` makes the `.pkg` from `packaging/macos`: a required part (the app and **Uninstall PDF Studio**) and an optional one (LibreOffice). Everything is owned by `root`, which is why macOS asks for a password before the app can be deleted; `updates.rs` keeps it that way when it installs an update. `packaging/macos/uninstall.applescript` is both the uninstaller app and what **Preferences → Uninstall…** runs.
 
-On Windows and Linux, LibreOffice still ships inside the app (`--config src-tauri/tauri.libreoffice.conf.json`). The options, the uninstaller and adding LibreOffice later are only made for Macs so far.
+## The Windows and Linux packages
+
+```bash
+npm run tauri -- build --bundles nsis           # on Windows: -setup.exe
+npm run tauri -- build --bundles deb,appimage   # on Ubuntu
+```
+
+They leave LibreOffice out, so downloads and updates stay small; the app adds it when asked (`converter.rs`): on Linux it unpacks the official `.deb` files with `dpkg-deb`, on Windows the `.msi` with `msiexec /a`, both into the app's data folder and without administrator rights. `src-tauri/tauri.linux.conf.json` is merged in on Linux only and makes the `.deb` depend on `curl`, which does the download.
+
+The Windows installer is per user. **Preferences → Uninstall…** starts the `uninstall.exe` it puts next to the app.
+
+Linux packages need at least the Ubuntu version they were built on, now 24.04. Programs outside the app are started with `system::command`, which keeps the AppImage's own libraries away from them and stops Windows from showing a console window.
 
 ## Releases
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add a section for it at the top of [CHANGELOG.md](../CHANGELOG.md), and merge into `main`.
 2. Push a tag named `vX.Y.Z` on `main`.
-3. The **Release** workflow builds the two Mac `.pkg` installers (Apple Silicon and Intel) and a signed update for each, runs the converter smoke test, and uploads them. It fails if the tag does not match the app version or the changelog has no section for it.
+3. The **Release** workflow builds the two Mac `.pkg` installers (Apple Silicon and Intel) with a signed update and a converter smoke test for each, the Windows `-setup.exe`, and the Linux `.deb` and `.AppImage`, and uploads them. The Windows and Linux files are their own signed updates. It fails if the tag does not match the app version or the changelog has no section for it.
 4. Its last job uploads the update manifests and marks the release as the latest one. From then on installed apps offer the update.
 
 ### A version for some systems only
@@ -88,7 +99,7 @@ Name the systems in the heading in `CHANGELOG.md`:
 ## 0.9.1 (2026-12-20) [Windows]
 ```
 
-Only those systems are built. For the others, the last job copies the installers and signed updates of their previous version into the new release. So the latest release always holds the app for every system, and only the users of the named systems are offered an update. Without brackets, the version is for every system that the workflow builds (`BUILT` in `scripts/update-manifest.mjs`, now only macOS). A named system that is not built stops the release.
+Only those systems are built. For the others, the last job copies the installers and signed updates of their previous version into the new release. So the latest release always holds the app for every system, and only the users of the named systems are offered an update. Without brackets, the version is for every system that the workflow builds (`BUILT` in `scripts/update-manifest.mjs`). A named system that is not built stops the release.
 
 ### App updates
 
@@ -96,13 +107,11 @@ Installed apps read the manifest of their own system, `latest-darwin.json`, `lat
 
 Updates are signed. The public key is in `src-tauri/tauri.conf.json`; the private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY`. **Keep a backup of the private key:** without it, installed apps can never accept another update and everyone has to reinstall by hand. Never commit it. Local builds do not need it; only `src-tauri/tauri.updater.conf.json`, which the release workflow adds, creates signed updates.
 
-`scripts/update-manifest.mjs` already knows the Windows (`.exe`, `.msi`) and Linux (`.AppImage`, `.deb`) file names. When those builds return, add `--config src-tauri/tauri.updater.conf.json` and the signing secret to their jobs upload the `.sig` files, and add the system to `BUILT` in that script.
-
-Windows and Linux release builds are paused until the Mac version is final. They can be restored from the `release.yml` history at v0.3.0.
+To pause a system, take it out of `BUILT` in `scripts/update-manifest.mjs`.
 
 ## CI runners
 
-CI runs only on macOS for now (no Ubuntu or Windows jobs). macOS jobs (CI and the release installers) run on the owner's Mac through a self-hosted runner (label `self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode Command Line Tools installed; otherwise macOS jobs wait in the queue. Pull requests from forks never run on the owner's Mac.
+CI runs on Ubuntu, Windows and macOS. The Ubuntu and Windows jobs use GitHub's own runners (`ubuntu-24.04`, `windows-2025`). macOS jobs (CI and the release installers) run on the owner's Mac through a self-hosted runner (label `self-hosted`). That Mac must be awake, online, running the runner service, and have the Xcode Command Line Tools installed; otherwise macOS jobs wait in the queue. Pull requests from forks never run on the owner's Mac.
 
 ## Security
 

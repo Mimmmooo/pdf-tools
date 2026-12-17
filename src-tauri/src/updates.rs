@@ -167,16 +167,17 @@ pub async fn download_update(
 }
 
 /// Install the downloaded update over this copy of the app. The new version runs after the
-/// next start (on Windows the installer closes the app itself).
+/// next start. On Windows the installer closes the app itself, and starts it again if `restart`.
 #[tauri::command]
 pub async fn install_update(
     app: AppHandle,
     available: State<'_, AvailableUpdate>,
+    restart: bool,
 ) -> Result<(), String> {
     if cfg!(debug_assertions) {
         return Err("Updates can only be installed in the released app.".into());
     }
-    let update = available.get()?;
+    let update = available.get()?.restart_after_install(restart);
     let package = package_path(&updates_folder(&app)?, &update.version);
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&package)

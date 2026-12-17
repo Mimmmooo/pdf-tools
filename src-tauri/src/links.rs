@@ -1,6 +1,6 @@
 //! Opening the project's own web pages and e-mail address in the user's browser or mail app.
 
-use std::process::Command;
+use crate::system;
 
 /// The only addresses the app ever opens. The page can pick one, not make one up.
 const LINKS: &[(&str, &str)] = &[
@@ -24,13 +24,13 @@ fn address(name: &str) -> Option<&'static str> {
 pub fn open_link(name: String) -> Result<(), String> {
     let address = address(&name).ok_or("Unknown link.")?;
     let mut command = if cfg!(target_os = "macos") {
-        Command::new("/usr/bin/open")
+        system::command("/usr/bin/open")
     } else if cfg!(target_os = "windows") {
-        let mut command = Command::new("rundll32");
+        let mut command = system::command("rundll32");
         command.arg("url.dll,FileProtocolHandler");
         command
     } else {
-        Command::new("xdg-open")
+        system::command("xdg-open")
     };
     command
         .arg(address)

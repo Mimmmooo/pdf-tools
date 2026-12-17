@@ -1,7 +1,7 @@
 //! Installing LibreOffice, the document converter, from inside the app.
 //!
-//! The Mac installer offers the converter as an option. Anyone who left it out can add it later
-//! with one click: the official package is downloaded from The Document Foundation, compared
+//! The Mac installer offers the converter as an option; the Windows and Linux packages leave it
+//! out to stay small. Anyone without it can add it with one click: the official package is downloaded from The Document Foundation, compared
 //! with the SHA-256 written in `converter.json`, and unpacked into the app's own data folder.
 //! Nothing about the user or their files is sent.
 
@@ -16,6 +16,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::{office, system};
 
 /// Why an installation the user stopped ended; the page shows no error for it.
 pub const CANCELLED: &str = "cancelled";
@@ -48,9 +50,12 @@ fn release() -> Release {
     serde_json::from_str(include_str!("../converter.json")).expect("converter.json is valid")
 }
 
-/// The package for this computer. Only Macs can add the converter later for now; the Windows
-/// and Linux packages of PDF Studio have it built in.
+/// The package for this computer.
 fn download_for_this_computer(release: &Release) -> Option<Download> {
+    // Linux without Debian's tools cannot unpack it; LibreOffice from the system is used there.
+    if cfg!(target_os = "linux") && !Path::new("/usr/bin/dpkg-deb").is_file() {
+        return None;
+    }
     let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
     release.downloads.get(&platform).cloned()
 }
@@ -178,7 +183,7 @@ impl Installation {
         if received() > total {
             let _ = fs::remove_file(package);
         }
-        let child = Command::new("/usr/bin/curl")
+        let child = system::command(curl())
             .args(["--fail", "--location", "--silent", "--show-error"])
             .args(["--proto", "=https", "--proto-redir", "=https"])
             .args(["--connect-timeout", "30", "--retry", "3"])
@@ -191,7 +196,10 @@ impl Installation {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => MISSING_CURL.to_string(),
+                _ => error.to_string(),
+            })?;
         *self.child() = Some(child);
 
         let finished = loop {
@@ -234,6 +242,22 @@ impl Installation {
     }
 }
 
+/// The system's curl, which comes with macOS and Windows. On Linux the .deb depends on it.
+fn curl() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    return "/usr/bin/curl".into();
+    #[cfg(target_os = "windows")]
+    return system::windows_program("curl.exe");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    "curl".into()
+}
+
+const MISSING_CURL: &str = if cfg!(target_os = "linux") {
+    "The download needs curl. Install it with: sudo apt install curl"
+} else {
+    "The download needs curl, which is missing on this computer."
+};
+
 fn file_sha256(path: &Path) -> io::Result<String> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
@@ -262,18 +286,48 @@ fn run_tool(command: &mut Command) -> io::Result<()> {
     ))
 }
 
-/// Copy LibreOffice.app out of its disk image. `destination` only ever holds a complete copy:
-/// it is filled next to its final place and then renamed.
+/// Unpack LibreOffice into `destination`, which only ever holds a complete copy: it is unpacked
+/// next to its final place and then renamed.
 fn unpack(package: &Path, destination: &Path) -> io::Result<()> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| io::Error::other("Missing folder."))?;
-    let staging = parent.join("converter-new");
-    let mount = parent.join("converter-image");
+    let staging = destination.with_file_name("converter-new");
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging)?;
-    fs::create_dir_all(&mount)?;
 
+    let result = extract(package, &staging).and_then(|unpacked| {
+        if !office::soffice_in(&unpacked).is_file() {
+            return Err(io::Error::other(
+                "The package does not contain LibreOffice.",
+            ));
+        }
+        if destination.exists() {
+            fs::remove_dir_all(destination)?;
+        }
+        rename(&unpacked, destination)
+    });
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
+/// Windows refuses to move a folder while a virus scanner still reads the new files in it, so
+/// this tries for a while.
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = if cfg!(target_os = "windows") { 60 } else { 1 };
+    loop {
+        tries -= 1;
+        match fs::rename(from, to) {
+            Err(error) if tries > 0 && error.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Copy LibreOffice.app out of its disk image. Returns the folder that holds it.
+#[cfg(target_os = "macos")]
+fn extract(package: &Path, staging: &Path) -> io::Result<PathBuf> {
+    let mount = staging.with_file_name("converter-image");
+    fs::create_dir_all(&mount)?;
     let result = run_tool(
         Command::new("/usr/bin/hdiutil")
             .args([
@@ -299,17 +353,137 @@ fn unpack(package: &Path, destination: &Path) -> io::Result<()> {
                 .arg("-force"),
         );
         copied
-    })
-    .and_then(|()| {
-        if destination.exists() {
-            fs::remove_dir_all(destination)?;
-        }
-        fs::rename(&staging, destination)
     });
-    let _ = fs::remove_dir_all(&staging);
     // Not remove_dir_all: if the image is still mounted, its folder must be left alone.
     let _ = fs::remove_dir(&mount);
-    result
+    result.map(|()| staging.to_path_buf())
+}
+
+/// Unpack the .deb packages in the archive, without installing them. Returns LibreOffice's folder.
+#[cfg(target_os = "linux")]
+fn extract(package: &Path, staging: &Path) -> io::Result<PathBuf> {
+    run_tool(
+        system::command("tar")
+            .arg("-xzf")
+            .arg(package)
+            .arg("-C")
+            .arg(staging),
+    )?;
+    let root = staging.join("root");
+    for release in subfolders(staging)? {
+        let Ok(packages) = fs::read_dir(release.join("DEBS")) else {
+            continue;
+        };
+        for deb in packages {
+            let deb = deb?.path();
+            if deb.extension().is_some_and(|extension| extension == "deb") {
+                run_tool(system::command("dpkg-deb").arg("-x").arg(&deb).arg(&root))?;
+                // Frees the space again for the next one.
+                let _ = fs::remove_file(&deb);
+            }
+        }
+    }
+    let libreoffice = find_libreoffice(&root.join("opt"))?;
+    remove_extras(&libreoffice);
+    Ok(libreoffice)
+}
+
+/// Unpack the installer with an "administrative installation", which only writes the files to a
+/// folder: nothing is installed and no administrator is needed. Returns LibreOffice's folder.
+#[cfg(target_os = "windows")]
+fn extract(package: &Path, staging: &Path) -> io::Result<PathBuf> {
+    use std::os::windows::process::CommandExt;
+
+    run_tool(
+        system::command(system::windows_program("msiexec.exe"))
+            .arg("/a")
+            .arg(package)
+            .arg("/qn")
+            // msiexec wants the quotes around the folder only, not around the whole argument.
+            .raw_arg(format!("TARGETDIR=\"{}\"", staging.display())),
+    )?;
+    let libreoffice = find_libreoffice(staging)?;
+    remove_extras(&libreoffice);
+    if !system::windows_program("vcruntime140_1.dll").is_file()
+        || !system::windows_program("msvcp140.dll").is_file()
+    {
+        add_runtime(package, &libreoffice.join("program"))?;
+    }
+    Ok(libreoffice)
+}
+
+/// Put Microsoft's C++ runtime next to LibreOffice, for computers that do not have it. The
+/// package holds it for several processors under the same file names, and the administrative
+/// installation may keep the wrong ones, so the right files are read from the package itself.
+#[cfg(target_os = "windows")]
+fn add_runtime(package: &Path, program: &Path) -> io::Result<()> {
+    const CABINET: &str = "libreoffice1.cab";
+    const FILES: &[&str] = &[
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "msvcp140_2.dll",
+        "msvcp140_atomic_wait.dll",
+        "msvcp140_codecvt_ids.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+    ];
+    let mut package = msi::open(package)?;
+    let mut cabinet = cab::Cabinet::new(package.read_stream(CABINET)?)?;
+    for name in FILES {
+        let prefix = format!("{name}_amd64.");
+        let entry = cabinet
+            .folder_entries()
+            .flat_map(|folder| folder.file_entries())
+            .map(|file| file.name().to_string())
+            .find(|entry| entry.starts_with(&prefix))
+            .ok_or_else(|| io::Error::other(format!("The package does not contain {name}.")))?;
+        io::copy(
+            &mut cabinet.read_file(&entry)?,
+            &mut File::create(program.join(name))?,
+        )?;
+    }
+    Ok(())
+}
+
+/// Delete what conversions never use, about half of LibreOffice on Windows: offline help,
+/// spelling dictionaries, clip art, templates and translations of its own windows.
+/// `scripts/fetch-libreoffice.sh` leaves out the same.
+#[cfg(not(target_os = "macos"))]
+fn remove_extras(libreoffice: &Path) {
+    for folder in [
+        "help",
+        "share/extensions",
+        "share/gallery",
+        "share/template",
+        "share/wizards",
+    ] {
+        let _ = fs::remove_dir_all(libreoffice.join(folder));
+    }
+    for translation in subfolders(&libreoffice.join("program/resource")).unwrap_or_default() {
+        let keep = ["en-US", "en-GB", "common"];
+        if !keep.iter().any(|name| translation.ends_with(name)) {
+            let _ = fs::remove_dir_all(translation);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn subfolders(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = fs::read_dir(folder)?.collect::<io::Result<Vec<_>>>()?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect())
+}
+
+/// `folder` or the folder directly inside it that LibreOffice was unpacked to.
+#[cfg(not(target_os = "macos"))]
+fn find_libreoffice(folder: &Path) -> io::Result<PathBuf> {
+    std::iter::once(folder.to_path_buf())
+        .chain(subfolders(folder)?)
+        .find(|path| office::soffice_in(path).is_file())
+        .ok_or_else(|| io::Error::other("The package does not contain LibreOffice."))
 }
 
 /// Where the app keeps the converter it downloaded.
@@ -325,13 +499,18 @@ mod tests {
     fn the_pinned_release_is_complete() {
         let release = release();
         assert!(release.build.starts_with(&release.version));
-        for platform in ["macos-aarch64", "macos-x86_64"] {
+        for (platform, extension) in [
+            ("macos-aarch64", ".dmg"),
+            ("macos-x86_64", ".dmg"),
+            ("linux-x86_64", "_deb.tar.gz"),
+            ("windows-x86_64", ".msi"),
+        ] {
             let download = &release.downloads[platform];
             assert_eq!(download.sha256.len(), 64);
             assert!(download.size > 100_000_000);
             for url in urls(&release, download) {
                 assert!(url.starts_with("https://"));
-                assert!(url.ends_with(".dmg"));
+                assert!(url.ends_with(extension));
             }
         }
     }
@@ -348,10 +527,9 @@ mod tests {
     }
 
     /// Installs the real package from a copy on this computer:
-    /// `PDF_STUDIO_TEST_PACKAGE=<LibreOffice .dmg> cargo test -- --ignored`
+    /// `PDF_STUDIO_TEST_PACKAGE=<LibreOffice package> cargo test -- --ignored`
     #[test]
     #[ignore = "needs the 300 MB LibreOffice package"]
-    #[cfg(target_os = "macos")]
     fn installs_the_real_package() {
         let source = std::env::var_os("PDF_STUDIO_TEST_PACKAGE").expect("PDF_STUDIO_TEST_PACKAGE");
         let root = std::env::temp_dir().join(format!("pdf-studio-conv-{}", std::process::id()));
@@ -368,10 +546,35 @@ mod tests {
         Installation::default()
             .run(&destination, &cache, |_| {})
             .unwrap();
-        assert!(destination
-            .join("LibreOffice.app/Contents/MacOS/soffice")
-            .is_file());
         assert!(!cache.exists());
+        assert!(!root.join("converter-new").exists());
+        let soffice = office::soffice_in(&destination);
+        assert!(soffice.is_file());
+        #[cfg(target_os = "windows")]
+        {
+            // Computers that run the tests have the runtime, so this step is tested by itself.
+            let program = destination.join("program");
+            add_runtime(
+                Path::new(&std::env::var_os("PDF_STUDIO_TEST_PACKAGE").unwrap()),
+                &program,
+            )
+            .unwrap();
+            let runtime = fs::read(program.join("vcruntime140_1.dll")).unwrap();
+            let header = u32::from_le_bytes(runtime[0x3c..0x40].try_into().unwrap()) as usize;
+            assert_eq!(runtime[header + 4..header + 6], [0x64, 0x86], "x64");
+        }
+        let input = root.join("hello.txt");
+        fs::write(&input, "Hello from PDF Studio").unwrap();
+        let pdf = office::convert(
+            &soffice,
+            &input,
+            &office::target("pdf").unwrap(),
+            &root.join("out"),
+            &root.join("profile"),
+            office::CONVERSION_TIMEOUT,
+        )
+        .unwrap();
+        assert!(fs::read(pdf).unwrap().starts_with(b"%PDF-"));
 
         // A damaged package is refused and the installed copy is left alone.
         fs::create_dir_all(&cache).unwrap();
@@ -382,7 +585,7 @@ mod tests {
             .run(&destination, &cache, |_| {})
             .unwrap_err();
         assert!(error.contains("damaged"), "{error}");
-        assert!(destination.join("LibreOffice.app").is_dir());
+        assert!(soffice.is_file());
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -20,7 +20,7 @@ const dirtyDocuments = () => useDocumentStore.getState().documents.filter((doc) 
 export async function quitApp(installUpdate = true): Promise<void> {
   // "Install automatically": put a downloaded update in place first. A failure is logged and
   // never keeps the app from quitting.
-  if (installUpdate && installsOnQuit()) await useUpdateStore.getState().install();
+  if (installUpdate && installsOnQuit()) await useUpdateStore.getState().install(false);
   // destroy() skips the close-requested event, so this does not ask again.
   await getCurrentWindow()
     .destroy()

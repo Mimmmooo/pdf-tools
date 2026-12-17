@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { currentSystem } from "../../lib/changelog";
 import { logError } from "../../lib/log";
 import { canUninstall, isDesktop } from "../../lib/platform";
 import { formatMegabytes } from "../../lib/updates";
@@ -119,7 +120,9 @@ export default function PreferencesPanel({ onUninstall }: { onUninstall: () => v
           <h3>Uninstall</h3>
           <div className="setting-row">
             <span className="setting-text">
-              <strong>Remove PDF Studio from this Mac</strong>
+              <strong>
+                Remove PDF Studio from this {currentSystem() === "macOS" ? "Mac" : "computer"}
+              </strong>
               <span>You choose whether to keep your settings. Your PDFs are not touched.</span>
             </span>
             <button className="secondary-button danger" onClick={onUninstall}>
