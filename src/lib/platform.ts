@@ -221,7 +221,16 @@ export const installUpdate = (restart: boolean): Promise<void> =>
 export const restartApp = (): Promise<void> => invoke("restart_app");
 
 /** Show a PNG as the app's icon in the Dock or taskbar. */
-export const setAppIcon = (png: Uint8Array): Promise<void> => invoke("set_app_icon", png);
+/** `standard`: this is the icon the app was installed with. */
+export const setAppIcon = (png: Uint8Array, standard: boolean): Promise<void> =>
+  invoke("set_app_icon", png, standard ? { headers: { "x-standard-icon": "1" } } : undefined);
+
+/** Give the title bar the colours of the theme. Only Linux lets an app draw it. */
+export async function setTitleBar(background: string, text: string): Promise<void> {
+  if (isDesktop() && currentSystem() === "Linux") {
+    await invoke("set_title_bar", { background, text });
+  }
+}
 
 /** Open one of the addresses in links.rs in the browser or mail app. */
 export const openLinkInSystem = (name: string): Promise<void> => invoke("open_link", { name });

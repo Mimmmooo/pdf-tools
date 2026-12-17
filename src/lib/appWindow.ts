@@ -1,7 +1,7 @@
 import { logError } from "./log";
 import { appIconSvg } from "./logo";
-import { isDesktop, setAppIcon } from "./platform";
-import { mixColors } from "./theme";
+import { isDesktop, setAppIcon, setTitleBar } from "./platform";
+import { DEFAULT_DARK, DEFAULT_LIGHT, mixColors, themeVariables } from "./theme";
 import type { Theme } from "./theme";
 
 const ICON_SIZE = 512;
@@ -27,13 +27,17 @@ async function drawIcon(theme: Theme): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** Give the app's icon in the Dock or taskbar the colours of the theme (desktop only). */
-export function updateAppIcon(theme: Theme): void {
+/** Give the title bar and the icon in the Dock or taskbar the theme's colours (desktop only). */
+export function updateAppWindow(theme: Theme): void {
   if (!isDesktop()) return;
+  setTitleBar(theme.background, themeVariables(theme)["--ink"]).catch((error: unknown) =>
+    logError("Could not colour the title bar:", error),
+  );
+  const standard = theme.id === DEFAULT_LIGHT || theme.id === DEFAULT_DARK;
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
     drawIcon(theme)
-      .then(setAppIcon)
+      .then((png) => setAppIcon(png, standard))
       .catch((error: unknown) => logError("Could not change the app icon:", error));
   }, SETTLE_TIME);
 }
