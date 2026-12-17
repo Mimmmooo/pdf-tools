@@ -1,0 +1,66 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  quality:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Only macOS is checked and built until the app is finished. Windows and Ubuntu come
+          # back for the final builds: restore their entries from git history (v0.5.0) here.
+          # macOS runs on the owner's own Mac (a self-hosted runner),
+          # except for pull requests from forks: the repository is public, so code from
+          # other people must never run on the owner's computer.
+          - platform: macos
+            runner: self-hosted
+    name: quality (${{ matrix.platform }})
+    runs-on: >-
+      ${{ (matrix.runner == 'self-hosted' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository) &&
+      'macos-latest' || matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # The self-hosted Mac keeps its own build folder between runs, so it does not use the
+      # shared cache (a cache from another Mac's Rust version breaks the build).
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.runner != 'self-hosted' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+        with:
+          workspaces: src-tauri
+      - name: Clean Rust build folder after a toolchain change (self-hosted)
+        if: matrix.runner == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        shell: bash
+        run: |
+          version="$(rustc -V)"
+          marker=src-tauri/target/.rustc-version
+          if [[ -f "$marker" && "$(cat "$marker")" == "$version" ]]; then exit 0; fi
+          cargo clean --manifest-path src-tauri/Cargo.toml
+          mkdir -p src-tauri/target
+          echo "$version" > "$marker"
+      - run: npm install
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      - name: cargo clippy
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings 2>&1 | tee ci-logs/clippy.log
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - run: npm run tauri -- build

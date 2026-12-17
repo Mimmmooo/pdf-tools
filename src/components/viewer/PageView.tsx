@@ -1,0 +1,183 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import type { Box } from "../../lib/annotations";
+import { pdfjsLib } from "../../lib/pdfjs";
+import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
+
+export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
+
+export interface PageSize {
+  width: number;
+  height: number;
+}
+
+interface PageViewProps {
+  pdf: PDFDocumentProxy;
+  pageNumber: number;
+  /** Zoom used for the page's size on screen; follows a pinch gesture live. */
+  zoom: number;
+  /** Zoom the canvas is drawn at; catches up with `zoom` when a gesture pauses. */
+  renderZoom: number;
+  rotation: number;
+  /** Size used before the page has loaded (usually page 1's size). */
+  estimatedSize: PageSize;
+  /** Render only while the page is near the visible area. */
+  visible: boolean;
+  registerElement: (pageNumber: number, element: HTMLDivElement | null) => void;
+  /**
+   * Content drawn over the page (Edit mode), given the page and a viewport whose units are
+   * the page's CSS pixels at the current zoom.
+   */
+  renderOverlay?: (page: PDFPageProxy, viewport: PageViewport) => ReactNode;
+  /** Search matches on this page (PDF user space); `active` is the one being shown. */
+  highlights?: { boxes: Box[]; active: Box[] } | null;
+}
+
+/**
+ * One page of the continuous view. The canvas and selectable text layer exist
+ * only while the page is near the viewport, which keeps memory flat for very
+ * long documents.
+ */
+export default function PageView({
+  pdf,
+  pageNumber,
+  zoom,
+  renderZoom,
+  rotation,
+  estimatedSize,
+  visible,
+  registerElement,
+  renderOverlay,
+  highlights = null,
+}: PageViewProps) {
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  /** The page's size at 100% zoom, once known. */
+  const [size, setSize] = useState<PageSize | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [page, setPage] = useState<PDFPageProxy | null>(null);
+
+  // A new document (after an edit) has new page objects.
+  useEffect(() => setPage(null), [pdf]);
+
+  const viewport = useMemo(
+    () => page?.getViewport({ scale: zoom, rotation: (page.rotate + rotation) % 360 }) ?? null,
+    [page, zoom, rotation],
+  );
+
+  useEffect(() => {
+    if (!visible) return;
+
+    let cancelled = false;
+    let renderTask: { cancel: () => void } | undefined;
+    let textLayer: { cancel: () => void } | undefined;
+
+    void (async () => {
+      try {
+        const page = await pdf.getPage(pageNumber);
+        if (cancelled) return;
+        setPage(page);
+        const angle = (page.rotate + rotation) % 360;
+        const base = page.getViewport({ scale: 1, rotation: angle });
+        setSize({ width: base.width, height: base.height });
+        const viewport = page.getViewport({ scale: renderZoom, rotation: angle });
+
+        // Draw into a new canvas and swap it in when done, so the old drawing stays on screen
+        // (stretched to the new size) while the sharper one renders.
+        const host = canvasHostRef.current;
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        if (!host || !context) return;
+        canvas.className = "pdf-page-canvas";
+        const ratio = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(viewport.width * ratio);
+        canvas.height = Math.floor(viewport.height * ratio);
+
+        const task = page.render({
+          canvasContext: context,
+          viewport,
+          transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+        });
+        renderTask = task;
+        await task.promise;
+        if (cancelled) return;
+        host.replaceChildren(canvas);
+
+        const container = textLayerRef.current;
+        if (container) {
+          container.replaceChildren();
+          const layer = new pdfjsLib.TextLayer({
+            textContentSource: page.streamTextContent(),
+            container,
+            viewport,
+          });
+          textLayer = layer;
+          await layer.render();
+        }
+        setFailed(false);
+      } catch (error) {
+        if (
+          !cancelled &&
+          !(error instanceof Error && error.name === "RenderingCancelledException")
+        ) {
+          setFailed(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+      textLayer?.cancel();
+    };
+  }, [pdf, pageNumber, renderZoom, rotation, visible]);
+
+  const width = (size ?? estimatedSize).width * zoom;
+  const height = (size ?? estimatedSize).height * zoom;
+
+  return (
+    <div
+      ref={(element) => registerElement(pageNumber, element)}
+      className="pdf-page"
+      data-page-number={pageNumber}
+      style={
+        {
+          width,
+          height,
+          "--scale-factor": zoom,
+          "--total-scale-factor": zoom,
+          "--user-unit": 1,
+        } as CSSProperties
+      }
+      aria-label={`Page ${pageNumber}`}
+    >
+      {visible && <div ref={canvasHostRef} className="pdf-page-canvas-host" />}
+      {visible && <div ref={textLayerRef} className="textLayer" />}
+      {visible && page && viewport && highlights && (
+        <div className="search-highlights" aria-hidden="true">
+          {[
+            ...highlights.boxes.map((box) => ({ box, active: false })),
+            ...highlights.active.map((box) => ({ box, active: true })),
+          ].map(({ box, active }, index) => {
+            const [x1, y1] = viewport.convertToViewportPoint(box[0], box[1]);
+            const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]);
+            return (
+              <span
+                key={index}
+                className={active ? "is-active" : undefined}
+                style={{
+                  left: Math.min(x1, x2),
+                  top: Math.min(y1, y2),
+                  width: Math.abs(x2 - x1),
+                  height: Math.abs(y2 - y1),
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+      {visible && page && viewport && renderOverlay?.(page, viewport)}
+      {failed && <span className="pdf-page-error">This page could not be displayed.</span>}
+    </div>
+  );
+}
