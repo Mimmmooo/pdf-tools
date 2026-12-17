@@ -4,6 +4,12 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.9.2 (2026-12-18)
+
+- The name of a button near the edge of the window is no longer cut off.
+- Linux: the text in dropdowns can be read in every theme.
+- Linux: the title bar and the icon in the dock now follow your theme.
+
 ## 0.9.1 (2026-12-18) [Windows, Linux]
 
 - PDF Studio is back on Windows and Linux, with everything the Mac app can do: edit mode, themes,

@@ -2,9 +2,12 @@ mod app_icon;
 mod converter;
 mod files;
 mod fonts;
+#[cfg(target_os = "linux")]
+mod launcher;
 mod links;
 mod office;
 mod system;
+mod title_bar;
 mod uninstall;
 mod updates;
 
@@ -385,6 +388,7 @@ pub fn run() {
             remove_converter,
             office_convert,
             app_icon::set_app_icon,
+            title_bar::set_title_bar,
             links::open_link,
             uninstall::can_uninstall,
             uninstall::start_uninstall,
