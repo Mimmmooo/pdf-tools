@@ -31,6 +31,7 @@ Tauri 2, React 18, TypeScript, Vite, Tailwind, Radix, lucide-react, Zustand, pdf
 - [x] Thumbnails and page navigation
 - [ ] Outline/bookmarks navigation
 - [x] Zoom, fit width, rotate view, continuous viewing
+- [x] Book view (two pages side by side) and full screen
 - [x] Text selection, copy, search and password prompt
 - [x] Tabs
 - [x] Recent files

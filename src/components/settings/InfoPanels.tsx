@@ -1,12 +1,12 @@
 import changelog from "../../../CHANGELOG.md?raw";
-import { parseChangelog } from "../../lib/changelog";
+import { currentSystem, parseChangelog, releasesFor } from "../../lib/changelog";
 import { Mail, Star } from "lucide-react";
 import { shortcutLabel } from "../../lib/hoverTips";
 import { openLink, SUGGESTION_EMAIL } from "../../lib/links";
 import Logo from "../Logo";
 import ReleaseList from "./ReleaseList";
 
-const RELEASES = parseChangelog(changelog);
+const RELEASES = releasesFor(parseChangelog(changelog), currentSystem());
 
 export function WhatsNewPanel() {
   return <ReleaseList releases={RELEASES} />;
@@ -31,6 +31,8 @@ const SHORTCUTS: Array<{ group: string; keys: Array<[string, string]> }> = [
       ["Mod++", "Zoom in"],
       ["Mod+-", "Zoom out"],
       ["Mod+0", "Zoom to 100%"],
+      ["Mod+Shift+F", "Full screen"],
+      ["Esc", "Leave full screen"],
     ],
   },
   {

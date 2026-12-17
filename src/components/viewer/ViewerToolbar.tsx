@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  ChevronUp,
   Eye,
   LayoutGrid,
   Redo2,
   SquarePen,
   Save,
+  Search,
   Undo2,
   ChevronLeft,
   ChevronRight,
@@ -46,6 +48,12 @@ interface ViewerToolbarProps {
   onResetZoom: () => void;
   onFitWidth: () => void;
   onRotate: (delta: 90 | -90) => void;
+  searchOpen: boolean;
+  onToggleSearch: () => void;
+  /** Pages to move at a time: two in the book view. */
+  pageStep: number;
+  /** Hides the toolbar; in Edit mode the button for it is on the ribbon. */
+  onHide?: () => void;
 }
 
 export default function ViewerToolbar({
@@ -69,6 +77,10 @@ export default function ViewerToolbar({
   onResetZoom,
   onFitWidth,
   onRotate,
+  searchOpen,
+  onToggleSearch,
+  pageStep,
+  onHide,
 }: ViewerToolbarProps) {
   const [pageInput, setPageInput] = useState(String(pageNumber));
   useEffect(() => setPageInput(String(pageNumber)), [pageNumber]);
@@ -114,7 +126,7 @@ export default function ViewerToolbar({
               className="tool-button"
               aria-label="Previous page"
               disabled={pageNumber <= 1}
-              onClick={() => onGoToPage(pageNumber - 1)}
+              onClick={() => onGoToPage(Math.max(1, pageNumber - pageStep))}
             >
               <ChevronLeft size={17} />
             </button>
@@ -133,8 +145,8 @@ export default function ViewerToolbar({
             <button
               className="tool-button"
               aria-label="Next page"
-              disabled={pageNumber >= pageCount}
-              onClick={() => onGoToPage(pageNumber + 1)}
+              disabled={pageNumber + pageStep > pageCount}
+              onClick={() => onGoToPage(pageNumber + pageStep)}
             >
               <ChevronRight size={17} />
             </button>
@@ -182,6 +194,17 @@ export default function ViewerToolbar({
       )}
 
       <div className="toolbar-group toolbar-end">
+        {mode !== "organize" && (
+          <button
+            className="tool-button search-toggle"
+            aria-label="Search this PDF"
+            data-shortcut="Mod+F"
+            aria-pressed={searchOpen}
+            onClick={onToggleSearch}
+          >
+            <Search size={17} />
+          </button>
+        )}
         <button
           className="tool-button"
           aria-label="Undo"
@@ -210,6 +233,15 @@ export default function ViewerToolbar({
           <Save size={17} />
           {dirty && <span className="save-dot" aria-hidden="true" />}
         </button>
+        {onHide && (
+          <button
+            className="tool-button ribbon-toggle"
+            aria-label="Hide the toolbar"
+            onClick={onHide}
+          >
+            <ChevronUp size={15} />
+          </button>
+        )}
       </div>
     </div>
   );
