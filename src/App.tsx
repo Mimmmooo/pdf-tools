@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { RefreshCw } from "lucide-react";
+import AppHeader from "./components/AppHeader";
+import ConvertPage from "./components/convert/ConvertPage";
+import CreatePage from "./components/create/CreatePage";
+import HomeScreen from "./components/HomeScreen";
+import HoverTips from "./components/HoverTips";
+import SettingsDialog from "./components/settings/SettingsDialog";
+import type { SettingsSection } from "./components/settings/sections";
+import UpdateDialog from "./components/UpdateDialog";
+import UnsavedChangesDialog from "./components/UnsavedChangesDialog";
+import PdfViewer from "./components/viewer/PdfViewer";
+import { useAutoUpdate } from "./hooks/useAutoUpdate";
+import { usePdfOpener } from "./hooks/usePdfOpener";
+import { useTheme } from "./hooks/useTheme";
+import { useUnsavedChangesGuard } from "./hooks/useUnsavedChangesGuard";
+import { logError } from "./lib/log";
+import { isDesktop } from "./lib/platform";
+import { selectActiveDocument, useDocumentStore } from "./store/documentStore";
+import { usePreferencesStore } from "./store/preferencesStore";
+import { useUpdateStore } from "./store/updateStore";
+
+export default function App() {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { dark, toggleTheme } = useTheme();
+  const { openFromDialog, openBrowserFiles, openRecent } = usePdfOpener();
+  const guard = useUnsavedChangesGuard();
+  const activeDocument = useDocumentStore(selectActiveDocument);
+  const error = useDocumentStore((state) => state.error);
+  const busy = useDocumentStore((state) => state.busy);
+  const setError = useDocumentStore((state) => state.setError);
+  const addDocuments = useDocumentStore((state) => state.addDocuments);
+  const [view, setView] = useState<"documents" | "convert" | "create">("documents");
+  const toggleView = (next: "convert" | "create") =>
+    setView((current) => (current === next ? "documents" : next));
+
+  // Settings, help and updates.
+  useAutoUpdate();
+  const [settings, setSettings] = useState<SettingsSection | null>(null);
+  const update = useUpdateStore();
+  const { lastVersion, skippedVersion } = usePreferencesStore((state) => state.preferences);
+  const updatePreferences = usePreferencesStore((state) => state.update);
+  const justUpdated = lastVersion !== null && lastVersion !== __APP_VERSION__;
+  const rememberVersion = useCallback(
+    () => updatePreferences({ lastVersion: __APP_VERSION__ }),
+    [updatePreferences],
+  );
+  useEffect(() => {
+    if (lastVersion === null) rememberVersion();
+  }, [lastVersion, rememberVersion]);
+
+  const openSettings = useCallback((section: SettingsSection) => {
+    useUpdateStore.getState().closePrompt();
+    setSettings(section);
+  }, []);
+  const checkUpdates = useCallback(() => {
+    openSettings("updates");
+    if (isDesktop()) void useUpdateStore.getState().check(false);
+  }, [openSettings]);
+
+  // The macOS menu bar (PDF Studio → Settings…, Check for Updates…) and Ctrl/Cmd + comma.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key !== ",") return;
+      event.preventDefault();
+      openSettings("preferences");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const menu = isDesktop()
+      ? listen<string>("menu", ({ payload }) => {
+          if (payload === "settings") openSettings("preferences");
+          else if (payload === "check-updates") checkUpdates();
+        })
+      : null;
+    menu?.catch((error: unknown) => logError("Could not listen to the menu bar:", error));
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      void menu?.then((stop) => stop()).catch(() => undefined);
+    };
+  }, [checkUpdates, openSettings]);
+
+  // "Save changes?" must not end up behind another window.
+  const installNow = () => {
+    setSettings(null);
+    update.closePrompt();
+    guard.requestQuit(() => void update.installAndRestart());
+  };
+  const asking = guard.prompt !== null;
+  useEffect(() => {
+    if (!asking) return;
+    setSettings(null);
+    useUpdateStore.getState().closePrompt();
+  }, [asking]);
+
+  // The desktop app uses the native dialog so files keep their path for saving.
+  const openFiles = () => {
+    if (isDesktop()) void openFromDialog();
+    else fileInputRef.current?.click();
+  };
+
+  return (
+    <main className="app">
+      <AppHeader
+        dark={dark}
+        onToggleTheme={toggleTheme}
+        onOpen={openFiles}
+        view={view}
+        onConvert={() => toggleView("convert")}
+        onCreate={() => toggleView("create")}
+        onShowDocuments={() => setView("documents")}
+        onRequestClose={guard.requestCloseDocument}
+        updateVersion={update.version === skippedVersion ? null : update.version}
+        onOpenSettings={openSettings}
+        onCheckUpdates={checkUpdates}
+      />
+
+      <input
+        ref={fileInputRef}
+        className="file-input"
+        type="file"
+        multiple
+        accept=".pdf,application/pdf"
+        aria-label="Choose PDF files"
+        onChange={(event) => {
+          const files = event.currentTarget.files;
+          if (files) void openBrowserFiles(Array.from(files));
+          event.currentTarget.value = "";
+        }}
+      />
+
+      {error && (
+        <div className="file-error" role="alert">
+          <span>{error}</span>
+          <button className="link-button" onClick={() => setError("")}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {justUpdated && (
+        <div className="notice" role="status">
+          <span>PDF Studio was updated to version {__APP_VERSION__}.</span>
+          <button
+            className="link-button"
+            onClick={() => {
+              rememberVersion();
+              openSettings("whats-new");
+            }}
+          >
+            See what’s new
+          </button>
+          <button className="link-button" onClick={rememberVersion}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {view === "convert" && (
+        <ConvertPage
+          activeDocument={activeDocument}
+          onOpenPdfs={(files) => {
+            addDocuments(files);
+            setView("documents");
+          }}
+          onBack={() => setView("documents")}
+        />
+      )}
+
+      {view === "create" && (
+        <CreatePage
+          activeDocument={activeDocument}
+          onOpenPdfs={(files) => {
+            addDocuments(files);
+            setView("documents");
+          }}
+          onShowDocument={() => setView("documents")}
+          onBack={() => setView("documents")}
+        />
+      )}
+
+      {/* The viewer stays mounted while Convert or Create is open, so zoom and mode are kept. */}
+      <div className="view-documents" hidden={view !== "documents"}>
+        {activeDocument ? (
+          <PdfViewer key={activeDocument.id} document={activeDocument} />
+        ) : (
+          <HomeScreen
+            busy={busy}
+            onOpen={openFiles}
+            onConvert={() => setView("convert")}
+            onCreate={() => setView("create")}
+            onDropFiles={(files) => void openBrowserFiles(files)}
+            onOpenRecent={(path) => void openRecent(path)}
+          />
+        )}
+      </div>
+
+      {guard.prompt && (
+        <UnsavedChangesDialog
+          prompt={guard.prompt}
+          busy={guard.saving}
+          onSave={guard.save}
+          onDiscard={guard.discard}
+          onCancel={guard.cancel}
+        />
+      )}
+
+      {settings && (
+        <SettingsDialog
+          section={settings}
+          onSectionChange={setSettings}
+          onClose={() => setSettings(null)}
+          onInstallUpdate={installNow}
+        />
+      )}
+      {update.promptOpen && !settings && !asking && <UpdateDialog onInstall={installNow} />}
+      {update.status === "installing" && (
+        <div className="modal-backdrop">
+          <div className="modal installing" role="alertdialog" aria-label="Installing the update">
+            <RefreshCw className="spin" size={22} />
+            <h2>Installing PDF Studio {update.version}…</h2>
+            <p>This takes a moment. Please don’t turn off your computer.</p>
+          </div>
+        </div>
+      )}
+
+      {!activeDocument && view === "documents" && (
+        <footer>Your files never leave this computer.</footer>
+      )}
+      <HoverTips />
+    </main>
+  );
+}

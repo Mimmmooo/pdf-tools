@@ -1,0 +1,757 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useDocumentActions } from "../../hooks/useDocumentActions";
+import { usePdfDocument } from "../../hooks/usePdfDocument";
+import {
+  createAnnotationId,
+  mergeLineBoxes,
+  normalizeBox,
+  textFormat,
+} from "../../lib/annotations";
+import { textWidth } from "../../lib/measureText";
+import type { Annotation, Box, MarkupAnnotation } from "../../lib/annotations";
+import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
+import { visiblePageRange } from "../../lib/pageWindow";
+import { selectedTextRects } from "../../lib/textSelection";
+import {
+  anchoredScroll,
+  clampZoom,
+  fitWidthZoom,
+  nextRotation,
+  stepZoom,
+  zoomFromWheel,
+} from "../../lib/zoom";
+import type { PdfDocumentEntry } from "../../store/documentStore";
+import AnnotationLayer from "../editor/AnnotationLayer";
+import type { StyleChange } from "../editor/AnnotationLayer";
+import EditToolbar from "../editor/EditToolbar";
+import {
+  applyTextCase,
+  DEFAULT_TOOL_STYLES,
+  MARKUP_TOOLS,
+  styleFromText,
+  TEXT_TOOLS,
+  textChanges,
+} from "../editor/tools";
+import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
+import OrganizeView from "./OrganizeView";
+import PageView from "./PageView";
+import type { PageSize, PageViewport } from "./PageView";
+import SearchBar from "./SearchBar";
+import { loadSystemFonts } from "../../lib/systemFonts";
+
+import type { SearchHit } from "../../lib/textSearch";
+import { usePreferencesStore } from "../../store/preferencesStore";
+import Thumbnail from "./Thumbnail";
+import ViewerToolbar from "./ViewerToolbar";
+import type { ViewerMode } from "./ViewerToolbar";
+
+const RIBBON_COLLAPSED_KEY = "pdf-studio.ribbon-collapsed";
+
+/** Pages within this many pixels of the viewport are rendered ahead of time. */
+const RENDER_MARGIN = 1500;
+
+const NO_ANNOTATIONS: Annotation[] = [];
+
+interface PdfViewerProps {
+  document: PdfDocumentEntry;
+}
+
+export default function PdfViewer({ document }: PdfViewerProps) {
+  const [password, setPassword] = useState<string | undefined>();
+  const [mode, setMode] = useState<ViewerMode>("view");
+  const state = usePdfDocument(document.bytes, password);
+  const actions = useDocumentActions(document);
+
+  if (state.status === "loading") {
+    return <div className="viewer-message">Opening {document.name}…</div>;
+  }
+  if (state.status === "error") {
+    return (
+      <div className="viewer-message is-error" role="alert">
+        {state.message}
+      </div>
+    );
+  }
+  if (state.status === "password") {
+    return <PasswordPrompt incorrect={state.incorrect} onSubmit={setPassword} />;
+  }
+  return (
+    <LoadedViewer
+      pdf={state.pdf}
+      doc={document}
+      actions={actions}
+      mode={mode}
+      onModeChange={setMode}
+    />
+  );
+}
+
+function PasswordPrompt({
+  incorrect,
+  onSubmit,
+}: {
+  incorrect: boolean;
+  onSubmit: (password: string) => void;
+}) {
+  const [value, setValue] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit(value);
+  };
+
+  return (
+    <form className="password-prompt" onSubmit={submit}>
+      <h2>This PDF is password protected</h2>
+      <p>Enter the password to open it. The password is not stored.</p>
+      <input
+        type="password"
+        value={value}
+        autoFocus
+        aria-label="PDF password"
+        onChange={(event) => setValue(event.target.value)}
+      />
+      {incorrect && (
+        <p className="password-error" role="alert">
+          Incorrect password. Try again.
+        </p>
+      )}
+      <button className="primary-button" type="submit">
+        Open
+      </button>
+    </form>
+  );
+}
+
+interface LoadedViewerProps {
+  pdf: PDFDocumentProxy;
+  doc: PdfDocumentEntry;
+  actions: ReturnType<typeof useDocumentActions>;
+  mode: ViewerMode;
+  onModeChange: (mode: ViewerMode) => void;
+}
+
+function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pageElements = useRef(new Map<number, HTMLDivElement>());
+  const [baseSize, setBaseSize] = useState<PageSize>({ width: 612, height: 792 });
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [range, setRange] = useState({ first: 1, last: Math.min(pdf.numPages, 3) });
+  const [sidebar, setSidebar] = useState<"pages" | null>(() =>
+    usePreferencesStore.getState().preferences.showThumbnails ? "pages" : null,
+  );
+  // "Open PDFs at: Fit to width" is applied once, when the first page's size is known.
+  const fitOnOpen = useRef(usePreferencesStore.getState().preferences.defaultZoom === "fit-width");
+
+  // Search: a floating bar (Ctrl/Cmd+F) whose matches are highlighted on the pages.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocus, setSearchFocus] = useState(0);
+  const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
+  const [activeHit, setActiveHit] = useState(-1);
+  const onSearchResults = useCallback((hits: SearchHit[], active: number) => {
+    setSearchHits(hits);
+    setActiveHit(active);
+  }, []);
+  const pendingScrollPage = useRef<number | null>(null);
+
+  // Edit mode.
+  const [tool, setTool] = useState<EditTool>("select");
+  const [toolStyles, setToolStyles] = useState(DEFAULT_TOOL_STYLES);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
+  const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
+  // The Edit ribbon can be folded to one slim row; remembered between runs.
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem(RIBBON_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleRibbon = () =>
+    setRibbonCollapsed((value) => {
+      try {
+        window.localStorage.setItem(RIBBON_COLLAPSED_KEY, value ? "0" : "1");
+      } catch {
+        // Not remembered; the ribbon still toggles.
+      }
+      return !value;
+    });
+  // Installed fonts are read once when editing starts, for the font menu and "Edit text".
+  useEffect(() => {
+    if (mode === "edit") void loadSystemFonts();
+  }, [mode]);
+  const viewports = useRef(new Map<number, PageViewport>());
+  const { updateAnnotations, flattenAnnotations } = actions;
+
+  // Pinch zoom: `zoom` follows the fingers for layout, `renderZoom` (what canvases are drawn
+  // at) catches up once the gesture pauses, so pinching stays smooth on long documents.
+  const [renderZoom, setRenderZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pinching = useRef(false);
+  const pinchTimer = useRef<number | undefined>(undefined);
+  /** Point under the fingers, kept still while zooming (content coordinates at `baseZoom`). */
+  const pinchAnchor = useRef<{
+    x: number;
+    y: number;
+    contentX: number;
+    contentY: number;
+    baseZoom: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (pinching.current) {
+      const timer = window.setTimeout(() => setRenderZoom(zoom), 180);
+      return () => window.clearTimeout(timer);
+    }
+    setRenderZoom(zoom);
+  }, [zoom]);
+
+  // Page 1's size is used for placeholders and for "fit width".
+  useEffect(() => {
+    let cancelled = false;
+    void pdf.getPage(1).then((page) => {
+      if (cancelled) return;
+      const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
+      setBaseSize({ width: viewport.width, height: viewport.height });
+      if (fitOnOpen.current && scrollRef.current) {
+        fitOnOpen.current = false;
+        setZoom(fitWidthZoom(scrollRef.current.clientWidth, viewport.width));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, rotation]);
+
+  const registerElement = useCallback((pageNumber: number, element: HTMLDivElement | null) => {
+    if (element) pageElements.current.set(pageNumber, element);
+    else pageElements.current.delete(pageNumber);
+  }, []);
+
+  const updateFromScroll = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const offsets: Array<{ top: number; bottom: number }> = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const element = pageElements.current.get(pageNumber);
+      const top = element?.offsetTop ?? 0;
+      offsets.push({ top, bottom: top + (element?.offsetHeight ?? 0) });
+    }
+    const next = visiblePageRange(
+      offsets,
+      container.scrollTop,
+      container.clientHeight,
+      RENDER_MARGIN,
+    );
+    setRange((previous) =>
+      previous.first === next.first && previous.last === next.last
+        ? previous
+        : { first: next.first, last: next.last },
+    );
+    setCurrentPage(next.current);
+  }, [pdf]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateFromScroll);
+    };
+    container.addEventListener("scroll", onScroll, { passive: true });
+    const resizeObserver = new ResizeObserver(onScroll);
+    resizeObserver.observe(container);
+    onScroll();
+    return () => {
+      cancelAnimationFrame(frame);
+      container.removeEventListener("scroll", onScroll);
+      resizeObserver.disconnect();
+    };
+  }, [updateFromScroll, mode]);
+
+  const goToPage = useCallback((pageNumber: number) => {
+    const element = pageElements.current.get(pageNumber);
+    const container = scrollRef.current;
+    if (element && container) container.scrollTop = element.offsetTop - 16;
+  }, []);
+
+  // Keep the current page in view when the zoom or rotation changes layout.
+  const changeLayout = (update: () => void) => {
+    pendingScrollPage.current = currentPage;
+    update();
+  };
+  useLayoutEffect(() => {
+    const anchor = pinchAnchor.current;
+    const container = scrollRef.current;
+    if (anchor && container) {
+      const ratio = zoom / anchor.baseZoom;
+      container.scrollLeft = anchoredScroll(anchor.contentX, anchor.x, ratio);
+      container.scrollTop = anchoredScroll(anchor.contentY, anchor.y, ratio);
+      pinchAnchor.current = null;
+      updateFromScroll();
+      return;
+    }
+    if (pendingScrollPage.current === null) return;
+    goToPage(pendingScrollPage.current);
+    pendingScrollPage.current = null;
+    updateFromScroll();
+  }, [zoom, rotation, baseSize, goToPage, updateFromScroll]);
+
+  const zoomIn = () => changeLayout(() => setZoom((value) => stepZoom(value, 1)));
+  const zoomOut = () => changeLayout(() => setZoom((value) => stepZoom(value, -1)));
+  const resetZoom = () => changeLayout(() => setZoom(1));
+  const fitWidth = () =>
+    changeLayout(() => setZoom(fitWidthZoom(scrollRef.current?.clientWidth ?? 0, baseSize.width)));
+  const rotate = (delta: 90 | -90) =>
+    changeLayout(() => setRotation((value) => nextRotation(value, delta)));
+
+  // Two-finger pinch on a trackpad (and Ctrl + mouse wheel) zooms around the pointer.
+  // Chromium-based webviews report a pinch as a wheel event with ctrlKey set; Safari's
+  // WebKit (the macOS app) reports it as gesture events with a scale.
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    const markPinching = () => {
+      pinching.current = true;
+      window.clearTimeout(pinchTimer.current);
+      pinchTimer.current = window.setTimeout(() => {
+        pinching.current = false;
+      }, 250);
+    };
+    const zoomAt = (next: number, clientX: number, clientY: number) => {
+      const target = clampZoom(next);
+      if (Math.abs(target - zoomRef.current) < 0.001) return;
+      if (!pinchAnchor.current) {
+        const rect = container.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        pinchAnchor.current = {
+          x,
+          y,
+          contentX: container.scrollLeft + x,
+          contentY: container.scrollTop + y,
+          baseZoom: zoomRef.current,
+        };
+      }
+      zoomRef.current = target;
+      setZoom(target);
+    };
+
+    let gestureActive = false;
+    let gestureStartZoom = 1;
+    type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
+
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || gestureActive) return;
+      event.preventDefault();
+      markPinching();
+      zoomAt(zoomFromWheel(zoomRef.current, event.deltaY), event.clientX, event.clientY);
+    };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureActive = true;
+      gestureStartZoom = zoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const gesture = event as GestureEvent;
+      markPinching();
+      zoomAt(gestureStartZoom * gesture.scale, gesture.clientX, gesture.clientY);
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+      gestureActive = false;
+    };
+
+    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("gesturestart", onGestureStart);
+    container.addEventListener("gesturechange", onGestureChange);
+    container.addEventListener("gestureend", onGestureEnd);
+    return () => {
+      container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("gesturestart", onGestureStart);
+      container.removeEventListener("gesturechange", onGestureChange);
+      container.removeEventListener("gestureend", onGestureEnd);
+      window.clearTimeout(pinchTimer.current);
+    };
+  }, [mode]);
+
+  // Ctrl/Cmd + plus, minus, and 0 control the zoom like in other viewers.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key === "=" || event.key === "+") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom((value) => stepZoom(value, 1));
+      } else if (event.key === "-") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom((value) => stepZoom(value, -1));
+      } else if (event.key === "0") {
+        event.preventDefault();
+        pendingScrollPage.current = currentPage;
+        setZoom(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentPage]);
+
+  const registerViewport = useCallback((pageNumber: number, viewport: PageViewport | null) => {
+    if (viewport) viewports.current.set(pageNumber, viewport);
+    else viewports.current.delete(pageNumber);
+  }, []);
+
+  const annotationsByPage = useMemo(() => {
+    const byPage = new Map<number, Annotation[]>();
+    for (const annotation of doc.annotations) {
+      const list = byPage.get(annotation.page);
+      if (list) list.push(annotation);
+      else byPage.set(annotation.page, [annotation]);
+    }
+    return byPage;
+  }, [doc.annotations]);
+
+  const addAnnotation = useCallback(
+    (annotation: Annotation) => updateAnnotations((list) => [...list, annotation]),
+    [updateAnnotations],
+  );
+  const changeAnnotation = useCallback(
+    (annotation: Annotation) =>
+      updateAnnotations((list) =>
+        list.map((item) => (item.id === annotation.id ? annotation : item)),
+      ),
+    [updateAnnotations],
+  );
+  const removeAnnotation = useCallback(
+    (id: string) => {
+      updateAnnotations((list) => list.filter((item) => item.id !== id));
+      setSelectedId((current) => (current === id ? null : current));
+    },
+    [updateAnnotations],
+  );
+
+  const changeTool = (next: EditTool) => {
+    setTool(next);
+    if (next !== "select") setSelectedId(null);
+  };
+  const selectedText = doc.annotations.find(
+    (annotation) =>
+      annotation.id === selectedId &&
+      (annotation.kind === "text" || annotation.kind === "textEdit"),
+  ) as Extract<Annotation, { kind: "text" | "textEdit" }> | undefined;
+  /** The toolbar shows the formatting of the text being typed or selected. */
+  const toolbarStyle: ToolStyle = {
+    ...toolStyles[tool],
+    ...(editingStyle ?? (selectedText ? styleFromText(selectedText) : {})),
+  };
+  const showTextFormat = TEXT_TOOLS.has(tool) || Boolean(selectedText) || Boolean(editingStyle);
+
+  const changeToolStyle = (change: Partial<ToolStyle>) => {
+    // New text being typed picks the change up from here.
+    setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change }));
+    if (selectedText) {
+      const next = { ...selectedText, ...textChanges(selectedText, change) };
+      if (next.kind === "text") {
+        next.width = textWidth(next.text, next.fontSize, textFormat(next));
+      }
+      changeAnnotation(next as Annotation);
+    }
+    // Replaced text keeps each original's style, so only other tools remember a change.
+    if (tool !== "editText" && !(selectedText && tool === "select")) {
+      setToolStyles((styles) => ({ ...styles, [tool]: { ...styles[tool], ...change } }));
+    }
+  };
+
+  const changeTextCase = (textCase: TextCase) => {
+    // Text being typed is changed in its field; it is saved when the typing ends.
+    if (editingStyle) {
+      setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change: {}, textCase }));
+      return;
+    }
+    if (!selectedText) return;
+    const next = { ...selectedText, text: applyTextCase(selectedText.text, textCase) };
+    if (next.kind === "text") {
+      next.width = textWidth(next.text, next.fontSize, textFormat(next));
+    }
+    changeAnnotation(next as Annotation);
+  };
+
+  // Page operations work on the PDF itself, so pending annotations are written in first.
+  const changeMode = async (next: ViewerMode) => {
+    if (next === mode) return;
+    if (next === "organize" && doc.annotations.length > 0 && !(await flattenAnnotations())) {
+      return;
+    }
+    setSelectedId(null);
+    onModeChange(next);
+  };
+
+  // Highlight, underline and strikethrough mark the text selected on the page.
+  useEffect(() => {
+    if (mode !== "edit" || !MARKUP_TOOLS.has(tool)) return;
+    const kind = tool as MarkupAnnotation["kind"];
+    const color = toolStyles[tool].color;
+    let timer = 0;
+    const markSelection = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      const rects = selectedTextRects(selection);
+      if (rects.length === 0) return;
+      const created: Annotation[] = [];
+      for (const [pageNumber, element] of pageElements.current) {
+        const viewport = viewports.current.get(pageNumber);
+        if (!viewport) continue;
+        const page = element.getBoundingClientRect();
+        const boxes: Box[] = [];
+        for (const rect of rects) {
+          const centerX = (rect.left + rect.right) / 2;
+          const centerY = (rect.top + rect.bottom) / 2;
+          if (
+            centerX < page.left ||
+            centerX > page.right ||
+            centerY < page.top ||
+            centerY > page.bottom
+          ) {
+            continue;
+          }
+          const [x1, y1] = viewport.convertToPdfPoint(rect.left - page.left, rect.top - page.top);
+          const [x2, y2] = viewport.convertToPdfPoint(
+            rect.right - page.left,
+            rect.bottom - page.top,
+          );
+          boxes.push(normalizeBox(x1, y1, x2, y2));
+        }
+        const lines = mergeLineBoxes(boxes);
+        if (lines.length > 0) {
+          created.push({ id: createAnnotationId(), page: pageNumber, kind, color, rects: lines });
+        }
+      }
+      if (created.length > 0) {
+        updateAnnotations((list) => [...list, ...created]);
+        selection.removeAllRanges();
+      }
+    };
+    // Wait for the browser to finish updating the selection.
+    const onPointerUp = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(markSelection, 0);
+    };
+    document.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [mode, tool, toolStyles, updateAnnotations]);
+
+  // Delete removes the selected item; Escape clears the selection.
+  useEffect(() => {
+    if (mode !== "edit") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select")) return;
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
+        event.preventDefault();
+        removeAnnotation(selectedId);
+      } else if (event.key === "Escape") {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode, removeAnnotation, selectedId]);
+
+  const renderOverlay =
+    doc.annotations.length > 0 || mode === "edit"
+      ? (page: PDFPageProxy, viewport: PageViewport) => (
+          <AnnotationLayer
+            page={page}
+            pageNumber={page.pageNumber}
+            viewport={viewport}
+            annotations={annotationsByPage.get(page.pageNumber) ?? NO_ANNOTATIONS}
+            tool={tool}
+            style={toolStyles[tool]}
+            selectedId={selectedId}
+            readOnly={mode !== "edit"}
+            onSelect={setSelectedId}
+            onAdd={addAnnotation}
+            onChange={changeAnnotation}
+            onRemove={removeAnnotation}
+            registerViewport={registerViewport}
+            styleChange={styleChange}
+            onEditingStyle={setEditingStyle}
+            onFormatShortcut={(key) => changeToolStyle({ [key]: !toolbarStyle[key] })}
+          />
+        )
+      : undefined;
+
+  const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
+
+  const highlightsByPage = useMemo(() => {
+    const byPage = new Map<number, { boxes: Box[]; active: Box[] }>();
+    searchHits.forEach((hit, index) => {
+      let entry = byPage.get(hit.page);
+      if (!entry) {
+        entry = { boxes: [], active: [] };
+        byPage.set(hit.page, entry);
+      }
+      if (index === activeHit) entry.active.push(...hit.boxes);
+      else entry.boxes.push(...hit.boxes);
+    });
+    return byPage;
+  }, [activeHit, searchHits]);
+
+  // Bring the chosen match into view, about a third of the way down the window.
+  const active = activeHit >= 0 ? searchHits[activeHit] : undefined;
+  const activeKey = active ? `${active.page}:${active.start}` : "";
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void pdf.getPage(active.page).then((page) => {
+      const container = scrollRef.current;
+      const element = pageElements.current.get(active.page);
+      if (cancelled || !container || !element || !active.boxes[0]) return;
+      const viewport = page.getViewport({
+        scale: zoomRef.current,
+        rotation: (page.rotate + rotation) % 360,
+      });
+      const [box] = active.boxes;
+      const [x1, y1] = viewport.convertToViewportPoint(box[0], box[1]);
+      const [x2, y2] = viewport.convertToViewportPoint(box[2], box[3]);
+      const top = element.offsetTop + Math.min(y1, y2);
+      const left = element.offsetLeft + Math.min(x1, x2);
+      container.scrollTo({
+        top: Math.max(0, top - container.clientHeight * 0.35),
+        left:
+          left < container.scrollLeft || left > container.scrollLeft + container.clientWidth - 40
+            ? Math.max(0, left - container.clientWidth / 3)
+            : container.scrollLeft,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Only when the chosen match changes, not as more results stream in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey, pdf]);
+
+  // Ctrl/Cmd+F opens search (and selects the query when it is already open).
+  useEffect(() => {
+    if (mode === "organize") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen(true);
+        setSearchFocus((value) => value + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mode]);
+
+  return (
+    <section className="viewer">
+      <ViewerToolbar
+        mode={mode}
+        onModeChange={(next) => void changeMode(next)}
+        canUndo={actions.canUndo}
+        canRedo={actions.canRedo}
+        dirty={doc.dirty}
+        busy={actions.busy}
+        onUndo={actions.undo}
+        onRedo={actions.redo}
+        onSave={() => void actions.saveAs()}
+        pageNumber={currentPage}
+        pageCount={pdf.numPages}
+        zoom={zoom}
+        sidebarOpen={sidebar !== null}
+        onToggleSidebar={() => setSidebar((value) => (value ? null : "pages"))}
+        onGoToPage={goToPage}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onResetZoom={resetZoom}
+        onFitWidth={fitWidth}
+        onRotate={rotate}
+      />
+
+      {mode === "organize" ? (
+        <OrganizeView
+          pdf={pdf}
+          doc={doc}
+          actions={actions}
+          aspectRatio={baseSize.width / baseSize.height}
+        />
+      ) : (
+        <>
+          {mode === "edit" && (
+            <EditToolbar
+              tool={tool}
+              style={toolbarStyle}
+              showTextFormat={showTextFormat}
+              canAlign={selectedText ? selectedText.kind === "text" : tool === "text"}
+              hasSelection={selectedId !== null}
+              onToolChange={changeTool}
+              onStyleChange={changeToolStyle}
+              onTextCase={changeTextCase}
+              onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
+              collapsed={ribbonCollapsed}
+              onToggleCollapsed={toggleRibbon}
+            />
+          )}
+          <div className="viewer-body">
+            {sidebar && (
+              <aside className="viewer-sidebar">
+                <div className="thumbnail-list">
+                  {pageNumbers.map((pageNumber) => (
+                    <Thumbnail
+                      key={pageNumber}
+                      pdf={pdf}
+                      pageNumber={pageNumber}
+                      rotation={rotation}
+                      aspectRatio={baseSize.width / baseSize.height}
+                      active={pageNumber === currentPage}
+                      onSelect={goToPage}
+                    />
+                  ))}
+                </div>
+              </aside>
+            )}
+
+            <SearchBar
+              pdf={pdf}
+              open={searchOpen}
+              focusSignal={searchFocus}
+              onOpen={() => setSearchOpen(true)}
+              onClose={() => setSearchOpen(false)}
+              onResults={onSearchResults}
+            />
+            <div className="page-scroller" ref={scrollRef}>
+              {pageNumbers.map((pageNumber) => (
+                <PageView
+                  key={pageNumber}
+                  pdf={pdf}
+                  pageNumber={pageNumber}
+                  zoom={zoom}
+                  renderZoom={renderZoom}
+                  rotation={rotation}
+                  estimatedSize={baseSize}
+                  visible={pageNumber >= range.first && pageNumber <= range.last}
+                  registerElement={registerElement}
+                  renderOverlay={renderOverlay}
+                  highlights={highlightsByPage.get(pageNumber) ?? null}
+                />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
