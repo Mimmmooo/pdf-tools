@@ -30,7 +30,7 @@ PDF Studio has three main areas. You can reach all of them from the buttons at t
 | **Create** | Make a new PDF: blank pages, a written document, combined files, or page numbers and watermarks. |
 | **Convert** | Change files into PDFs, or PDFs into other formats. |
 
-Click the **PDF Studio** logo at the top left to return to your open documents. The moon/sun button switches between your last light and dark themes. The **?** button opens themes, preferences, updates and help.
+Click the logo at the top left to go to the start screen. Your PDFs stay open; click a tab to return to one. The moon/sun button switches between your last light and dark themes. The **?** button opens themes, preferences, updates and help.
 
 > **Toolbar buttons are icons.** To keep the window tidy, buttons show only their icon. Rest the pointer on one (or reach it with Tab) to see its name and keyboard shortcut, for example "Save a copy ⌘S".
 
@@ -55,7 +55,10 @@ When a PDF is open, the toolbar has three modes on the left: **View**, **Edit** 
 | Zoom | Use the **−** and **+** buttons, pinch on a trackpad, or press Ctrl/⌘ + plus or minus. Ctrl/⌘ + 0 resets to 100%. |
 | Fit the page to the window width | Click the **↔** button. |
 | Turn the pages on screen | Click the rotate buttons. This only changes how you see the pages; to rotate pages in the file, use [Organize pages](#organizing-pages). |
-| Find words | Press Ctrl/⌘ + F, or click the round search button in the top-right corner of the page area. Type, and the list shows every match with its page, line and the text around it. Click a match (or press Enter / Shift + Enter for the next / previous one) to go to it; it is highlighted in orange, the other matches in yellow. Esc closes the search. |
+| Find words | Press Ctrl/⌘ + F, or click the search button (magnifier) in the toolbar. Type, and the list shows every match with its page, line and the text around it. Click a match (or press Enter / Shift + Enter for the next / previous one) to go to it; it is highlighted in orange, the other matches in yellow. Drag the bottom-left corner of the box to resize it. Esc, or a click anywhere else, closes the search. |
+| See two pages side by side | Click the **book** button at the bottom right of the page. Click it again for one page at a time. |
+| Fill the screen with the PDF | Click the **full screen** button at the bottom right, or press Ctrl/⌘ + Shift + F. Use the arrow keys, Page Up/Down or Space to turn the pages, and Esc to leave. It also works together with the book view. |
+| Hide the toolbar | Click the small arrow at its right end. The handle at the top of the page brings it back. |
 | Copy text | Select it with the mouse and press Ctrl/⌘ + C. |
 
 ---
@@ -100,7 +103,7 @@ Replaced text uses the PDF's own font when that font is installed on your Mac (f
 
 Changes apply straight away to the text you are typing or the selected text item.
 
-The small arrow button at the right end of the Edit ribbon folds it into one slim row, to give the page more room; click it again to bring the ribbon back. The app remembers your choice.
+The small arrow button at the right end of the Edit ribbon hides the ribbon and the toolbar above it, to give the page more room. Click the small handle at the top of the page to bring them back.
 
 Sticky notes have their own six colours at the top of the note. Drag the note's bottom-right corner to make it wider or taller. The bin icon deletes the note.
 
@@ -285,6 +288,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 | ⌘ Shift Z or ⌘ Y | Redo |
 | ⌘ + / ⌘ − | Zoom in / out |
 | ⌘ 0 | Zoom to 100% |
+| ⌘ Shift F | Full screen (Esc to leave; arrow keys, Page Up/Down or Space to turn pages) |
 | ⌘ C | Copy selected text |
 | Delete or Backspace | Delete the selected mark (Edit mode) |
 | Esc | Cancel typing, or deselect |

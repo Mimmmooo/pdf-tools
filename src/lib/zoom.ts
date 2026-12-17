@@ -21,6 +21,21 @@ export function fitWidthZoom(containerWidth: number, pageWidth: number, padding 
   return clampZoom((containerWidth - padding) / pageWidth);
 }
 
+/** Space between the two pages of the book view (`.page-scroller.is-book` in styles.css). */
+export const BOOK_GAP = 14;
+
+/** Zoom that shows a whole page, or two side by side, inside the container. */
+export function fitViewZoom(
+  container: { width: number; height: number },
+  page: { width: number; height: number },
+  columns: 1 | 2,
+): number {
+  const width = (container.width - 48 - (columns - 1) * BOOK_GAP) / (page.width * columns);
+  const height = (container.height - 32) / page.height;
+  const zoom = Math.min(width, height);
+  return zoom > 0 ? clampZoom(zoom) : 1;
+}
+
 export function nextRotation(rotation: number, delta: 90 | -90): number {
   return (((rotation + delta) % 360) + 360) % 360;
 }

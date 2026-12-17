@@ -78,15 +78,25 @@ On Windows and Linux, LibreOffice still ships inside the app (`--config src-taur
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add a section for it at the top of [CHANGELOG.md](../CHANGELOG.md), and merge into `main`.
 2. Push a tag named `vX.Y.Z` on `main`.
 3. The **Release** workflow builds the two Mac `.pkg` installers (Apple Silicon and Intel) and a signed update for each, runs the converter smoke test, and uploads them. It fails if the tag does not match the app version or the changelog has no section for it.
-4. Its last job uploads `latest.json` and marks the release as the latest one. From then on installed apps offer the update.
+4. Its last job uploads the update manifests and marks the release as the latest one. From then on installed apps offer the update.
+
+### A version for some systems only
+
+Name the systems in the heading in `CHANGELOG.md`:
+
+```markdown
+## 0.9.1 (2026-12-20) [Windows]
+```
+
+Only those systems are built. For the others, the last job copies the installers and signed updates of their previous version into the new release. So the latest release always holds the app for every system, and only the users of the named systems are offered an update. Without brackets, the version is for every system that the workflow builds (`BUILT` in `scripts/update-manifest.mjs`, now only macOS). A named system that is not built stops the release.
 
 ### App updates
 
-Installed apps (0.7.0 and newer) read `latest.json` from the latest GitHub release (`src-tauri/src/updates.rs`, `src/store/updateStore.ts`). `CHANGELOG.md` is the single source for the What's new page, the update pop-up and the release text, so keep its format: `## x.y.z (date)` followed by `- ` items.
+Installed apps read the manifest of their own system, `latest-darwin.json`, `latest-windows.json` or `latest-linux.json`, from the latest GitHub release (0.7.0 and 0.8.0, only made for Macs, read `latest.json`, a copy of the Mac one) (`src-tauri/src/updates.rs`, `src/store/updateStore.ts`). `CHANGELOG.md` is the single source for the What's new page, the update pop-up and the release text, so keep its format: `## x.y.z (date)` with optional systems in brackets, followed by `- ` items.
 
 Updates are signed. The public key is in `src-tauri/tauri.conf.json`; the private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY`. **Keep a backup of the private key:** without it, installed apps can never accept another update and everyone has to reinstall by hand. Never commit it. Local builds do not need it; only `src-tauri/tauri.updater.conf.json`, which the release workflow adds, creates signed updates.
 
-`scripts/update-manifest.mjs` already knows the Windows (`.exe`, `.msi`) and Linux (`.AppImage`, `.deb`) file names. When those builds return, add `--config src-tauri/tauri.updater.conf.json` and the signing secret to their jobs and upload the `.sig` files.
+`scripts/update-manifest.mjs` already knows the Windows (`.exe`, `.msi`) and Linux (`.AppImage`, `.deb`) file names. When those builds return, add `--config src-tauri/tauri.updater.conf.json` and the signing secret to their jobs upload the `.sig` files, and add the system to `BUILT` in that script.
 
 Windows and Linux release builds are paused until the Mac version is final. They can be restored from the `release.yml` history at v0.3.0.
 

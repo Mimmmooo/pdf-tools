@@ -11,6 +11,17 @@ export interface PageWindow {
   current: number;
 }
 
+/** Give the pages of each row of two the row's own top and bottom, for the book view. */
+export function bookOffsets(offsets: PageOffset[]): PageOffset[] {
+  return offsets.map((offset, index) => {
+    const other = offsets[index % 2 === 0 ? index + 1 : index - 1] ?? offset;
+    return {
+      top: Math.min(offset.top, other.top),
+      bottom: Math.max(offset.bottom, other.bottom),
+    };
+  });
+}
+
 /** First index whose page ends below `y`; pages are laid out top to bottom. */
 function firstEndingBelow(offsets: PageOffset[], y: number): number {
   let low = 0;

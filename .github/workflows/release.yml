@@ -5,9 +5,30 @@ on:
 permissions:
   contents: write
 jobs:
+  # A version can be made for some systems only (see docs/DEVELOPMENT.md).
+  plan:
+    runs-on: self-hosted
+    outputs:
+      systems: ${{ steps.plan.outputs.systems }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Find the systems this version is for
+        id: plan
+        shell: bash
+        run: |
+          systems="$(node scripts/update-manifest.mjs systems "${GITHUB_REF_NAME#v}")"
+          echo "Building for: $systems"
+          echo "systems=$systems" >> "$GITHUB_OUTPUT"
+
   # Windows and Linux releases are paused while the app is finished on macOS. To bring them
-  # back, restore the Windows/Ubuntu entries from git history (v0.3.0) next to these two.
+  # back, restore the Windows/Ubuntu entries from git history (v0.3.0) next to these two,
+  # with a condition like the one below, and add the system to BUILT in update-manifest.mjs.
   publish:
+    needs: plan
+    if: contains(needs.plan.outputs.systems, 'macOS')
     strategy:
       fail-fast: false
       matrix:
@@ -84,46 +105,34 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          Download the installer for your Mac from the assets below.
-
-          - **Apple Silicon (M1 and newer):** `aarch64.pkg`
-          - **Intel Macs:** `x64.pkg`
-
-          Open it and follow the steps. Keep both options ticked for the full installation, or untick the document converter to install only the app. The installer is not signed with an Apple certificate yet, so macOS blocks it the first time: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
-
-          To remove the app, open **Uninstall PDF Studio** in Applications.
-
-          The `.app.tar.gz`, `.sig` and `latest.json` files are used by the app's own updater.
-
-          Windows and Linux builds are paused for now and will return in a later release.
-          NOTES
-          sed -i '' 's/^          //' "$RUNNER_TEMP/notes.md"
-          { node scripts/update-manifest.mjs notes "${GITHUB_REF_NAME#v}"; echo; cat "$RUNNER_TEMP/notes.md"; } \
-            > "$RUNNER_TEMP/release.md"
+          node scripts/update-manifest.mjs notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release.md"
           bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
           scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
             "$RUNNER_TEMP/release.md" "$bundle"/pkg/*.pkg "$bundle"/update/*
 
-  # Runs once both builds are uploaded: publishes latest.json, then marks the release as the
-  # latest one, which is when installed apps start to see the update.
+  # Runs once every build is uploaded: adds the unchanged apps of the other systems and the update
+  # manifests, then marks the release as the latest one, which is when installed apps see it.
   offer-update:
-    needs: publish
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Publish the update manifest
+      - name: Publish the update manifests
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/update-manifest.mjs manifest "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/latest.json"
+          offer="$RUNNER_TEMP/offer"
+          rm -rf "$offer"
+          node scripts/update-manifest.mjs offer "${GITHUB_REF_NAME#v}" "$offer"
           scripts/github-release.sh "$GITHUB_REF_NAME" "PDF Studio $GITHUB_REF_NAME" \
-            "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/latest.json"
+            "$offer/release.json" "$offer"/assets/*
           api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases"
           auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
           id="$(curl -fsS "${auth[@]}" "$api/tags/$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0)).id')"
-          curl -fsS "${auth[@]}" -X PATCH "$api/$id" -d '{"make_latest":"true"}' >/dev/null
+          curl -fsS "${auth[@]}" -X PATCH "$api/$id" -d @"$offer/release.json" >/dev/null
+          rm -rf "$offer"

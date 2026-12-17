@@ -1,27 +1,66 @@
 #!/usr/bin/env node
-// Release notes and the update manifest (latest.json) that installed apps look for.
+// Release notes, and the update manifests that installed apps look for. A version can be made for
+// some systems only: "## 0.9.1 (2026-12-20) [Windows]" in CHANGELOG.md. The other systems then
+// keep their previous version in the new release, and their users are not offered an update.
 //
+//   node scripts/update-manifest.mjs systems <version>
+//       Print the systems this version has to be built for.
 //   node scripts/update-manifest.mjs notes <version>
-//       Print the CHANGELOG.md section of a version (for the GitHub release text).
-//   node scripts/update-manifest.mjs manifest <version> <output file>
-//       Build latest.json from the .sig files of the GitHub release v<version>.
+//       Print the text of the GitHub release.
+//   node scripts/update-manifest.mjs offer <version> <folder>
+//       Prepare the release v<version> for the updater, from the files uploaded to it:
+//       <folder>/assets/latest-<system>.json  one manifest for each system
+//       <folder>/assets/*                     installers kept from an older release
+//       <folder>/release.json                 the final text, and "this is the latest release"
 //       Needs GITHUB_TOKEN and GITHUB_REPOSITORY.
-import { readFileSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
-/** Versions whose notes go into latest.json, for users who skipped a few updates. */
+/** Systems that the release workflow builds now. Add the others when their jobs return. */
+const BUILT = ["macOS"];
+
+/** Versions whose notes go into a manifest, for users who skipped a few updates. */
 const NOTES_VERSIONS = 10;
 
-/** Updater platform keys for each kind of signed file. Windows and Linux are ready for later. */
-const PLATFORMS = [
-  [/_aarch64\.app\.tar\.gz$/, ["darwin-aarch64"]],
-  [/_x64\.app\.tar\.gz$/, ["darwin-x86_64"]],
-  [/_x64-setup\.exe$/, ["windows-x86_64-nsis", "windows-x86_64"]],
-  [/_x64_[\w-]+\.msi$/, ["windows-x86_64-msi"]],
-  [/_amd64\.AppImage$/, ["linux-x86_64-appimage", "linux-x86_64"]],
-  [/_amd64\.deb$/, ["linux-x86_64-deb"]],
-];
-/** A release without these must not be offered to anyone. */
-const REQUIRED = ["darwin-aarch64", "darwin-x86_64"];
+/**
+ * For each system: the updater's name for it, its release files, the updater platforms of each
+ * signed file, and the platforms without which nobody may be offered the version.
+ */
+const SYSTEMS = {
+  macOS: {
+    target: "darwin",
+    files: /\.(pkg|app\.tar\.gz)$/,
+    signed: [
+      [/_aarch64\.app\.tar\.gz$/, ["darwin-aarch64"]],
+      [/_x64\.app\.tar\.gz$/, ["darwin-x86_64"]],
+    ],
+    required: ["darwin-aarch64", "darwin-x86_64"],
+    help: "open `aarch64.pkg` (Apple Silicon, M1 and newer) or `x64.pkg` (Intel) and follow the steps. macOS blocks it the first time, because it is not signed with an Apple certificate yet: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Untick the document converter to install only the app. To remove the app, open **Uninstall PDF Studio** in Applications.",
+  },
+  Windows: {
+    target: "windows",
+    files: /\.(exe|msi)$/,
+    signed: [
+      [/_x64-setup\.exe$/, ["windows-x86_64-nsis", "windows-x86_64"]],
+      [/_x64_[\w-]+\.msi$/, ["windows-x86_64-msi"]],
+    ],
+    required: ["windows-x86_64"],
+    help: "run the `.exe` (or the `.msi`).",
+  },
+  Linux: {
+    target: "linux",
+    files: /\.(AppImage|deb|rpm)$/,
+    signed: [
+      [/_amd64\.AppImage$/, ["linux-x86_64-appimage", "linux-x86_64"]],
+      [/_amd64\.deb$/, ["linux-x86_64-deb"]],
+    ],
+    required: ["linux-x86_64"],
+    help: "use the `.AppImage` or the `.deb`.",
+  },
+};
+const NAMES = Object.keys(SYSTEMS);
 
 const fail = (message) => {
   console.error(message);
@@ -29,58 +68,154 @@ const fail = (message) => {
 };
 
 const [command, version, output] = process.argv.slice(2);
-if (!/^\d+\.\d+\.\d+$/.test(version ?? ""))
-  fail("Usage: update-manifest.mjs notes|manifest <x.y.z>");
+const USAGE = "Usage: update-manifest.mjs systems|notes <x.y.z> | offer <x.y.z> <folder>";
+if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) fail(USAGE);
 
-const sections = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8")
+const changelog = process.env.PDF_STUDIO_CHANGELOG ?? new URL("../CHANGELOG.md", import.meta.url);
+const sections = readFileSync(changelog, "utf8")
   .split(/^(?=## )/m)
-  .slice(1);
-const start = sections.findIndex((section) => section.split(/\s+/)[1] === version);
-if (start === -1) fail(`CHANGELOG.md has no "## ${version}" section.`);
+  .slice(1)
+  .map((text) => {
+    const heading = text.split("\n", 1)[0];
+    const named = /\[([^\]]+)\]\s*$/.exec(heading)?.[1].split(",");
+    const systems = named?.map((name) => {
+      const known = NAMES.find((system) => system.toLowerCase() === name.trim().toLowerCase());
+      return known ?? fail(`CHANGELOG.md: unknown system "${name.trim()}" in "${heading}".`);
+    });
+    return { text, version: heading.split(/\s+/)[1], systems };
+  });
+const section = sections.find((item) => item.version === version);
+if (!section) fail(`CHANGELOG.md has no "## ${version}" section.`);
 
-if (command === "notes") {
-  console.log(sections[start].replace(/^## .*\n+/, "### What's new\n\n").trim());
-} else if (command === "manifest" && output) {
+const notBuilt = section.systems?.filter((system) => !BUILT.includes(system)) ?? [];
+if (notBuilt.length > 0) {
+  fail(
+    `Version ${version} is for ${notBuilt.join(", ")}, which the release workflow does not build.`,
+  );
+}
+const systems = section.systems ?? BUILT;
+
+/** The release text. `versions` has the version of each system in the release. */
+const releaseText = (versions) => {
+  const lines = NAMES.filter((name) => versions[name]).map((name) => {
+    const old = versions[name] === version ? "" : ` (unchanged, still ${versions[name]})`;
+    return `- **${name}**${old}: ${SYSTEMS[name].help}`;
+  });
+  const missing = NAMES.filter((name) => !versions[name]);
+  if (missing.length > 0) lines.push("", `Not available yet: ${missing.join(", ")}.`);
+  return [
+    section.text.replace(/^## .*\n+/, "### What's new\n\n").trim(),
+    `### Download\n\n${lines.join("\n")}`,
+    "The `.app.tar.gz`, `.sig` and `latest*.json` files are used by the app's own updater.",
+  ].join("\n\n");
+};
+
+const newestFirst = (a, b) => {
+  const [left, right] = [a, b].map((value) => value.split(".").map(Number));
+  return right[0] - left[0] || right[1] - left[1] || right[2] - left[2];
+};
+
+async function offer() {
   const { GITHUB_TOKEN, GITHUB_REPOSITORY } = process.env;
+  const api = process.env.GITHUB_API_URL ?? "https://api.github.com";
   if (!GITHUB_TOKEN || !GITHUB_REPOSITORY) fail("GITHUB_TOKEN and GITHUB_REPOSITORY are needed.");
-  const request = async (url, accept) => {
+  const request = async (url, accept = "application/octet-stream") => {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: accept },
     });
     if (!response.ok) fail(`${url} answered ${response.status}`);
     return response;
   };
-  const release = await (
+  const releases = await (
     await request(
-      `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/v${version}`,
+      `${api}/repos/${GITHUB_REPOSITORY}/releases?per_page=100`,
       "application/vnd.github+json",
     )
   ).json();
+  const current = releases.find(({ tag_name }) => tag_name === `v${version}`);
+  if (!current) fail(`There is no release v${version}.`);
+  const older = releases
+    .filter(({ tag_name, draft, prerelease }) => {
+      const valid = /^v\d+\.\d+\.\d+$/.test(tag_name) && !draft && !prerelease;
+      return valid && newestFirst(tag_name.slice(1), version) > 0;
+    })
+    .sort((a, b) => newestFirst(a.tag_name.slice(1), b.tag_name.slice(1)));
 
-  const platforms = {};
-  for (const asset of release.assets) {
-    const keys = PLATFORMS.find(([pattern]) => pattern.test(asset.name))?.[1];
-    const signature = release.assets.find(({ name }) => name === `${asset.name}.sig`);
-    if (!keys || !signature) continue;
-    const text = await (await request(signature.url, "application/octet-stream")).text();
-    for (const key of keys) {
-      platforms[key] = { url: asset.browser_download_url, signature: text.trim() };
+  /** A system's signed updates in a release, or the platforms that are missing. */
+  const updatesIn = (release, system) => {
+    const updates = [];
+    for (const asset of release.assets) {
+      const keys = system.signed.find(([pattern]) => pattern.test(asset.name))?.[1];
+      const signature = release.assets.find(({ name }) => name === `${asset.name}.sig`);
+      if (keys && signature) updates.push({ asset, keys, signature });
     }
-  }
-  const missing = REQUIRED.filter((key) => !platforms[key]);
-  if (missing.length > 0) fail(`The release has no signed update for: ${missing.join(", ")}`);
-
-  const manifest = {
-    version,
-    notes: sections
-      .slice(start, start + NOTES_VERSIONS)
-      .join("")
-      .trim(),
-    pub_date: new Date().toISOString(),
-    platforms,
+    const found = updates.flatMap(({ keys }) => keys);
+    return { updates, missing: system.required.filter((key) => !found.includes(key)) };
   };
-  writeFileSync(output, `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`${output}: ${Object.keys(platforms).join(", ")}`);
-} else {
-  fail("Usage: update-manifest.mjs notes <x.y.z> | manifest <x.y.z> <output file>");
+
+  const assets = join(output, "assets");
+  mkdirSync(assets, { recursive: true });
+  const versions = {};
+  for (const name of NAMES) {
+    const system = SYSTEMS[name];
+    let release = current;
+    if (systems.includes(name)) {
+      const { missing } = updatesIn(current, system);
+      if (missing.length > 0) fail(`The release has no signed update for: ${missing.join(", ")}`);
+      versions[name] = version;
+    } else {
+      // Every release holds the app for every system, so this one keeps the previous files.
+      release = older.find((item) => updatesIn(item, system).missing.length === 0);
+      if (!release) {
+        console.log(`${name}: no version yet`);
+        continue;
+      }
+      for (const asset of release.assets) {
+        if (!system.files.test(asset.name.replace(/\.sig$/, ""))) continue;
+        const there = current.assets.find((item) => item.name === asset.name);
+        if (there?.size === asset.size) continue;
+        const { body } = await request(asset.url);
+        await pipeline(Readable.fromWeb(body), createWriteStream(join(assets, asset.name)));
+      }
+    }
+
+    const { updates } = updatesIn(release, system);
+    // The files say which version they are; their release may itself have kept older ones.
+    versions[name] ??= /_(\d+\.\d+\.\d+)_/.exec(updates[0].asset.name)?.[1];
+    if (!versions[name]) fail(`${updates[0].asset.name} has no version in its name.`);
+    const platforms = {};
+    for (const { asset, keys, signature } of updates) {
+      const url = `https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/${asset.name}`;
+      const text = (await (await request(signature.url)).text()).trim();
+      for (const key of keys) platforms[key] = { url, signature: text };
+    }
+    const notes = sections
+      .filter((item) => newestFirst(versions[name], item.version) >= 0)
+      .filter((item) => !item.systems || item.systems.includes(name))
+      .slice(0, NOTES_VERSIONS)
+      .map(({ text }) => text)
+      .join("")
+      .trim();
+    const manifest = {
+      version: versions[name],
+      notes,
+      pub_date: new Date().toISOString(),
+      platforms,
+    };
+    const json = `${JSON.stringify(manifest, null, 2)}\n`;
+    writeFileSync(join(assets, `latest-${system.target}.json`), json);
+    // 0.7.0 and 0.8.0, which were only made for Macs, look for this name.
+    if (name === "macOS") writeFileSync(join(assets, "latest.json"), json);
+    console.log(`${name}: ${versions[name]} (${Object.keys(platforms).join(", ")})`);
+  }
+  writeFileSync(
+    join(output, "release.json"),
+    JSON.stringify({ body: releaseText(versions), make_latest: "true" }),
+  );
 }
+
+if (command === "systems") console.log(systems.join(" "));
+else if (command === "notes") {
+  console.log(releaseText(Object.fromEntries(systems.map((name) => [name, version]))));
+} else if (command === "offer" && output) await offer();
+else fail(USAGE);

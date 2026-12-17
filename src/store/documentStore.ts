@@ -33,6 +33,8 @@ export interface PdfDocumentEntry {
 interface DocumentState {
   documents: PdfDocumentEntry[];
   activeId: string | null;
+  /** Goes up each time PDFs are opened, also when they were open already. */
+  openings: number;
   error: string;
   busy: boolean;
   addDocuments: (files: OpenedFile[]) => void;
@@ -75,6 +77,7 @@ function updateDocument(
 export const useDocumentStore = create<DocumentState>()((set) => ({
   documents: [],
   activeId: null,
+  openings: 0,
   error: "",
   busy: false,
 
@@ -102,7 +105,7 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
         documents.push(entry);
         activeId = entry.id;
       }
-      return { documents, activeId, error: "" };
+      return { documents, activeId, openings: state.openings + 1, error: "" };
     }),
 
   closeDocument: (id) =>

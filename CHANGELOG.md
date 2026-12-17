@@ -2,6 +2,20 @@
 
 This file is shown in the app (the **?** button → **What's new**), in the update pop-up and as
 the text of each GitHub release. Add a section for every version, newest first, in this format.
+A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
+
+## 0.9.0 (2026-12-17)
+
+- Book view: two pages side by side, with the new button at the bottom right of the page.
+- Full screen: only the PDF, on the whole screen (Ctrl/⌘ + Shift + F). It also works together with
+  the book view. The arrow keys turn the pages and Esc ends it.
+- The arrow button now hides the whole toolbar together with the Edit ribbon. A small handle at the
+  top brings them back.
+- The search button is now in the toolbar. The search box is smaller, closes when you click
+  anywhere else, and you can drag its bottom-left corner to resize it.
+- Click the logo to go to the start screen; your PDFs stay open in their tabs.
+- Cleaner start screen, without the buttons at the top.
+- Updates are only offered when there is something new for your system.
 
 ## 0.8.0 (2026-12-17)
 

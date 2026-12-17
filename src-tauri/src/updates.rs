@@ -1,9 +1,10 @@
 //! App updates from the project's GitHub releases.
 //!
 //! Besides adding the document converter (`converter.rs`), this is the only part of PDF Studio
-//! that uses the network, and it sends nothing about the user or their files: it downloads `latest.json` and, when asked to, the new version. Every
-//! package must carry a valid signature for the public key in `tauri.conf.json`, checked after
-//! the download and again right before installing.
+//! that uses the network, and it sends nothing about the user or their files: it downloads
+//! `latest-<system>.json` and, when asked to, the new version. Every package must
+//! carry a valid signature for the public key in `tauri.conf.json`, checked after the download
+//! and again right before installing.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

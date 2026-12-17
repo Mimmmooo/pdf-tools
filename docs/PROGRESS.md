@@ -3,10 +3,20 @@
 ## Snapshot
 
 - Last updated (UTC): 2026-12-17
-- Current app version on `main`: 0.7.0; 0.8.0 is ready to merge
+- Current app version on `main`: 0.8.0; 0.9.0 is ready to merge
 - Plan: ship a focused offline-first desktop PDF workspace before expanding annotation, forms, conversion, optimization, and OCR.
 - CI must pass on macOS before any merge. CI and releases are macOS-only until the app is
   finished; Windows and Ubuntu come back for the final builds.
+
+## v0.9.0 Reading views, updates per system
+
+- Book view and full screen (`ViewDock.tsx`, `useFullscreen.ts`), together or alone. Both fit the
+  pages to the window until the user zooms; leaving both restores the old zoom.
+- One button hides the toolbar and the Edit ribbon; a handle at the top brings them back.
+- Smaller search box that closes on a click outside and can be resized.
+- The start screen has no header bar, only the theme and help buttons.
+- One update manifest per system, and versions for some systems only (see DEVELOPMENT.md).
+  Tested against a stand-in for GitHub, not yet with a real Windows or Linux release.
 
 ## v0.8.0 Installer options, converter on demand
 

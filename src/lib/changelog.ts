@@ -4,15 +4,39 @@ export interface ReleaseNotes {
   version: string;
   date: string | null;
   items: string[];
+  /** The systems this version was released for; missing when it was for all of them. */
+  systems?: System[];
 }
 
-/** Sections start with "## 0.7.0 (2026-12-15)"; their "- " lists are the changes. */
+export type System = "macOS" | "Windows" | "Linux";
+const SYSTEMS: System[] = ["macOS", "Windows", "Linux"];
+
+/** The system this app runs on. */
+export function currentSystem(): System {
+  const agent = navigator.userAgent;
+  return /Windows/.test(agent) ? "Windows" : /Mac/.test(agent) ? "macOS" : "Linux";
+}
+
+/** Leave out versions that were only released for other systems. */
+export const releasesFor = (releases: ReleaseNotes[], system: System): ReleaseNotes[] =>
+  releases.filter(({ systems }) => !systems || systems.includes(system));
+
+/**
+ * Sections start with "## 0.7.0 (2026-12-15)"; their "- " lists are the changes. A version for
+ * some systems only names them: "## 0.9.1 (2026-12-20) [Windows, Linux]".
+ */
 export function parseChangelog(markdown: string): ReleaseNotes[] {
   const releases: ReleaseNotes[] = [];
   for (const line of markdown.split(/\r?\n/)) {
-    const heading = /^##\s+v?(\d+\.\d+\.\d+)(?:\s+\(([^)]+)\))?/.exec(line);
+    const heading = /^##\s+v?(\d+\.\d+\.\d+)(?:\s+\(([^)]+)\))?(?:\s+\[([^\]]+)\])?/.exec(line);
     if (heading) {
-      releases.push({ version: heading[1], date: heading[2] ?? null, items: [] });
+      const named = heading[3]?.split(",").map((name) => name.trim().toLowerCase());
+      releases.push({
+        version: heading[1],
+        date: heading[2] ?? null,
+        items: [],
+        ...(named && { systems: SYSTEMS.filter((name) => named.includes(name.toLowerCase())) }),
+      });
       continue;
     }
     const items = releases.at(-1)?.items;
