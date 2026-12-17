@@ -3,12 +3,14 @@ import {
   CircleHelp,
   Info,
   Keyboard,
+  Mail,
   Palette,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
 import { shortcutLabel } from "../lib/hoverTips";
+import { openLink } from "../lib/links";
 import type { SettingsSection } from "./settings/sections";
 
 interface HelpMenuProps {
@@ -48,6 +50,9 @@ export default function HelpMenu({ updateVersion, onOpenSettings, onCheckUpdates
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings("shortcuts")}>
             <Keyboard size={16} /> Keyboard shortcuts
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" onSelect={() => openLink("suggestion")}>
+            <Mail size={16} /> Send a suggestion
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => onOpenSettings("about")}>
             <Info size={16} /> About PDF Studio

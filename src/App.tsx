@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Star } from "lucide-react";
 import AppHeader from "./components/AppHeader";
+import ConverterDialog from "./components/ConverterDialog";
 import ConvertPage from "./components/convert/ConvertPage";
 import CreatePage from "./components/create/CreatePage";
 import HomeScreen from "./components/HomeScreen";
@@ -14,9 +15,12 @@ import PdfViewer from "./components/viewer/PdfViewer";
 import { useAutoUpdate } from "./hooks/useAutoUpdate";
 import { usePdfOpener } from "./hooks/usePdfOpener";
 import { useTheme } from "./hooks/useTheme";
-import { useUnsavedChangesGuard } from "./hooks/useUnsavedChangesGuard";
+import { quitApp, useUnsavedChangesGuard } from "./hooks/useUnsavedChangesGuard";
+import { openLink } from "./lib/links";
 import { logError } from "./lib/log";
-import { isDesktop } from "./lib/platform";
+import { isDesktop, startUninstall } from "./lib/platform";
+import { STAR_AFTER_LAUNCHES } from "./lib/preferences";
+import { useConverterStore } from "./store/converterStore";
 import { selectActiveDocument, useDocumentStore } from "./store/documentStore";
 import { usePreferencesStore } from "./store/preferencesStore";
 import { useUpdateStore } from "./store/updateStore";
@@ -39,7 +43,9 @@ export default function App() {
   useAutoUpdate();
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   const update = useUpdateStore();
-  const { lastVersion, skippedVersion } = usePreferencesStore((state) => state.preferences);
+  const { lastVersion, skippedVersion, launches, starAnswered } = usePreferencesStore(
+    (state) => state.preferences,
+  );
   const updatePreferences = usePreferencesStore((state) => state.update);
   const justUpdated = lastVersion !== null && lastVersion !== __APP_VERSION__;
   const rememberVersion = useCallback(
@@ -49,6 +55,15 @@ export default function App() {
   useEffect(() => {
     if (lastVersion === null) rememberVersion();
   }, [lastVersion, rememberVersion]);
+
+  useEffect(() => {
+    void useConverterStore.getState().refresh();
+    const { preferences, update: change } = usePreferencesStore.getState();
+    if (!preferences.starAnswered && preferences.launches <= STAR_AFTER_LAUNCHES) {
+      change({ launches: preferences.launches + 1 });
+    }
+  }, []);
+  const askForStar = !starAnswered && launches > STAR_AFTER_LAUNCHES && !justUpdated;
 
   const openSettings = useCallback((section: SettingsSection) => {
     useUpdateStore.getState().closePrompt();
@@ -86,11 +101,21 @@ export default function App() {
     update.closePrompt();
     guard.requestQuit(() => void update.installAndRestart());
   };
+  const uninstall = () => {
+    setSettings(null);
+    guard.requestQuit(() => {
+      startUninstall().then(
+        () => quitApp(false),
+        (failure: unknown) => setError(String(failure)),
+      );
+    });
+  };
   const asking = guard.prompt !== null;
   useEffect(() => {
     if (!asking) return;
     setSettings(null);
     useUpdateStore.getState().closePrompt();
+    useConverterStore.getState().closeRequest();
   }, [asking]);
 
   // The desktop app uses the native dialog so files keep their path for saving.
@@ -156,6 +181,25 @@ export default function App() {
         </div>
       )}
 
+      {askForStar && !activeDocument && view === "documents" && (
+        <div className="notice" role="status">
+          <Star size={16} />
+          <span>Enjoying PDF Studio? A star on GitHub helps other people find it.</span>
+          <button
+            className="link-button"
+            onClick={() => {
+              updatePreferences({ starAnswered: true });
+              openLink("repository");
+            }}
+          >
+            Star on GitHub
+          </button>
+          <button className="link-button" onClick={() => updatePreferences({ starAnswered: true })}>
+            No thanks
+          </button>
+        </div>
+      )}
+
       {view === "convert" && (
         <ConvertPage
           activeDocument={activeDocument}
@@ -211,8 +255,10 @@ export default function App() {
           onSectionChange={setSettings}
           onClose={() => setSettings(null)}
           onInstallUpdate={installNow}
+          onUninstall={uninstall}
         />
       )}
+      {!settings && !asking && <ConverterDialog />}
       {update.promptOpen && !settings && !asking && <UpdateDialog onInstall={installNow} />}
       {update.status === "installing" && (
         <div className="modal-backdrop">

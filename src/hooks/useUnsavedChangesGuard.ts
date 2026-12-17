@@ -16,10 +16,11 @@ interface PendingClose {
 
 const dirtyDocuments = () => useDocumentStore.getState().documents.filter((doc) => doc.dirty);
 
-async function quitApp(): Promise<void> {
+/** Close the app. `installUpdate` is false when it is about to be uninstalled. */
+export async function quitApp(installUpdate = true): Promise<void> {
   // "Install automatically": put a downloaded update in place first. A failure is logged and
   // never keeps the app from quitting.
-  if (installsOnQuit()) await useUpdateStore.getState().install();
+  if (installUpdate && installsOnQuit()) await useUpdateStore.getState().install();
   // destroy() skips the close-requested event, so this does not ask again.
   await getCurrentWindow()
     .destroy()

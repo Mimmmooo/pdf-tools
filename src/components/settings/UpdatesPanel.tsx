@@ -8,7 +8,7 @@ import { Choice, SettingRow } from "./controls";
 import ReleaseList from "./ReleaseList";
 
 const MODES: Array<{ id: UpdateMode; title: string; hint: string }> = [
-  { id: "notify", title: "Tell me", hint: "Show what’s new and let me decide." },
+  { id: "notify", title: "Ask me", hint: "Show what’s new and let me decide." },
   {
     id: "download",
     title: "Download in the background",

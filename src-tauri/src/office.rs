@@ -1,7 +1,8 @@
 //! Document conversion with LibreOffice, run headless as a separate process.
 //!
-//! Release builds ship LibreOffice inside the app (see `scripts/fetch-libreoffice.sh`); other
-//! builds fall back to a LibreOffice installed on the computer. Everything here is plain `std`
+//! On Macs the installer puts LibreOffice next to the app's shared files, or the app downloads
+//! it (see `converter.rs`); on Windows and Linux it ships inside the app. Without either, a
+//! LibreOffice installed on the computer is used. Everything here is plain `std`
 //! so it can be unit-tested without a window.
 
 use std::fs;
@@ -58,19 +59,21 @@ pub fn is_convertible_input(path: &Path) -> bool {
         })
 }
 
-/// Where a bundled LibreOffice lives inside the app's resource folder.
-fn bundled_candidates(resources: &Path) -> Vec<PathBuf> {
-    let root = resources.join("libreoffice");
+/// Where the Mac installer puts the document converter.
+pub const SHARED_CONVERTER: &str = "/Library/Application Support/PDF Studio/converter";
+
+/// The program inside a folder that holds PDF Studio's own copy of LibreOffice.
+fn soffice_in(folder: &Path) -> PathBuf {
     if cfg!(target_os = "windows") {
-        vec![root.join("program").join("soffice.exe")]
+        folder.join("program").join("soffice.exe")
     } else if cfg!(target_os = "macos") {
-        vec![root
+        folder
             .join("LibreOffice.app")
             .join("Contents")
             .join("MacOS")
-            .join("soffice")]
+            .join("soffice")
     } else {
-        vec![root.join("program").join("soffice")]
+        folder.join("program").join("soffice")
     }
 }
 
@@ -116,18 +119,17 @@ fn system_candidates() -> Vec<PathBuf> {
     candidates
 }
 
-/// Find LibreOffice: `PDF_STUDIO_SOFFICE`, then the copy bundled with the app, then an
-/// installed one.
-pub fn find_soffice(resources: Option<&Path>) -> Option<PathBuf> {
+/// Find LibreOffice: `PDF_STUDIO_SOFFICE`, then PDF Studio's own copies in the given folders,
+/// then one installed on the computer.
+pub fn find_soffice(own_folders: &[PathBuf]) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PDF_STUDIO_SOFFICE").map(PathBuf::from) {
         if path.is_file() {
             return Some(path);
         }
     }
-    resources
-        .map(bundled_candidates)
-        .unwrap_or_default()
-        .into_iter()
+    own_folders
+        .iter()
+        .map(|folder| soffice_in(folder))
         .chain(system_candidates())
         .find(|path| path.is_file())
 }
@@ -324,21 +326,29 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_bundled_copy_first() {
-        let resources = scratch_folder("bundle").unwrap();
-        let soffice = bundled_candidates(&resources).remove(0);
-        fs::create_dir_all(soffice.parent().unwrap()).unwrap();
-        fs::write(&soffice, b"").unwrap();
-        if std::env::var_os("PDF_STUDIO_SOFFICE").is_none() {
-            assert_eq!(find_soffice(Some(&resources)), Some(soffice));
+    fn finds_its_own_copies_first_and_in_order() {
+        if std::env::var_os("PDF_STUDIO_SOFFICE").is_some() {
+            return;
         }
-        fs::remove_dir_all(resources).unwrap();
+        let root = scratch_folder("own-copies").unwrap();
+        let folders = [root.join("included"), root.join("downloaded")];
+        let add = |folder: &Path| {
+            let soffice = soffice_in(folder);
+            fs::create_dir_all(soffice.parent().unwrap()).unwrap();
+            fs::write(&soffice, b"").unwrap();
+            soffice
+        };
+        let downloaded = add(&folders[1]);
+        assert_eq!(find_soffice(&folders), Some(downloaded));
+        let included = add(&folders[0]);
+        assert_eq!(find_soffice(&folders), Some(included));
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// Runs only where LibreOffice is installed (set PDF_STUDIO_SOFFICE or install it).
     #[test]
     fn converts_text_to_pdf_when_libreoffice_is_available() {
-        let Some(soffice) = find_soffice(None) else {
+        let Some(soffice) = find_soffice(&[PathBuf::from(SHARED_CONVERTER)]) else {
             return;
         };
         let folder = scratch_folder("convert").unwrap();

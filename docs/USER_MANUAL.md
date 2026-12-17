@@ -198,6 +198,24 @@ Click **Convert** at the top. Each tile is one conversion. Click a tile, add you
 | **Images to PDF** | JPG, PNG, WebP, GIF, BMP | Choose the **Page size**, **Orientation** and **Margins**. With several pictures, tick **Put all pictures in one PDF** and arrange them in order with the arrows. |
 | **Other files to PDF** | .txt, .html, .xml, drawings (.odg, Visio), Publisher | |
 
+### Without LibreOffice
+
+Word, PowerPoint and Excel conversions use LibreOffice, which is part of the full installation. If you left it out, those tiles are blurred and say **Needs LibreOffice**. Click one to:
+
+- **Install LibreOffice.** It is a 300 MB download that you only do once. You can keep working, or press **Stop** and continue later from the same point.
+- **Use basic.** A simpler conversion that works right away:
+
+| Tile | Basic conversion |
+|---|---|
+| **PDF to Word** | Headings and paragraphs, without pictures or design. |
+| **PDF to Excel** | The same rows and columns, in a plain file. |
+| **Word to PDF** | Only the text of .docx files. English and Western European letters only. |
+| **Other files to PDF** | .txt files only. English and Western European letters only. |
+
+Images to PDF, PDF to images and PDF to text never need LibreOffice. To remove a LibreOffice you added this way, use **?** → **Preferences** → **Document converter**.
+
+### Where the new files go
+
 The new PDFs open in PDF Studio, so you can check them and save them where you like.
 
 ### From PDF
@@ -230,7 +248,7 @@ When you quit with unsaved changes, PDF Studio asks whether to save them first.
 
 Click the **?** button at the top right (or press ⌘ , for preferences).
 
-**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it.
+**Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the Dock icon while PDF Studio is open.
 
 **Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen.
 
@@ -238,12 +256,18 @@ Click the **?** button at the top right (or press ⌘ , for preferences).
 
 | Option | What happens |
 |---|---|
-| **Tell me** | A pop-up shows what's new. You choose to download it, wait, or skip that version. |
+| **Ask me** | A pop-up shows what's new. You choose to download it, wait, or skip that version. |
 | **Download in the background** | The update is downloaded quietly; you are asked before it is installed. |
 | **Install automatically** | The update is downloaded and then installed when you quit. |
 | **Off** | PDF Studio never checks. **Check now** still works. |
 
-PDF Studio asks about unsaved changes before it restarts for an update.
+PDF Studio asks about unsaved changes before it restarts for an update. Your Mac then asks for your password, because the app is protected against being deleted by accident.
+
+---
+
+## Uninstalling
+
+Open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. Choose whether to keep your settings. The app and the LibreOffice that came with it are removed; your PDFs, and a LibreOffice you installed yourself, are not touched.
 
 ---
 
@@ -271,7 +295,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 ## Good to know
 
-- **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates.
+- **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates, and to download LibreOffice if you ask for it.
 - **Your original is safe.** Changes are only written when you save, and you choose where.
 - **Characters in added text.** Text you add (text boxes, replaced text, page numbers, headers, footers and watermarks) uses standard PDF fonts. They cover English and Western European letters; other characters, such as Bangla, are saved as "?". Highlighting, drawing and notes work with any language.
 - **Converted Word files** are a close match, not a perfect copy. Check the result, especially complex layouts.
@@ -280,17 +304,11 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 ## Troubleshooting
 
-**macOS says PDF Studio "is damaged and can't be opened".**
-The app isn't signed with a paid Apple certificate yet. Open Terminal and run:
+**macOS won't open the installer.**
+It isn't signed with a paid Apple certificate yet. Try to open it once, then go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
 
-```bash
-xattr -cr "/Applications/PDF Studio.app"
-```
-
-Then open the app again.
-
-**macOS says the app is from an unidentified developer.**
-Right-click PDF Studio in Applications, choose **Open**, then **Open** again. You only need to do this once.
+**The LibreOffice download stops.**
+Check your connection and click **Try again**. It continues where it stopped.
 
 **A PDF won't open.**
 It may be damaged, or not really a PDF. Try opening it in another app. If it asks for a password, type the password to open the document.
@@ -301,4 +319,4 @@ Check that the original file opens in its own app. Very large files can take a m
 **Highlight doesn't do anything.**
 The page may be a scanned image with no selectable text. Use the Pen or a Rectangle instead.
 
-Still stuck? [Open an issue](https://github.com/Mimmmooo/pdf-tools/issues) and describe what happened.
+Still stuck? [Open an issue](https://github.com/Mimmmooo/pdf-tools/issues) and describe what happened, or write to [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com).

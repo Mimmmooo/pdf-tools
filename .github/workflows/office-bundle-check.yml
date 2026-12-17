@@ -1,6 +1,6 @@
 name: Office bundle check
-# Builds the installers with LibreOffice inside (as a release does, without publishing) and
-# checks that the bundled LibreOffice converts a file. Runs for converter branches and on demand.
+# Builds the installers with LibreOffice (as a release does, without publishing) and checks that
+# their LibreOffice converts a file. Runs for converter branches and on demand.
 on:
   push:
     branches: ["feat/converter**", "fix/mac-release"]
@@ -20,9 +20,11 @@ jobs:
           - platform: macos-apple-silicon
             office: macos-aarch64
             target: aarch64-apple-darwin
+            arch: aarch64
           - platform: macos-intel
             office: macos-x86_64
             target: x86_64-apple-darwin
+            arch: x64
     name: bundle (${{ matrix.platform }})
     runs-on: self-hosted
     steps:
@@ -34,29 +36,21 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: npm install
-      - name: Detach leftover PDF Studio disk images
-        shell: bash
-        run: |
-          for volume in /Volumes/PDF\ Studio*; do
-            if [[ -d "$volume" ]]; then hdiutil detach "$volume" -force || true; fi
-          done
-          find src-tauri/target -name '*.dmg' -delete 2>/dev/null || true
       - name: Download LibreOffice
         shell: bash
         run: scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
       - name: Build the app
         shell: bash
-        run: >-
-          npm run tauri -- build --target ${{ matrix.target }} --bundles app
-          --config src-tauri/tauri.libreoffice.conf.json
-      - name: Make the disk image
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles app
+      - name: Make the installer
         shell: bash
         run: |
           bundle="src-tauri/target/${{ matrix.target }}/release/bundle"
-          mkdir -p "$bundle/dmg"
-          scripts/make-dmg.sh "$bundle/macos/PDF Studio.app" "$bundle/dmg/PDF.Studio_check.dmg"
-      - name: Check the bundled LibreOffice
+          rm -rf "$bundle/pkg"
+          scripts/make-pkg.sh "$bundle/macos/PDF Studio.app" src-tauri/libreoffice \
+            "${{ matrix.arch }}" "$bundle/pkg/PDF.Studio_check.pkg"
+      - name: Check the installer and its LibreOffice
         shell: bash
         run: >-
           scripts/smoke-test-office.sh "${{ matrix.office }}"
-          "src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+          "src-tauri/target/${{ matrix.target }}/release/bundle/pkg"

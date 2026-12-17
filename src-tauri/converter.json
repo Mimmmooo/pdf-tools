@@ -1,0 +1,18 @@
+{
+  "version": "26.8.3",
+  "build": "26.8.3.1",
+  "downloads": {
+    "macos-aarch64": {
+      "folder": "mac/aarch64",
+      "name": "MacOS_aarch64.dmg",
+      "size": 300731117,
+      "sha256": "66524a2350123ab7dfd48c76be86f3e8e371fb2e2acb606cd0e734e9aa455454"
+    },
+    "macos-x86_64": {
+      "folder": "mac/x86_64",
+      "name": "MacOS_x86-64.dmg",
+      "size": 309964250,
+      "sha256": "b9d0061af6f447c2aa3a866a11a77d66e56fe1b7cbd7020442ade7a92a3a6f6b"
+    }
+  }
+}

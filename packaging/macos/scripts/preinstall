@@ -1,0 +1,10 @@
+#!/bin/bash
+# Remove an older PDF Studio first, so nothing of it is left inside the new one (versions up to
+# 0.7 had LibreOffice inside the app). Settings are kept in the user's Library.
+set -eu
+app="${3%/}/Applications/PDF Studio.app"
+if [[ -d "$app" ]]; then
+  id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)"
+  if [[ "$id" == "com.pdfstudio.desktop" ]]; then /bin/rm -rf "$app"; fi
+fi
+exit 0

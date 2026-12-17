@@ -105,12 +105,14 @@ export const usePreferencesStore = create<PreferencesState>()((set) => {
       }),
 
     reset: () =>
-      change(({ customThemes, skippedVersion, lastUpdateCheck, lastVersion }) => ({
+      change((current) => ({
         ...DEFAULT_PREFERENCES,
-        customThemes,
-        skippedVersion,
-        lastUpdateCheck,
-        lastVersion,
+        customThemes: current.customThemes,
+        skippedVersion: current.skippedVersion,
+        lastUpdateCheck: current.lastUpdateCheck,
+        lastVersion: current.lastVersion,
+        launches: current.launches,
+        starAnswered: current.starAnswered,
       })),
 
     addRecent: (paths) =>

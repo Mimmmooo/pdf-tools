@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { Check, Monitor, Pencil, Plus } from "lucide-react";
 import { applyPreferences } from "../../hooks/useTheme";
+import { updateAppIcon } from "../../lib/appIcon";
 import { MAX_THEME_NAME } from "../../lib/preferences";
 import {
   applyTheme,
@@ -157,7 +158,10 @@ function ThemeEditor({ initial, onDone }: { initial: Theme; onDone: () => void }
   const [theme, setTheme] = useState(initial);
   const change = (changes: Partial<Theme>) => setTheme((current) => ({ ...current, ...changes }));
 
-  useEffect(() => applyTheme(theme), [theme]);
+  useEffect(() => {
+    applyTheme(theme);
+    updateAppIcon(theme);
+  }, [theme]);
   // However the editor closes, go back to the theme that is selected.
   useEffect(() => applyPreferences, []);
 

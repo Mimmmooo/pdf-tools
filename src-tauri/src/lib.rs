@@ -1,6 +1,10 @@
+mod app_icon;
+mod converter;
 mod files;
 mod fonts;
+mod links;
 mod office;
+mod uninstall;
 mod updates;
 
 use std::path::{Path, PathBuf};
@@ -81,18 +85,97 @@ async fn read_font(path: String, index: u32) -> Result<Response, String> {
 /// LibreOffice runs one conversion at a time (it shares one profile folder).
 static OFFICE_LOCK: Mutex<()> = Mutex::new(());
 
-fn office_location(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let resources = app.path().resource_dir().ok();
-    office::find_soffice(resources.as_deref())
+/// Folder of the converter the user added from inside the app.
+fn downloaded_converter(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|folder| converter::folder(&folder))
+        .map_err(|error| error.to_string())
 }
 
-/// Whether document conversion is available: "bundled", "system", or null.
+fn office_location(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let mut folders = Vec::new();
+    if let Ok(resources) = app.path().resource_dir() {
+        folders.push(resources.join("libreoffice"));
+    }
+    if cfg!(target_os = "macos") {
+        folders.push(PathBuf::from(office::SHARED_CONVERTER));
+    }
+    folders.extend(downloaded_converter(app));
+    office::find_soffice(&folders)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConverterStatus {
+    /// "included" (from the installer), "downloaded" (added in the app), "system", or null.
+    source: Option<&'static str>,
+    /// Size of the download in bytes, or null when it cannot be added from inside the app.
+    download_size: Option<u64>,
+}
+
+/// Whether document conversion is available, and whether it can be added.
 #[tauri::command]
-fn office_status(app: tauri::AppHandle) -> Option<String> {
-    let soffice = office_location(&app)?;
-    let resources = app.path().resource_dir().ok();
-    let bundled = resources.is_some_and(|folder| soffice.starts_with(folder));
-    Some(if bundled { "bundled" } else { "system" }.to_string())
+async fn converter_status(app: tauri::AppHandle) -> ConverterStatus {
+    let source = office_location(&app).map(|soffice| {
+        let inside = |folder: Option<PathBuf>| folder.is_some_and(|path| soffice.starts_with(path));
+        if inside(downloaded_converter(&app).ok()) {
+            "downloaded"
+        } else if soffice.starts_with(office::SHARED_CONVERTER)
+            || inside(app.path().resource_dir().ok())
+        {
+            "included"
+        } else {
+            "system"
+        }
+    });
+    ConverterStatus {
+        source,
+        download_size: converter::download_size(),
+    }
+}
+
+/// Download LibreOffice and add it to the app. Fails with "cancelled" when the user stops it.
+#[tauri::command]
+async fn install_converter(
+    app: tauri::AppHandle,
+    on_progress: tauri::ipc::Channel<converter::Progress>,
+) -> Result<(), String> {
+    let destination = downloaded_converter(&app)?;
+    let cache = app
+        .path()
+        .app_cache_dir()
+        .map_err(|error| error.to_string())?
+        .join("converter");
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<converter::Installation>()
+            .run(&destination, &cache, |progress| {
+                let _ = on_progress.send(progress);
+            })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn cancel_converter_install(installation: tauri::State<'_, converter::Installation>) {
+    installation.cancel();
+}
+
+/// Delete the converter that was added in the app. One from the installer is left alone.
+#[tauri::command]
+async fn remove_converter(app: tauri::AppHandle) -> Result<(), String> {
+    let folder = downloaded_converter(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Wait for a running conversion to finish.
+        let _guard = OFFICE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::fs::remove_dir_all(folder)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| format!("LibreOffice could not be removed: {error}"))
 }
 
 /// Convert a document with LibreOffice. The file arrives as the raw request body with its
@@ -115,10 +198,8 @@ async fn office_convert(app: tauri::AppHandle, request: Request<'_>) -> Result<R
         return Err("Expected binary file contents.".into());
     };
     let bytes = bytes.clone();
-    let soffice = office_location(&app).ok_or(
-        "The document converter is missing from this copy of PDF Studio. Reinstall PDF Studio \
-         from the official download to restore it.",
-    )?;
+    let soffice = office_location(&app)
+        .ok_or("This conversion needs LibreOffice. Install it from the Convert screen.")?;
     let profile = app
         .path()
         .app_local_data_dir()
@@ -269,6 +350,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::AvailableUpdate::default())
+        .manage(converter::Installation::default())
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             _app.set_menu(app_menu(_app.handle())?)?;
@@ -289,8 +371,15 @@ pub fn run() {
             read_document,
             write_file,
             launch_pdf_paths,
-            office_status,
+            converter_status,
+            install_converter,
+            cancel_converter_install,
+            remove_converter,
             office_convert,
+            app_icon::set_app_icon,
+            links::open_link,
+            uninstall::can_uninstall,
+            uninstall::start_uninstall,
             list_fonts,
             read_font,
             updates::check_for_update,
@@ -298,6 +387,12 @@ pub fn run() {
             updates::install_update,
             updates::restart_app
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running PDF Studio");
+        .build(tauri::generate_context!())
+        .expect("error while running PDF Studio")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // A download must not go on after the app has quit.
+                app.state::<converter::Installation>().cancel();
+            }
+        });
 }
