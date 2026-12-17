@@ -35,9 +35,18 @@ export default function App() {
   const busy = useDocumentStore((state) => state.busy);
   const setError = useDocumentStore((state) => state.setError);
   const addDocuments = useDocumentStore((state) => state.addDocuments);
-  const [view, setView] = useState<"documents" | "convert" | "create">("documents");
-  const toggleView = (next: "convert" | "create") =>
-    setView((current) => (current === next ? "documents" : next));
+  // Convert and Create open on top of the PDFs or the start screen, and go back to the same one.
+  const [base, setBase] = useState<"documents" | "home">("documents");
+  const [tool, setTool] = useState<"convert" | "create" | null>(null);
+  const view = tool ?? (activeDocument ? base : "home");
+  const toggleTool = (next: "convert" | "create") =>
+    setTool((current) => (current === next ? null : next));
+  const show = (next: "documents" | "home") => {
+    setBase(next);
+    setTool(null);
+  };
+  const openings = useDocumentStore((state) => state.openings);
+  useEffect(() => setBase("documents"), [openings]);
 
   // Settings, help and updates.
   useAutoUpdate();
@@ -131,9 +140,10 @@ export default function App() {
         onToggleTheme={toggleTheme}
         onOpen={openFiles}
         view={view}
-        onConvert={() => toggleView("convert")}
-        onCreate={() => toggleView("create")}
-        onShowDocuments={() => setView("documents")}
+        onConvert={() => toggleTool("convert")}
+        onCreate={() => toggleTool("create")}
+        onShowDocuments={() => show("documents")}
+        onHome={() => show("home")}
         onRequestClose={guard.requestCloseDocument}
         updateVersion={update.version === skippedVersion ? null : update.version}
         onOpenSettings={openSettings}
@@ -181,7 +191,7 @@ export default function App() {
         </div>
       )}
 
-      {askForStar && !activeDocument && view === "documents" && (
+      {askForStar && view === "home" && (
         <div className="notice" role="status">
           <Star size={16} />
           <span>Enjoying PDF Studio? A star on GitHub helps other people find it.</span>
@@ -205,9 +215,9 @@ export default function App() {
           activeDocument={activeDocument}
           onOpenPdfs={(files) => {
             addDocuments(files);
-            setView("documents");
+            show("documents");
           }}
-          onBack={() => setView("documents")}
+          onBack={() => setTool(null)}
         />
       )}
 
@@ -216,28 +226,29 @@ export default function App() {
           activeDocument={activeDocument}
           onOpenPdfs={(files) => {
             addDocuments(files);
-            setView("documents");
+            show("documents");
           }}
-          onShowDocument={() => setView("documents")}
-          onBack={() => setView("documents")}
+          onShowDocument={() => show("documents")}
+          onBack={() => setTool(null)}
         />
       )}
 
-      {/* The viewer stays mounted while Convert or Create is open, so zoom and mode are kept. */}
+      {/* The viewer stays mounted behind the other screens, so zoom and mode are kept. */}
       <div className="view-documents" hidden={view !== "documents"}>
-        {activeDocument ? (
-          <PdfViewer key={activeDocument.id} document={activeDocument} />
-        ) : (
+        {activeDocument && <PdfViewer key={activeDocument.id} document={activeDocument} />}
+      </div>
+      {view === "home" && (
+        <div className="view-documents">
           <HomeScreen
             busy={busy}
             onOpen={openFiles}
-            onConvert={() => setView("convert")}
-            onCreate={() => setView("create")}
+            onConvert={() => setTool("convert")}
+            onCreate={() => setTool("create")}
             onDropFiles={(files) => void openBrowserFiles(files)}
             onOpenRecent={(path) => void openRecent(path)}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {guard.prompt && (
         <UnsavedChangesDialog
@@ -270,9 +281,7 @@ export default function App() {
         </div>
       )}
 
-      {!activeDocument && view === "documents" && (
-        <footer>Your files never leave this computer.</footer>
-      )}
+      {view === "home" && <footer>Your files never leave this computer.</footer>}
       <HoverTips />
     </main>
   );

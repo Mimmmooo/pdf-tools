@@ -5,7 +5,6 @@ import {
   AlignRight,
   Bold,
   CaseSensitive,
-  ChevronDown,
   ChevronsLeftRight,
   PaintBucket,
   UnfoldVertical,
@@ -69,9 +68,8 @@ interface EditToolbarProps {
   /** Change the letter case of the selected text or the text being typed. */
   onTextCase?: (textCase: TextCase) => void;
   onDeleteSelection: () => void;
-  /** The ribbon is folded down to one slim row. */
-  collapsed?: boolean;
-  onToggleCollapsed?: () => void;
+  /** Hides the ribbon and the toolbar above it. */
+  onHide: () => void;
 }
 
 const FONT_CHOICES: Array<{ value: ToolStyle["font"]; label: string }> = [
@@ -341,34 +339,18 @@ export default function EditToolbar({
   onStyleChange,
   onTextCase,
   onDeleteSelection,
-  collapsed = false,
-  onToggleCollapsed,
+  onHide,
 }: EditToolbarProps) {
   const showColor = tool !== "select" && tool !== "editText" && !showTextFormat;
-  const toggle = onToggleCollapsed && (
+  const toggle = (
     <button
       className="tool-button ribbon-toggle"
-      aria-label={collapsed ? "Show the ribbon" : "Minimize the ribbon"}
-      aria-expanded={!collapsed}
-      onClick={onToggleCollapsed}
+      aria-label="Hide the toolbar and ribbon"
+      onClick={onHide}
     >
-      {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+      <ChevronUp size={15} />
     </button>
   );
-
-  if (collapsed) {
-    const current = TOOLS.find((item) => item.tool === tool);
-    const Icon = current?.icon;
-    return (
-      <div className="edit-toolbar is-collapsed" role="toolbar" aria-label="Edit tools">
-        <span className="ribbon-current">
-          {Icon && <Icon size={15} aria-hidden="true" />}
-          {current?.label}
-        </span>
-        {toggle}
-      </div>
-    );
-  }
 
   return (
     <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">

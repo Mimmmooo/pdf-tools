@@ -1,3 +1,4 @@
+import { viewerCovered } from "../lib/viewerCovered";
 import { useCallback, useEffect } from "react";
 import type { Annotation } from "../lib/annotations";
 import { logError } from "../lib/log";
@@ -93,6 +94,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (viewerCovered()) return;
       if (!(event.ctrlKey || event.metaKey) || busy) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea")) return;

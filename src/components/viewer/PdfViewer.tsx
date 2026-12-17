@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ChevronDown } from "lucide-react";
 import { useDocumentActions } from "../../hooks/useDocumentActions";
+import { viewerCovered } from "../../lib/viewerCovered";
+import { useFullscreen } from "../../hooks/useFullscreen";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
 import {
   createAnnotationId,
@@ -11,11 +14,13 @@ import {
 import { textWidth } from "../../lib/measureText";
 import type { Annotation, Box, MarkupAnnotation } from "../../lib/annotations";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
-import { visiblePageRange } from "../../lib/pageWindow";
+import { bookOffsets, visiblePageRange } from "../../lib/pageWindow";
 import { selectedTextRects } from "../../lib/textSelection";
 import {
   anchoredScroll,
+  BOOK_GAP,
   clampZoom,
+  fitViewZoom,
   fitWidthZoom,
   nextRotation,
   stepZoom,
@@ -43,10 +48,12 @@ import { loadSystemFonts } from "../../lib/systemFonts";
 import type { SearchHit } from "../../lib/textSearch";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
+import ViewDock from "./ViewDock";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
 
-const RIBBON_COLLAPSED_KEY = "pdf-studio.ribbon-collapsed";
+/** Kept until the app quits, also when switching tabs. */
+const BARS_HIDDEN_KEY = "pdf-studio.bars-hidden";
 
 /** Pages within this many pixels of the viewport are rendered ahead of time. */
 const RENDER_MARGIN = 1500;
@@ -62,6 +69,11 @@ export default function PdfViewer({ document }: PdfViewerProps) {
   const [mode, setMode] = useState<ViewerMode>("view");
   const state = usePdfDocument(document.bytes, password);
   const actions = useDocumentActions(document);
+  // Kept here, because the pages are loaded anew after some edits.
+  const [book, setBook] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const reading = fullscreen && state.status === "ready";
+  useFullscreen(reading, () => setFullscreen(false));
 
   if (state.status === "loading") {
     return <div className="viewer-message">Opening {document.name}…</div>;
@@ -83,6 +95,10 @@ export default function PdfViewer({ document }: PdfViewerProps) {
       actions={actions}
       mode={mode}
       onModeChange={setMode}
+      book={book}
+      onBookChange={setBook}
+      fullscreen={fullscreen}
+      onFullscreenChange={setFullscreen}
     />
   );
 }
@@ -129,9 +145,28 @@ interface LoadedViewerProps {
   actions: ReturnType<typeof useDocumentActions>;
   mode: ViewerMode;
   onModeChange: (mode: ViewerMode) => void;
+  /** Two pages side by side. */
+  book: boolean;
+  onBookChange: (book: boolean) => void;
+  /** Only the pages, on the whole screen. */
+  fullscreen: boolean;
+  onFullscreenChange: (fullscreen: boolean) => void;
 }
 
-function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerProps) {
+function LoadedViewer({
+  pdf,
+  doc,
+  actions,
+  mode,
+  onModeChange,
+  book,
+  onBookChange,
+  fullscreen,
+  onFullscreenChange,
+}: LoadedViewerProps) {
+  /** Full screen is for reading; the Edit tools wait until it ends. */
+  const editing = mode === "edit" && !fullscreen;
+  const columns = book ? 2 : 1;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageElements = useRef(new Map<number, HTMLDivElement>());
   const [baseSize, setBaseSize] = useState<PageSize>({ width: 612, height: 792 });
@@ -154,7 +189,11 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     setSearchHits(hits);
     setActiveHit(active);
   }, []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
   const pendingScrollPage = useRef<number | null>(null);
+  /** Book view and full screen fit the pages to the window until the user zooms. */
+  const autoFit = useRef(false);
+  const zoomBeforeFit = useRef<number | null>(null);
 
   // Edit mode.
   const [tool, setTool] = useState<EditTool>("select");
@@ -162,20 +201,20 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
   const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
-  // The Edit ribbon can be folded to one slim row; remembered between runs.
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(() => {
+  // The toolbar and the Edit ribbon can be hidden together, to give the page more room.
+  const [barsHidden, setBarsHidden] = useState(() => {
     try {
-      return window.localStorage.getItem(RIBBON_COLLAPSED_KEY) === "1";
+      return window.sessionStorage.getItem(BARS_HIDDEN_KEY) === "1";
     } catch {
       return false;
     }
   });
-  const toggleRibbon = () =>
-    setRibbonCollapsed((value) => {
+  const toggleBars = () =>
+    setBarsHidden((value) => {
       try {
-        window.localStorage.setItem(RIBBON_COLLAPSED_KEY, value ? "0" : "1");
+        window.sessionStorage.setItem(BARS_HIDDEN_KEY, value ? "0" : "1");
       } catch {
-        // Not remembered; the ribbon still toggles.
+        // Not remembered; the bars still hide.
       }
       return !value;
     });
@@ -217,7 +256,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
       if (cancelled) return;
       const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
       setBaseSize({ width: viewport.width, height: viewport.height });
-      if (fitOnOpen.current && scrollRef.current) {
+      if (fitOnOpen.current && scrollRef.current && !autoFit.current) {
         fitOnOpen.current = false;
         setZoom(fitWidthZoom(scrollRef.current.clientWidth, viewport.width));
       }
@@ -242,7 +281,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
       offsets.push({ top, bottom: top + (element?.offsetHeight ?? 0) });
     }
     const next = visiblePageRange(
-      offsets,
+      columns === 2 ? bookOffsets(offsets) : offsets,
       container.scrollTop,
       container.clientHeight,
       RENDER_MARGIN,
@@ -253,7 +292,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
         : { first: next.first, last: next.last },
     );
     setCurrentPage(next.current);
-  }, [pdf]);
+  }, [pdf, columns]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -282,6 +321,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
 
   // Keep the current page in view when the zoom or rotation changes layout.
   const changeLayout = (update: () => void) => {
+    autoFit.current = false;
     pendingScrollPage.current = currentPage;
     update();
   };
@@ -302,13 +342,68 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     updateFromScroll();
   }, [zoom, rotation, baseSize, goToPage, updateFromScroll]);
 
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const setZoomKeepingPage = useCallback(
+    (next: number) => {
+      if (Math.abs(next - zoomRef.current) < 0.005) {
+        goToPage(currentPageRef.current);
+        return;
+      }
+      pendingScrollPage.current = currentPageRef.current;
+      setZoom(next);
+    },
+    [goToPage],
+  );
+  const fitPages = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container || !autoFit.current || container.clientHeight === 0) return;
+    setZoomKeepingPage(
+      fitViewZoom(
+        { width: container.clientWidth, height: container.clientHeight },
+        baseSize,
+        columns,
+      ),
+    );
+  }, [baseSize, columns, setZoomKeepingPage]);
+
+  // Entering book view or full screen fits the pages; leaving both brings the old zoom back.
+  useLayoutEffect(() => {
+    if (book || fullscreen) {
+      zoomBeforeFit.current ??= zoomRef.current;
+      autoFit.current = true;
+    } else if (zoomBeforeFit.current !== null) {
+      autoFit.current = false;
+      setZoomKeepingPage(zoomBeforeFit.current);
+      zoomBeforeFit.current = null;
+    }
+  }, [book, fullscreen, setZoomKeepingPage]);
+  // Also when the window changes size, which it does step by step on the way to full screen.
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    if (!container || (!book && !fullscreen)) return;
+    fitPages();
+    const observer = new ResizeObserver(fitPages);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [book, fullscreen, fitPages, mode]);
+
   const zoomIn = () => changeLayout(() => setZoom((value) => stepZoom(value, 1)));
   const zoomOut = () => changeLayout(() => setZoom((value) => stepZoom(value, -1)));
   const resetZoom = () => changeLayout(() => setZoom(1));
   const fitWidth = () =>
-    changeLayout(() => setZoom(fitWidthZoom(scrollRef.current?.clientWidth ?? 0, baseSize.width)));
-  const rotate = (delta: 90 | -90) =>
-    changeLayout(() => setRotation((value) => nextRotation(value, delta)));
+    changeLayout(() =>
+      setZoom(
+        fitWidthZoom(
+          (scrollRef.current?.clientWidth ?? 0) - (columns - 1) * BOOK_GAP,
+          baseSize.width * columns,
+        ),
+      ),
+    );
+  const rotate = (delta: 90 | -90) => {
+    pendingScrollPage.current = currentPage;
+    setRotation((value) => nextRotation(value, delta));
+  };
 
   // Two-finger pinch on a trackpad (and Ctrl + mouse wheel) zooms around the pointer.
   // Chromium-based webviews report a pinch as a wheel event with ctrlKey set; Safari's
@@ -340,6 +435,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
         };
       }
       zoomRef.current = target;
+      autoFit.current = false;
       setZoom(target);
     };
 
@@ -385,7 +481,8 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   // Ctrl/Cmd + plus, minus, and 0 control the zoom like in other viewers.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
+      if (!(event.ctrlKey || event.metaKey) || viewerCovered()) return;
+      if (["=", "+", "-", "0"].includes(event.key)) autoFit.current = false;
       if (event.key === "=" || event.key === "+") {
         event.preventDefault();
         pendingScrollPage.current = currentPage;
@@ -496,7 +593,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
 
   // Highlight, underline and strikethrough mark the text selected on the page.
   useEffect(() => {
-    if (mode !== "edit" || !MARKUP_TOOLS.has(tool)) return;
+    if (!editing || !MARKUP_TOOLS.has(tool)) return;
     const kind = tool as MarkupAnnotation["kind"];
     const color = toolStyles[tool].color;
     let timer = 0;
@@ -549,14 +646,14 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
       window.clearTimeout(timer);
       document.removeEventListener("pointerup", onPointerUp);
     };
-  }, [mode, tool, toolStyles, updateAnnotations]);
+  }, [editing, tool, toolStyles, updateAnnotations]);
 
   // Delete removes the selected item; Escape clears the selection.
   useEffect(() => {
-    if (mode !== "edit") return;
+    if (!editing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select")) return;
+      if (viewerCovered() || target?.closest("input, textarea, select")) return;
       if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
         event.preventDefault();
         removeAnnotation(selectedId);
@@ -566,7 +663,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mode, removeAnnotation, selectedId]);
+  }, [editing, removeAnnotation, selectedId]);
 
   const renderOverlay =
     doc.annotations.length > 0 || mode === "edit"
@@ -579,7 +676,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
             tool={tool}
             style={toolStyles[tool]}
             selectedId={selectedId}
-            readOnly={mode !== "edit"}
+            readOnly={!editing}
             onSelect={setSelectedId}
             onAdd={addAnnotation}
             onChange={changeAnnotation}
@@ -646,7 +743,13 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
   useEffect(() => {
     if (mode === "organize") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "f" &&
+        !viewerCovered()
+      ) {
         event.preventDefault();
         setSearchOpen(true);
         setSearchFocus((value) => value + 1);
@@ -656,30 +759,65 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode]);
 
+  // Full screen: Ctrl/Cmd+Shift+F starts it, Esc ends it, and the arrow keys turn the pages.
+  useEffect(() => {
+    if (mode === "organize") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (viewerCovered() || event.defaultPrevented) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        onFullscreenChange(!fullscreen);
+        return;
+      }
+      if (!fullscreen || event.ctrlKey || event.metaKey || event.altKey) return;
+      if ((event.target as HTMLElement | null)?.closest("input, textarea, select, button")) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onFullscreenChange(false);
+        return;
+      }
+      const forward = event.key === " " ? !event.shiftKey : event.key !== "ArrowLeft";
+      if (!["ArrowRight", "ArrowLeft", "PageDown", "PageUp", " "].includes(event.key)) return;
+      event.preventDefault();
+      const delta = forward && event.key !== "PageUp" ? columns : -columns;
+      goToPage(Math.min(pdf.numPages, Math.max(1, currentPage + delta)));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [columns, currentPage, fullscreen, goToPage, mode, onFullscreenChange, pdf]);
+
+  const showBars = mode === "organize" || (!barsHidden && !fullscreen);
+
   return (
     <section className="viewer">
-      <ViewerToolbar
-        mode={mode}
-        onModeChange={(next) => void changeMode(next)}
-        canUndo={actions.canUndo}
-        canRedo={actions.canRedo}
-        dirty={doc.dirty}
-        busy={actions.busy}
-        onUndo={actions.undo}
-        onRedo={actions.redo}
-        onSave={() => void actions.saveAs()}
-        pageNumber={currentPage}
-        pageCount={pdf.numPages}
-        zoom={zoom}
-        sidebarOpen={sidebar !== null}
-        onToggleSidebar={() => setSidebar((value) => (value ? null : "pages"))}
-        onGoToPage={goToPage}
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onResetZoom={resetZoom}
-        onFitWidth={fitWidth}
-        onRotate={rotate}
-      />
+      {showBars && (
+        <ViewerToolbar
+          mode={mode}
+          onModeChange={(next) => void changeMode(next)}
+          canUndo={actions.canUndo}
+          canRedo={actions.canRedo}
+          dirty={doc.dirty}
+          busy={actions.busy}
+          onUndo={actions.undo}
+          onRedo={actions.redo}
+          onSave={() => void actions.saveAs()}
+          pageNumber={currentPage}
+          pageCount={pdf.numPages}
+          zoom={zoom}
+          sidebarOpen={sidebar !== null}
+          onToggleSidebar={() => setSidebar((value) => (value ? null : "pages"))}
+          onGoToPage={goToPage}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onResetZoom={resetZoom}
+          onFitWidth={fitWidth}
+          onRotate={rotate}
+          searchOpen={searchOpen}
+          onToggleSearch={() => setSearchOpen((value) => !value)}
+          pageStep={columns}
+          onHide={mode === "view" ? toggleBars : undefined}
+        />
+      )}
 
       {mode === "organize" ? (
         <OrganizeView
@@ -690,7 +828,7 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
         />
       ) : (
         <>
-          {mode === "edit" && (
+          {mode === "edit" && showBars && (
             <EditToolbar
               tool={tool}
               style={toolbarStyle}
@@ -701,12 +839,11 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
               onStyleChange={changeToolStyle}
               onTextCase={changeTextCase}
               onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
-              collapsed={ribbonCollapsed}
-              onToggleCollapsed={toggleRibbon}
+              onHide={toggleBars}
             />
           )}
           <div className="viewer-body">
-            {sidebar && (
+            {sidebar && !fullscreen && (
               <aside className="viewer-sidebar">
                 <div className="thumbnail-list">
                   {pageNumbers.map((pageNumber) => (
@@ -728,11 +865,26 @@ function LoadedViewer({ pdf, doc, actions, mode, onModeChange }: LoadedViewerPro
               pdf={pdf}
               open={searchOpen}
               focusSignal={searchFocus}
-              onOpen={() => setSearchOpen(true)}
-              onClose={() => setSearchOpen(false)}
+              onClose={closeSearch}
               onResults={onSearchResults}
             />
-            <div className="page-scroller" ref={scrollRef}>
+            {barsHidden && !fullscreen && (
+              <button
+                className="bars-handle"
+                aria-label="Show the toolbar"
+                aria-expanded={false}
+                onClick={toggleBars}
+              >
+                <ChevronDown size={14} />
+              </button>
+            )}
+            <ViewDock
+              book={book}
+              fullscreen={fullscreen}
+              onToggleBook={() => onBookChange(!book)}
+              onToggleFullscreen={() => onFullscreenChange(!fullscreen)}
+            />
+            <div className={`page-scroller${book ? " is-book" : ""}`} ref={scrollRef}>
               {pageNumbers.map((pageNumber) => (
                 <PageView
                   key={pageNumber}

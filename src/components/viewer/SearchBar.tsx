@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
+import { clampSearchSize, loadSearchSize, saveSearchSize } from "../../lib/searchSize";
 import { buildPageIndex, searchPage } from "../../lib/textSearch";
 import type { PageTextIndex, SearchHit, SearchTextItem } from "../../lib/textSearch";
 
@@ -25,25 +26,17 @@ interface SearchBarProps {
   open: boolean;
   /** Increases each time Ctrl/Cmd+F is pressed, to focus and select the query again. */
   focusSignal: number;
-  onOpen: () => void;
   onClose: () => void;
   /** All matches so far, and the one to show (or -1). */
   onResults: (hits: SearchHit[], active: number) => void;
 }
 
 /**
- * Floating search in the top-right corner of the viewer: a small button that fades when idle,
- * opening into a search field with a list of matches (page, line and the text around each).
+ * Search box in the top-right corner of the viewer, opened from the toolbar or with Ctrl/Cmd+F:
+ * a search field with a list of matches (page, line and the text around each).
  * Choosing a match goes to its page and highlights it.
  */
-export default function SearchBar({
-  pdf,
-  open,
-  focusSignal,
-  onOpen,
-  onClose,
-  onResults,
-}: SearchBarProps) {
+export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const indexes = useRef(new Map<number, PageTextIndex>());
@@ -52,24 +45,47 @@ export default function SearchBar({
   const [active, setActive] = useState(-1);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [listOpen, setListOpen] = useState(true);
-  // The closed button shows while the pointer moves or the page scrolls, then fades away.
-  const [awake, setAwake] = useState(true);
+
+  // A click anywhere else puts the search away; the words stay for the next time.
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (open) return;
-    let timer = window.setTimeout(() => setAwake(false), 2500);
-    const wake = () => {
-      setAwake(true);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setAwake(false), 2500);
+    if (!open) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target as Element;
+      // The toolbar's search button closes the box itself.
+      if (!boxRef.current?.contains(target) && !target.closest(".search-toggle")) onClose();
     };
-    window.addEventListener("pointermove", wake, { passive: true });
-    window.addEventListener("scroll", wake, { passive: true, capture: true });
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointermove", wake);
-      window.removeEventListener("scroll", wake, { capture: true });
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [open, onClose]);
+
+  // The box hangs from the top-right corner, so it is resized from the bottom-left one.
+  const [size, setSize] = useState(loadSearchSize);
+  const startResize = (event: PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const { clientX, clientY, pointerId } = event;
+    const start = { width: boxRef.current?.offsetWidth ?? size.width, list: size.list };
+    const listHeight = listRef.current?.offsetHeight ?? null;
+    let next = size;
+    const onMove = (move: globalThis.PointerEvent) => {
+      next = clampSearchSize({
+        width: start.width + clientX - move.clientX,
+        list: listHeight === null ? start.list : listHeight + move.clientY - clientY,
+      });
+      setSize(next);
     };
-  }, [open]);
+    const onEnd = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onEnd);
+      handle.removeEventListener("pointercancel", onEnd);
+      saveSearchSize(next);
+    };
+    handle.setPointerCapture(pointerId);
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onEnd);
+  };
 
   // Text is read once per page and document.
   useEffect(() => {
@@ -174,23 +190,14 @@ export default function SearchBar({
             new Set(hits.map((hit) => hit.page)).size
           } ${new Set(hits.map((hit) => hit.page)).size === 1 ? "page" : "pages"}`;
 
-  if (!open) {
-    return (
-      <button
-        className={`search-fab${awake ? " is-awake" : ""}`}
-        aria-label="Search this PDF"
-        data-shortcut="Mod+F"
-        onClick={onOpen}
-      >
-        <Search size={18} />
-      </button>
-    );
-  }
+  if (!open) return null;
 
   return (
     <div
+      ref={boxRef}
       className="search-popover"
       role="search"
+      style={{ width: size.width }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -199,7 +206,7 @@ export default function SearchBar({
       }}
     >
       <div className="search-row">
-        <Search size={16} aria-hidden="true" />
+        <Search size={14} aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
@@ -223,7 +230,7 @@ export default function SearchBar({
           disabled={total === 0}
           onClick={() => step(-1)}
         >
-          <ChevronUp size={16} />
+          <ChevronUp size={14} />
         </button>
         <button
           className="tool-button"
@@ -232,7 +239,7 @@ export default function SearchBar({
           disabled={total === 0}
           onClick={() => step(1)}
         >
-          <ChevronDown size={16} />
+          <ChevronDown size={14} />
         </button>
         <button
           className="tool-button"
@@ -240,7 +247,7 @@ export default function SearchBar({
           data-shortcut="Esc"
           onClick={onClose}
         >
-          <X size={16} />
+          <X size={14} />
         </button>
       </div>
 
@@ -254,7 +261,7 @@ export default function SearchBar({
       </div>
 
       {listOpen && listed.length > 0 && (
-        <ol className="search-hits" ref={listRef}>
+        <ol className="search-hits" ref={listRef} style={{ maxHeight: size.list }}>
           {listed.map((hit, index) => (
             <li key={`${hit.page}-${hit.start}`}>
               <button
@@ -282,6 +289,12 @@ export default function SearchBar({
           )}
         </ol>
       )}
+      <span
+        className="search-resize"
+        data-tip="Drag to resize"
+        aria-hidden="true"
+        onPointerDown={startResize}
+      />
     </div>
   );
 }

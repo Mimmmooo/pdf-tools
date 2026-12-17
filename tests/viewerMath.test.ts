@@ -1,8 +1,10 @@
+import { clampSearchSize } from "../src/lib/searchSize";
 import { describe, expect, it } from "vitest";
-import { visiblePageRange } from "../src/lib/pageWindow";
+import { bookOffsets, visiblePageRange } from "../src/lib/pageWindow";
 import {
   anchoredScroll,
   clampZoom,
+  fitViewZoom,
   fitWidthZoom,
   formatZoom,
   nextRotation,
@@ -91,5 +93,33 @@ describe("pinch zoom helpers", () => {
     // Point 600px into the content, pointer 200px from the edge, zoom doubles.
     expect(anchoredScroll(600, 200, 2)).toBe(1000);
     expect(anchoredScroll(100, 300, 0.5)).toBe(0);
+  });
+});
+
+describe("book view", () => {
+  it("fits one page or two pages into the window", () => {
+    const page = { width: 600, height: 800 };
+    expect(fitViewZoom({ width: 2000, height: 832 }, page, 1)).toBe(1);
+    expect(fitViewZoom({ width: 2000, height: 832 }, page, 2)).toBe(1);
+    expect(fitViewZoom({ width: 662, height: 2000 }, page, 2)).toBeCloseTo(0.5);
+  });
+  it("gives both pages of a row the same place, whatever their height", () => {
+    const rows = bookOffsets([
+      { top: 0, bottom: 100 },
+      { top: 20, bottom: 80 },
+      { top: 120, bottom: 220 },
+    ]);
+    expect(rows).toEqual([
+      { top: 0, bottom: 100 },
+      { top: 0, bottom: 100 },
+      { top: 120, bottom: 220 },
+    ]);
+  });
+});
+
+describe("search box size", () => {
+  it("keeps a usable size", () => {
+    expect(clampSearchSize({ width: 10, list: 5000 })).toEqual({ width: 260, list: 700 });
+    expect(clampSearchSize({})).toEqual({ width: 320, list: 240 });
   });
 });

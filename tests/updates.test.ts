@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import packageJson from "../package.json";
-import { compareVersions, newerReleases, parseChangelog } from "../src/lib/changelog";
+import { compareVersions, newerReleases, parseChangelog, releasesFor } from "../src/lib/changelog";
 import * as platform from "../src/lib/platform";
 import { formatLastCheck, isCheckDue } from "../src/lib/updates";
 import { usePreferencesStore } from "../src/store/preferencesStore";
@@ -50,6 +50,16 @@ describe("changelog", () => {
   it("compares versions by number, not by letter", () => {
     expect(compareVersions("0.10.0", "0.9.0")).toBeGreaterThan(0);
     expect(newerReleases(parseChangelog(text), "0.9.0").map((r) => r.version)).toEqual(["0.10.0"]);
+  });
+  it("leaves out versions that were made for other systems", () => {
+    const releases = parseChangelog(
+      "## 1.0.2 (2027-01-02) [Windows, linux]\n- A\n## 1.0.1 [macOS]\n- B\n## 1.0.0\n- C\n",
+    );
+    expect(releases[0]).toMatchObject({ date: "2027-01-02", systems: ["Windows", "Linux"] });
+    const versions = (system: "macOS" | "Linux") =>
+      releasesFor(releases, system).map((release) => release.version);
+    expect(versions("macOS")).toEqual(["1.0.1", "1.0.0"]);
+    expect(versions("Linux")).toEqual(["1.0.2", "1.0.0"]);
   });
   it("has an entry for the current version, newest first", () => {
     const releases = parseChangelog(readFileSync("CHANGELOG.md", "utf8"));

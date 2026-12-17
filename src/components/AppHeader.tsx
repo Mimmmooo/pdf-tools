@@ -7,12 +7,14 @@ import type { SettingsSection } from "./settings/sections";
 interface AppHeaderProps {
   dark: boolean;
   /** Which screen is showing. */
-  view: "documents" | "convert" | "create";
+  view: "home" | "documents" | "convert" | "create";
   onToggleTheme: () => void;
   onOpen: () => void;
   onConvert: () => void;
   onCreate: () => void;
   onShowDocuments: () => void;
+  /** Show the start screen; open PDFs stay open in their tabs. */
+  onHome: () => void;
   /** Close a tab; asks first when it has unsaved changes. */
   onRequestClose: (id: string) => void;
   updateVersion: string | null;
@@ -28,6 +30,7 @@ export default function AppHeader({
   onConvert,
   onCreate,
   onShowDocuments,
+  onHome,
   onRequestClose,
   updateVersion,
   onOpenSettings,
@@ -37,11 +40,32 @@ export default function AppHeader({
   const activeId = useDocumentStore((state) => state.activeId);
   const setActive = useDocumentStore((state) => state.setActive);
 
+  const themeAndHelp = (
+    <>
+      <button
+        className="icon-button"
+        aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+        aria-pressed={dark}
+        onClick={onToggleTheme}
+      >
+        {dark ? <Sun size={18} /> : <Moon size={18} />}
+      </button>
+      <HelpMenu
+        updateVersion={updateVersion}
+        onOpenSettings={onOpenSettings}
+        onCheckUpdates={onCheckUpdates}
+      />
+    </>
+  );
+
+  // The start screen has its own Open, Create and Convert buttons.
+  const home = view === "home";
+  if (home && documents.length === 0) return <div className="home-corner">{themeAndHelp}</div>;
+
   return (
     <header className="app-header">
-      <button className="brand" onClick={onShowDocuments} aria-label="PDF Studio home">
+      <button className="brand" onClick={onHome} aria-label="Home screen">
         <Logo size={30} />
-        <span>PDF Studio</span>
       </button>
 
       <nav className="tabs" aria-label="Open documents">
@@ -74,40 +98,32 @@ export default function AppHeader({
       </nav>
 
       <div className="header-actions">
-        <button
-          className={`icon-button${view === "create" ? " is-active" : ""}`}
-          aria-label="Create a PDF"
-          aria-pressed={view === "create"}
-          onClick={onCreate}
-        >
-          <FilePlus2 size={18} />
-        </button>
-        <button
-          className={`icon-button${view === "convert" ? " is-active" : ""}`}
-          aria-label="Convert files"
-          aria-pressed={view === "convert"}
-          onClick={onConvert}
-        >
-          <ArrowRightLeft size={18} />
-        </button>
-        {documents.length > 0 && (
-          <button className="icon-button" aria-label="Open a PDF" onClick={onOpen}>
-            <FolderOpen size={18} />
-          </button>
+        {!home && (
+          <>
+            <button
+              className={`icon-button${view === "create" ? " is-active" : ""}`}
+              aria-label="Create a PDF"
+              aria-pressed={view === "create"}
+              onClick={onCreate}
+            >
+              <FilePlus2 size={18} />
+            </button>
+            <button
+              className={`icon-button${view === "convert" ? " is-active" : ""}`}
+              aria-label="Convert files"
+              aria-pressed={view === "convert"}
+              onClick={onConvert}
+            >
+              <ArrowRightLeft size={18} />
+            </button>
+            {documents.length > 0 && (
+              <button className="icon-button" aria-label="Open a PDF" onClick={onOpen}>
+                <FolderOpen size={18} />
+              </button>
+            )}
+          </>
         )}
-        <button
-          className="icon-button"
-          aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-          aria-pressed={dark}
-          onClick={onToggleTheme}
-        >
-          {dark ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-        <HelpMenu
-          updateVersion={updateVersion}
-          onOpenSettings={onOpenSettings}
-          onCheckUpdates={onCheckUpdates}
-        />
+        {themeAndHelp}
       </div>
     </header>
   );
