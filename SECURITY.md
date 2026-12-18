@@ -45,17 +45,3 @@ version of PDF Studio. You will get an answer as soon as possible.
 - Third-party dependencies must use a permissive licence and be listed in
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## The self-hosted Mac runner
-
-macOS CI and release jobs run on the owner's Mac. Because this repository is public, anyone can
-open a pull request, and a pull request can change the workflow files it runs. To keep other
-people's code off that Mac:
-
-1. **Settings → Actions → General → "Approval for running fork pull request workflows from
-   contributors"**: choose **Require approval for all external contributors**. Before
-   approving, check that the pull request does not change anything under `.github/`.
-2. Only approve workflow runs from people you trust.
-3. Keep the runner as a normal user account (not an administrator) and stop it when it is not
-   needed.
-
-Workflows give their token read-only access except where a job must publish a release.
