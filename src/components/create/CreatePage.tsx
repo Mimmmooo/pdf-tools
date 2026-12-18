@@ -40,6 +40,8 @@ import ConverterNote from "../convert/ConverterNote";
 import { message, useTask } from "../convert/useTask";
 import { selectConverterReady, useConverterStore } from "../../store/converterStore";
 import { DEFAULT_STAMP } from "../../lib/pdf/pdfCreate";
+import { darkPageEdges } from "../../lib/pdf/pageShades";
+import { parsePageRanges } from "../../lib/pdf/pdfPageRanges";
 import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
 import DocumentEditor from "./DocumentEditor";
 import { loadAnnotationFonts } from "../../lib/systemFonts";
@@ -519,6 +521,21 @@ function StampWorkspace({
   };
   const nothing = !numbers && !header.trim() && !footer.trim() && !watermark.trim();
 
+  /** The options, with the pages whose edges are dark (where dark text would not show). */
+  const withShades = async (bytes: Uint8Array): Promise<StampOptions> => {
+    if (!numbers && !header.trim() && !footer.trim()) return options;
+    try {
+      const chosen = (count: number) =>
+        pages.trim()
+          ? parsePageRanges(pages, count)
+          : Array.from({ length: count }, (_, index) => index + 1);
+      return { ...options, darkEdges: await darkPageEdges(bytes, chosen, options.margin + 16) };
+    } catch {
+      // The plain colour is still right on ordinary white pages.
+      return options;
+    }
+  };
+
   const apply = () =>
     task.run(async () => {
       if (!current) throw new Error("Choose a PDF first.");
@@ -532,11 +549,18 @@ function StampWorkspace({
                 await loadAnnotationFonts(activeDocument.annotations),
               )
             : activeDocument.bytes;
-        applyEdit(activeDocument.id, await runPdfOperation("stampPages", base, options));
+        applyEdit(
+          activeDocument.id,
+          await runPdfOperation("stampPages", base, await withShades(base)),
+        );
         onShowDocument();
         return "";
       }
-      const bytes = await runPdfOperation("stampPages", current.bytes, options);
+      const bytes = await runPdfOperation(
+        "stampPages",
+        current.bytes,
+        await withShades(current.bytes),
+      );
       onOpenPdfs([{ name: `${baseName(current.name)} (numbered).pdf`, path: null, bytes }]);
       return "";
     });

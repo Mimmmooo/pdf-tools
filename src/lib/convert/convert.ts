@@ -1,14 +1,15 @@
 import { officeConvert } from "../platform";
-import { blocksToDocx, blocksToPdf, docxToBlocks, rowsToXlsx, textToBlocks } from "./basicOffice";
+import { blocksToDocx, blocksToOdt, blocksToPdf, docxToBlocks, textToBlocks } from "./basicOffice";
 import { baseName, extensionOf, inputKind, pageFileName } from "./formats";
 import type { FromPdfFormat } from "./formats";
 import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
 import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
 import { readPagesForWord } from "./pdfToWord";
+import { fixPdfImport } from "./docxExact";
 import { setDocxPageColor } from "./docxPageColor";
 import { buildWordHtml, documentBackground } from "./wordLayout";
-import { toBlocks, toCsv, toHtml, toMarkdown, toPlainText, toRows } from "./textLayout";
+import { toBlocks, toHtml, toMarkdown, toPlainText } from "./textLayout";
 
 export interface OutputFile {
   name: string;
@@ -67,7 +68,7 @@ export async function convertFromPdf(
   options: {
     dpi: number;
     wordLayout?: WordLayout;
-    /** Make Word and Excel files without LibreOffice. */
+    /** Make Word files without LibreOffice. */
     basic?: boolean;
   },
   progress: Progress = () => undefined,
@@ -80,7 +81,12 @@ export async function convertFromPdf(
         progress("Reading the text…");
         const blocks = toBlocks(await extractTextLines(bytes));
         if (blocks.length === 0) throw new Error("This PDF has no text to put in a document.");
-        return [{ name: `${base}.docx`, bytes: await blocksToDocx(blocks) }];
+        return [
+          {
+            name: `${base}.${format}`,
+            bytes: format === "odt" ? await blocksToOdt(blocks) : await blocksToDocx(blocks),
+          },
+        ];
       }
       if (options.wordLayout !== "exact") {
         const pages = await readPagesForWord(bytes, (done, total) =>
@@ -97,23 +103,18 @@ export async function convertFromPdf(
         return [{ name: `${base}.${format}`, bytes: document }];
       }
       progress("Converting with LibreOffice…");
-      return [
-        { name: `${base}.${format}`, bytes: await officeConvert(bytes, `${base}.pdf`, format) },
-      ];
+      {
+        const document = await officeConvert(bytes, `${base}.pdf`, format);
+        return [{ name: `${base}.${format}`, bytes: await fixPdfImport(document) }];
+      }
     case "pptx":
       progress("Converting with LibreOffice…");
       return [
-        { name: `${base}.${format}`, bytes: await officeConvert(bytes, `${base}.pdf`, format) },
+        {
+          name: `${base}.${format}`,
+          bytes: await fixPdfImport(await officeConvert(bytes, `${base}.pdf`, format)),
+        },
       ];
-    case "xlsx": {
-      progress("Reading the text…");
-      const rows = toRows(await extractTextLines(bytes));
-      if (rows.length === 0) throw new Error("This PDF has no text to put in a spreadsheet.");
-      progress("Creating the spreadsheet…");
-      if (options.basic) return [{ name: `${base}.xlsx`, bytes: await rowsToXlsx(rows) }];
-      const csv = encode(toCsv(rows));
-      return [{ name: `${base}.xlsx`, bytes: await officeConvert(csv, `${base}.csv`, "xlsx") }];
-    }
     case "png":
     case "jpg": {
       const images = await renderPagesToImages(bytes, format, options.dpi, (done, total) =>

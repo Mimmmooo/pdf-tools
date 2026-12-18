@@ -4,6 +4,30 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.10.0 (2026-12-18)
+
+- A simpler Convert screen: choose **From** and **To** in two lists, and add your file right
+  below.
+- PDF to Excel is gone. It only worked for the simplest tables.
+- PDF to Word keeps much more of the original: highlights, shaded table cells, nested and
+  numbered lists, tables whose text wraps, superscript and subscript, headers, footers and page
+  numbers, and page breaks where the PDF has them.
+- PDF to Word with **Exact layout** no longer hides text behind coloured areas or shifts it down
+  the page.
+- Bullets and ticks from Word files (•, ▪, ✓, ➢) no longer go missing in Word, OpenDocument and
+  PowerPoint files made from a PDF.
+- Bangla and other Indian scripts come out as real words when a PDF is converted to text, Word or
+  HTML, and are found by search.
+- PDF to text, Markdown and HTML keep lists, tables and headings, and drop repeated page headers
+  and footers.
+- Photos taken sideways on a phone are no longer turned when made into a PDF.
+- PDF to OpenDocument without LibreOffice makes a real .odt file.
+- Edited text keeps its exact colour: black text no longer turns grey.
+- Page numbers, headers and footers are light on dark pages, so they can be read.
+- **Write a document** starts empty, ready to type the title.
+- Password-protected PDFs open for reading and search; **Edit** and **Organize** say why they are
+  not available, instead of losing your changes when you save.
+
 ## 0.9.2 (2026-12-18)
 
 - The name of a button near the edge of the window is no longer cut off.

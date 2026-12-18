@@ -1,5 +1,8 @@
+import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import { loadPdf } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
+import { ActualTextReader, applyActualTexts, needsActualText } from "./actualText";
+import type { ActualTextSource } from "./actualText";
 import { imageKind } from "./imagesToPdf";
 import type { PdfImage } from "./imagesToPdf";
 import { groupLines } from "./textLayout";
@@ -11,11 +14,12 @@ export async function extractTextLines(
   onProgress?: (done: number, total: number) => void,
 ): Promise<TextLine[][]> {
   const loaded = await loadPdf(bytes);
+  const actualTexts = new ActualTextReader(bytes);
   try {
     const pages: TextLine[][] = [];
     for (let number = 1; number <= loaded.pdf.numPages; number += 1) {
       const page = await loaded.pdf.getPage(number);
-      const content = await page.getTextContent();
+      const content = await readTextContent(page, number - 1, actualTexts);
       const pieces: TextPiece[] = [];
       for (const item of content.items) {
         if (!("str" in item) || !item.str) continue;
@@ -115,4 +119,19 @@ export async function toPdfImage(bytes: Uint8Array): Promise<PdfImage> {
   context.drawImage(bitmap, 0, 0);
   bitmap.close();
   return { bytes: await canvasToBytes(canvas, "image/png", 1), kind: "png" };
+}
+
+/**
+ * A page's text as pdf.js reads it, with the real letters of complex scripts (from /ActualText)
+ * where pdf.js would give the glyphs in drawing order.
+ */
+export async function readTextContent(
+  page: PDFPageProxy,
+  index: number,
+  actualTexts: ActualTextSource,
+): Promise<TextContent> {
+  const content = await page.getTextContent();
+  if (!content.items.some((item) => "str" in item && needsActualText(item.str))) return content;
+  const marked = await page.getTextContent({ includeMarkedContent: true });
+  return { ...marked, items: applyActualTexts(marked.items, await actualTexts.page(index)) };
 }

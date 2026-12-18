@@ -93,7 +93,7 @@ export const cancelConverterInstall = (): Promise<void> => invoke("cancel_conver
 /** Delete the converter that was downloaded in the app. */
 export const removeConverter = (): Promise<void> => invoke("remove_converter");
 
-/** Convert a document with LibreOffice: "pdf", "docx", "odt", "pptx", or "xlsx" (from CSV). */
+/** Convert a document with LibreOffice: "pdf", "docx", "odt", or "pptx". */
 export async function officeConvert(
   bytes: Uint8Array,
   name: string,

@@ -12,7 +12,6 @@ const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PACKAGE = "http://schemas.openxmlformats.org/package/2006";
 const WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const SHEET = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 /** Text for XML, without the control characters that XML files may not contain. */
 const escapeXml = (text: string) =>
@@ -73,43 +72,50 @@ export function blocksToDocx(blocks: TextBlock[]): Promise<Uint8Array> {
   });
 }
 
-/** "A", "B", … "Z", "AA" for a column counted from 0. */
-export function columnName(index: number): string {
-  let name = "";
-  for (let rest = index + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) {
-    name = String.fromCharCode(65 + ((rest - 1) % 26)) + name;
-  }
-  return name;
-}
+const ODF = {
+  office: "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+  style: "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+  text: "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+  fo: "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
+  manifest: "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0",
+};
 
-/** Numbers that lose nothing as numbers: "007" and long card numbers stay text. */
-const PLAIN_NUMBER = /^-?(0|[1-9]\d{0,14})(\.\d{1,10})?$/;
-
-/** A spreadsheet with one sheet. */
-export function rowsToXlsx(rows: string[][]): Promise<Uint8Array> {
-  const data = rows
-    .map((cells, rowIndex) => {
-      const row = cells
-        .map((value, column) => {
-          const reference = `${columnName(column)}${rowIndex + 1}`;
-          return PLAIN_NUMBER.test(value)
-            ? `<c r="${reference}"><v>${value}</v></c>`
-            : `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`;
-        })
-        .join("");
-      return `<row r="${rowIndex + 1}">${row}</row>`;
+/** An OpenDocument text (.odt) with headings and paragraphs. */
+export function blocksToOdt(blocks: TextBlock[]): Promise<Uint8Array> {
+  const body = blocks
+    .map(({ text, level, newPage }) => {
+      const content = escapeXml(text);
+      if (level > 0) {
+        const style = newPage ? `Heading_${level}_Break` : `Heading_${level}`;
+        return `<text:h text:style-name="${style}" text:outline-level="${level}">${content}</text:h>`;
+      }
+      return `<text:p text:style-name="${newPage ? "Body_Break" : "Body"}">${content}</text:p>`;
     })
     .join("");
-  return zip({
-    "[Content_Types].xml": contentTypes([
-      ["/xl/workbook.xml", "spreadsheetml.sheet.main"],
-      ["/xl/worksheets/sheet1.xml", "spreadsheetml.worksheet"],
-    ]),
-    "_rels/.rels": relationships([["officeDocument", "xl/workbook.xml"]]),
-    "xl/_rels/workbook.xml.rels": relationships([["worksheet", "worksheets/sheet1.xml"]]),
-    "xl/workbook.xml": `${XML}<workbook xmlns="${SHEET}" xmlns:r="${OFFICE}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${SHEET}"><sheetData>${data}</sheetData></worksheet>`,
-  });
+  const heading = (level: number, size: number) =>
+    `<style:style style:name="Heading_${level}" style:display-name="Heading ${level}" style:family="paragraph" style:parent-style-name="Body" style:next-style-name="Body" style:default-outline-level="${level}"><style:paragraph-properties fo:margin-top="0.42cm" fo:margin-bottom="0.14cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="${size}pt" fo:font-weight="bold"/></style:style>`;
+  const breaks = ["Body", "Heading_1", "Heading_2", "Heading_3"]
+    .map(
+      (name) =>
+        `<style:style style:name="${name === "Body" ? "Body_Break" : `${name}_Break`}" style:family="paragraph" style:parent-style-name="${name}"><style:paragraph-properties fo:break-before="page"/></style:style>`,
+    )
+    .join("");
+  const archive = new JSZip();
+  // The type marker comes first and uncompressed, so the file is recognised.
+  archive.file("mimetype", "application/vnd.oasis.opendocument.text", { compression: "STORE" });
+  archive.file(
+    "META-INF/manifest.xml",
+    `${XML}<manifest:manifest xmlns:manifest="${ODF.manifest}" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>`,
+  );
+  archive.file(
+    "styles.xml",
+    `${XML}<office:document-styles xmlns:office="${ODF.office}" xmlns:style="${ODF.style}" xmlns:text="${ODF.text}" xmlns:fo="${ODF.fo}" office:version="1.2"><office:styles><style:default-style style:family="paragraph"><style:text-properties style:font-name="Calibri" fo:font-family="Calibri, Carlito, sans-serif" fo:font-size="11pt"/></style:default-style><style:style style:name="Body" style:display-name="Body" style:family="paragraph"><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.25cm" fo:line-height="110%"/></style:style>${heading(1, 16)}${heading(2, 13)}${heading(3, 12)}</office:styles><office:automatic-styles><style:page-layout style:name="Page"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2.54cm" fo:margin-bottom="2.54cm" fo:margin-left="2.54cm" fo:margin-right="2.54cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Page"/></office:master-styles></office:document-styles>`,
+  );
+  archive.file(
+    "content.xml",
+    `${XML}<office:document-content xmlns:office="${ODF.office}" xmlns:style="${ODF.style}" xmlns:text="${ODF.text}" xmlns:fo="${ODF.fo}" office:version="1.2"><office:automatic-styles>${breaks}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`,
+  );
+  return archive.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };

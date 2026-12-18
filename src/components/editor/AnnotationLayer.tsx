@@ -31,7 +31,9 @@ import { measureText, textWidth } from "../../lib/measureText";
 import { isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
 import type { SampledColors } from "../../lib/pageColors";
 import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
+import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFPageProxy } from "../../lib/pdfjs";
+import { TextColors, textColorOps } from "../../lib/textColors";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
 import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
@@ -83,6 +85,8 @@ interface TextRun {
   font: FontFamily;
   bold: boolean;
   italic: boolean;
+  /** The colour the PDF draws the text in, when it is one plain colour. */
+  color?: string;
 }
 
 interface Editing {
@@ -102,11 +106,19 @@ interface PdfFontObject {
 
 async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
   // Building the drawing operations loads the page's fonts, which carry their real names.
-  await page.getOperatorList().catch(() => undefined);
+  const operators = await page.getOperatorList().catch(() => undefined);
+  const colors = operators
+    ? TextColors.fromOperators(
+        operators.fnArray,
+        operators.argsArray,
+        textColorOps(pdfjsLib.OPS as unknown as Record<string, number>),
+      )
+    : undefined;
   const content = await page.getTextContent();
   const runs: TextRun[] = [];
   for (const item of content.items) {
     if (!("str" in item) || !item.str.trim()) continue;
+    const color = colors?.colorOf(item.str);
     const [a, b, c, d, e, f] = item.transform as number[];
     // Only upright, unmirrored text can be replaced in place.
     if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue;
@@ -135,6 +147,7 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
       font: detected.family,
       bold: detected.bold,
       italic: detected.italic,
+      color,
     });
   }
   return runs;
@@ -484,7 +497,7 @@ export default function AnnotationLayer({
           startEditing(
             {
               ...base,
-              color: colors?.text ?? "#000000",
+              color: run.color ?? colors?.text ?? "#000000",
               background: colors?.background ?? "#ffffff",
               coverImage: colors?.image,
               fitWidth: run.width,

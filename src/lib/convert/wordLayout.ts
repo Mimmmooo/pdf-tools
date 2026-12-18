@@ -4,6 +4,8 @@
  * Pure functions: the pdf.js side is in pdfToWord.ts.
  */
 
+import { baselineTolerance, byLineOrder, mainSize } from "./textLayout";
+
 /** A run of text with its style, in PDF units (y from the bottom, baseline). */
 export interface StyledPiece {
   text: string;
@@ -18,6 +20,10 @@ export interface StyledPiece {
   strike?: boolean;
   /** Text colour as #rrggbb. */
   color?: string;
+  /** Colour of a box drawn behind the text, such as a highlight (#rrggbb). */
+  background?: string;
+  /** Small text raised above or lowered below the line. */
+  script?: "super" | "sub";
 }
 
 export interface PageImage {
@@ -59,6 +65,9 @@ export interface Run {
   underline?: boolean;
   strike?: boolean;
   color?: string;
+  /** Highlight or shading behind the text (#rrggbb). */
+  background?: string;
+  script?: "super" | "sub";
 }
 
 /**
@@ -68,17 +77,28 @@ export interface Run {
  */
 export function markDecorations(pieces: StyledPiece[], rules: PageFill[]) {
   if (rules.length === 0) return;
-  for (const piece of pieces) {
-    if (!piece.text.trim() || piece.width <= 0) continue;
-    const size = piece.size;
-    for (const rule of rules) {
-      if (rule.height > Math.max(2.5, size * 0.15)) continue;
-      const overlap =
-        Math.min(piece.x + piece.width, rule.x + rule.width) - Math.max(piece.x, rule.x);
-      if (overlap < piece.width * 0.6) continue;
-      const offset = rule.y + rule.height / 2 - piece.y;
-      if (offset >= -size * 0.4 && offset <= size * 0.05) piece.underline = true;
-      else if (offset >= size * 0.15 && offset <= size * 0.45) piece.strike = true;
+  const words = pieces.filter((piece) => piece.text.trim() && piece.width > 0);
+  for (const rule of rules) {
+    const offsetOf = (piece: StyledPiece) => rule.y + rule.height / 2 - piece.y;
+    const overlapOf = (piece: StyledPiece) =>
+      Math.min(piece.x + piece.width, rule.x + rule.width) - Math.max(piece.x, rule.x);
+    const touched = words.filter(
+      (piece) =>
+        rule.height <= Math.max(2.5, piece.size * 0.15) &&
+        overlapOf(piece) >= piece.width * 0.6 &&
+        offsetOf(piece) >= -piece.size * 0.4 &&
+        offsetOf(piece) <= piece.size * 0.45,
+    );
+    if (touched.length === 0) continue;
+    // An underline ends with its words; a line running well past them is a border or a rule.
+    const left = Math.min(...touched.map((piece) => piece.x));
+    const right = Math.max(...touched.map((piece) => piece.x + piece.width));
+    const size = Math.max(...touched.map((piece) => piece.size));
+    if (rule.x < left - size || rule.x + rule.width > right + size) continue;
+    for (const piece of touched) {
+      const offset = offsetOf(piece);
+      if (offset <= piece.size * 0.05) piece.underline = true;
+      else if (offset >= piece.size * 0.15) piece.strike = true;
     }
   }
 }
@@ -103,31 +123,55 @@ export type Block =
       spaceBefore: number;
       heading: number;
       list: "bullet" | "number" | null;
+      /** For list items: where the text starts, from the left margin. */
+      textStart?: number;
       /** Line spacing as a multiple of the font size, for paragraphs of several lines. */
       lineHeight?: number;
       /** Colour of a box drawn behind the paragraph (#rrggbb). */
       shade?: string;
     }
-  | { kind: "table"; top: number; rows: Run[][][]; widths: number[]; spaceBefore: number }
-  | { kind: "image"; top: number; image: PageImage; align: Align; spaceBefore: number };
+  | {
+      kind: "table";
+      top: number;
+      rows: Run[][][];
+      widths: number[];
+      spaceBefore: number;
+      /** Each cell's background colour (#rrggbb), if it has one. */
+      shades?: Array<Array<string | undefined>>;
+    }
+  | {
+      kind: "image";
+      top: number;
+      image: PageImage;
+      align: Align;
+      spaceBefore: number;
+      /** Pictures side by side with this one (this one included), left to right. */
+      row?: PageImage[];
+    };
 
+const MONO_FONT = /courier|mono|consol|menlo|code/i;
 const BULLET = /^\s*([•◦▪●‣·\-–*■□➢✓])\s*/;
 const NUMBERED = /^\s*(\(?\d{1,3}[.)]|[a-z][.)])\s+/i;
 
 /** Group pieces into lines (same baseline) ordered top to bottom. */
 export function groupStyledLines(pieces: StyledPiece[]): Line[] {
-  const sorted = pieces
-    .filter((piece) => piece.text.length > 0)
-    .sort((a, b) => b.y - a.y || a.x - b.x);
+  const sorted = pieces.filter((piece) => piece.text.length > 0).sort(byLineOrder);
   const lines: Line[] = [];
   for (const piece of sorted) {
-    const tolerance = Math.max(1, piece.size * 0.4);
-    const line = lines.find(
-      (candidate) =>
-        Math.abs(candidate.y - piece.y) <= tolerance &&
+    let line: Line | undefined;
+    let distance = Infinity;
+    for (const candidate of lines) {
+      const offset = Math.abs(candidate.y - piece.y);
+      if (
+        offset <= baselineTolerance(piece.size, candidate.size) &&
+        offset < distance &&
         // A piece far to the side on the same baseline in a two-column page is not this line.
-        piece.x <= candidate.right + piece.size * 6,
-    );
+        piece.x <= candidate.right + piece.size * 12
+      ) {
+        line = candidate;
+        distance = offset;
+      }
+    }
     if (line) {
       line.pieces.push(piece);
       line.size = Math.max(line.size, piece.size);
@@ -143,7 +187,20 @@ export function groupStyledLines(pieces: StyledPiece[]): Line[] {
       });
     }
   }
-  for (const line of lines) line.pieces.sort((a, b) => a.x - b.x);
+  for (const line of lines) {
+    line.pieces.sort((a, b) => a.x - b.x);
+    line.size = mainSize(line.pieces);
+    for (const [index, piece] of line.pieces.entries()) {
+      const shift = piece.y - line.y;
+      if (
+        piece.size < line.size * 0.8 &&
+        Math.abs(shift) > piece.size * 0.15 &&
+        piece.text.trim()
+      ) {
+        line.pieces[index] = { ...piece, script: shift > 0 ? "super" : "sub" };
+      }
+    }
+  }
   return lines.sort((a, b) => b.y - a.y);
 }
 
@@ -154,6 +211,8 @@ const sameStyle = (a: Run, b: StyledPiece) =>
   Boolean(a.underline) === Boolean(b.underline) &&
   Boolean(a.strike) === Boolean(b.strike) &&
   a.color === b.color &&
+  a.background === b.background &&
+  a.script === b.script &&
   Math.abs(a.size - b.size) < 0.6;
 
 /** The line's text as styled runs, with spaces where pieces are apart. */
@@ -179,6 +238,8 @@ export function lineRuns(pieces: StyledPiece[]): Run[] {
         underline: piece.underline,
         strike: piece.strike,
         color: piece.color,
+        background: piece.background,
+        script: piece.script,
       });
     }
     end = piece.x + piece.width;
@@ -215,9 +276,14 @@ const cellText = (cell: StyledPiece[]) =>
 
 /** A line that looks like a table row: a few short cells (a bulleted line is not one). */
 function rowCells(line: Line): StyledPiece[][] | null {
+  // Code lines up in columns too, but it is not a table.
+  const words = line.pieces.filter((piece) => piece.text.trim());
+  if (words.length && words.every((piece) => MONO_FONT.test(piece.font))) return null;
   const cells = lineCells(line);
   if (cells.length < 2 || cells.length > 10) return null;
   if (cells[0].length === 1 && isBulletPiece(cells[0][0])) return null;
+  // "1." or "a)" in front of text is a numbered list, not a table.
+  if (/^\(?(\d{1,3}|[a-z])[.)]$/i.test(cellText(cells[0]))) return null;
   return cells.every((cell) => cellText(cell).length <= 48) ? cells : null;
 }
 
@@ -252,6 +318,8 @@ function splitAtColumns(line: Line, columns: number[]): StyledPiece[][] | null {
 interface TableSpan {
   end: number;
   rows: StyledPiece[][][];
+  /** Left edges of the columns. */
+  columns: number[];
   /** Column widths in points. */
   widths: number[];
 }
@@ -269,24 +337,47 @@ function findTables(lines: Line[]): Map<number, TableSpan> {
       continue;
     }
     const columns = cells.map((cell) => cell[0].x);
+    const slotOf = (x: number) => {
+      let best = -1;
+      columns.forEach((left, column) => {
+        if (
+          Math.abs(x - left) < 24 &&
+          (best < 0 || Math.abs(x - left) < Math.abs(x - columns[best]))
+        ) {
+          best = column;
+        }
+      });
+      return best;
+    };
+    const tableRows: StyledPiece[][][] = [cells];
     let end = index + 1;
-    while (end < lines.length) {
+    while (end < lines.length && close(lines[end - 1], lines[end])) {
       const candidate = rows[end];
-      const aligned =
-        candidate !== null &&
-        candidate.length === cells.length &&
-        candidate.every((cell, column) => Math.abs(cell[0].x - columns[column]) < 24) &&
-        close(lines[end - 1], lines[end]);
-      if (!aligned) break;
+      if (candidate) {
+        // A row may leave cells empty, but what it has must sit in the table's columns.
+        const slots = candidate.map((cell) => slotOf(cell[0].x));
+        if (slots.some((slot, at) => slot < 0 || (at > 0 && slot <= slots[at - 1]))) break;
+        const row: StyledPiece[][] = columns.map(() => []);
+        candidate.forEach((cell, at) => (row[slots[at]] = cell));
+        tableRows.push(row);
+        end += 1;
+        continue;
+      }
+      // Text of one cell that wraps onto the next line.
+      const wrapped = lineCells(lines[end]);
+      const slot = wrapped.length === 1 ? slotOf(wrapped[0][0].x) : -1;
+      if (slot <= 0) break;
+      const cell = tableRows.at(-1)![slot];
+      const [first, ...rest] = wrapped[0];
+      cell.push(cell.length ? { ...first, text: ` ${first.text.trimStart()}` } : first, ...rest);
       end += 1;
     }
-    if (end - index < 2) {
+    if (tableRows.length < 2) {
       index += 1;
       continue;
     }
     // Header rows above (and rows below) whose cells sit too close to split on their own.
     let start = index;
-    const tableRows = rows.slice(index, end) as StyledPiece[][][];
     while (start > 0 && close(lines[start - 1], lines[start])) {
       const split = splitAtColumns(lines[start - 1], columns);
       if (!split || [...tables.values()].some((table) => table.end > start - 1)) break;
@@ -303,10 +394,21 @@ function findTables(lines: Line[]): Map<number, TableSpan> {
     const widths = columns.map((left, column) =>
       Math.max(24, (columns[column + 1] ?? right) - left),
     );
-    tables.set(start, { end, rows: tableRows, widths });
+    tables.set(start, { end, rows: tableRows, columns, widths });
     index = end;
   }
   return tables;
+}
+
+/** Where the text of a list item starts, after its bullet or number. */
+function listTextStart(line: Line, list: "bullet" | "number", glyphBullet: boolean): number {
+  const words = line.pieces.filter((piece) => piece.text.trim());
+  if (!words.length) return line.x;
+  if (glyphBullet) return words[0].x;
+  if (list === "number" && words.length > 1 && /^\(?\w{1,3}[.)]$/.test(words[0].text.trim())) {
+    return words[1].x;
+  }
+  return words[0].x + words[0].size;
 }
 
 /** Bullet glyphs: bullet characters, or a lone symbol-font or private-use character. */
@@ -331,7 +433,9 @@ function appendRuns(target: Run[], runs: Run[]) {
       last.italic === run.italic &&
       Boolean(last.underline) === Boolean(run.underline) &&
       Boolean(last.strike) === Boolean(run.strike) &&
-      last.color === run.color
+      last.color === run.color &&
+      last.background === run.background &&
+      last.script === run.script
     ) {
       if (Math.abs(last.size - run.size) < 0.6) {
         last.text += run.text;
@@ -366,29 +470,38 @@ export interface Margins {
 
 /** Page margins from where the text and pictures are, within sensible limits. */
 export function estimateMargins(pages: PageContent[]): Margins {
-  const lefts: number[] = [];
-  const rights: number[] = [];
-  const tops: number[] = [];
-  const bottoms: number[] = [];
+  // Each edge with a weight: long lines of text count more than the many short cells of a table.
+  const lefts: Array<[number, number]> = [];
+  const rights: Array<[number, number]> = [];
+  const tops: Array<[number, number]> = [];
+  const bottoms: Array<[number, number]> = [];
   for (const page of pages) {
     for (const piece of page.pieces) {
-      lefts.push(piece.x);
-      rights.push(page.width - (piece.x + piece.width));
-      tops.push(page.height - (piece.y + piece.size));
-      bottoms.push(piece.y - piece.size * 0.3);
+      const weight = piece.text.trim().length;
+      if (!weight) continue;
+      lefts.push([piece.x, weight]);
+      rights.push([page.width - (piece.x + piece.width), weight]);
+      tops.push([page.height - (piece.y + piece.size), 1]);
+      bottoms.push([piece.y - piece.size * 0.3, 1]);
     }
     for (const image of page.images) {
-      lefts.push(image.x);
-      rights.push(page.width - image.x - image.width);
-      tops.push(page.height - image.y - image.height);
-      bottoms.push(image.y);
+      lefts.push([image.x, 20]);
+      rights.push([page.width - image.x - image.width, 20]);
+      tops.push([page.height - image.y - image.height, 1]);
+      bottoms.push([image.y, 1]);
     }
   }
-  const low = (values: number[], fallback: number) => {
+  const low = (values: Array<[number, number]>, fallback: number) => {
     if (values.length === 0) return fallback;
-    const sorted = [...values].sort((a, b) => a - b);
+    const sorted = [...values].sort((a, b) => a[0] - b[0]);
+    const total = sorted.reduce((sum, [, weight]) => sum + weight, 0);
     // Ignore a few stray items (page numbers, footers) at the very edge.
-    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.02))];
+    let seen = 0;
+    for (const [value, weight] of sorted) {
+      seen += weight;
+      if (seen > total * 0.005) return value;
+    }
+    return sorted.at(-1)![0];
   };
   const clamp = (value: number) => Math.max(18, Math.min(108, value));
   return {
@@ -423,8 +536,21 @@ function alignmentOf(line: Line, page: PageContent, margins: Margins): Align {
 }
 
 /** Turn one page into blocks of flowing content, top to bottom. */
-export function buildBlocks(page: PageContent, margins: Margins, bodySize: number): Block[] {
-  const lines = groupStyledLines(page.pieces);
+export function buildBlocks(
+  page: PageContent,
+  margins: Margins,
+  bodySize: number,
+  /** The document's page colour: a page of another colour shades its text with its own. */
+  documentColor?: string,
+): Block[] {
+  const ownColor = pageBackground(page);
+  const pageShade = ownColor && ownColor !== documentColor ? ownColor : undefined;
+  // What is behind each piece: a highlight, a box, a table cell, or a page of its own colour.
+  const pieces = page.pieces.map((piece) => ({
+    ...piece,
+    background: shadeAt(page, piece.x + piece.width / 2, piece.y + piece.size * 0.3) ?? pageShade,
+  }));
+  const lines = groupStyledLines(pieces);
   const tables = findTables(lines);
   const tableLines = new Set<number>();
   for (const [start, table] of tables) {
@@ -444,12 +570,32 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
     if (table) {
       const top = line.y + line.size;
       const last = lines[table.end - 1];
+      // Cells keep the colour behind them; their text then needs no highlight of its own.
+      const shades = table.rows.map((row) => {
+        const baseline = row.flat().find((piece) => piece.text.trim());
+        return row.map((cell, column) => {
+          const word = cell.find((piece) => piece.text.trim());
+          if (word) return word.background;
+          if (!baseline) return pageShade;
+          const left = table.columns[column];
+          return shadeAt(page, left + 2, baseline.y + baseline.size * 0.3) ?? pageShade;
+        });
+      });
       blocks.push({
         kind: "table",
         top,
         spaceBefore: spaceFrom(top),
-        rows: table.rows.map((row) => row.map((cell) => lineRuns(cell))),
+        rows: table.rows.map((row, rowIndex) =>
+          row.map((cell) =>
+            lineRuns(cell).map((run) =>
+              run.background === shades[rowIndex][row.indexOf(cell)]
+                ? { ...run, background: undefined }
+                : run,
+            ),
+          ),
+        ),
         widths: table.widths,
+        ...(shades.some((row) => row.some(Boolean)) ? { shades } : {}),
       });
       previousBottom = last.y - last.size * 0.3;
       index = table.end;
@@ -530,7 +676,15 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
       paragraphLines.length > 2 &&
       paragraphLines.slice(0, -1).every((item) => item.right > page.width - margins.right - 8)
         ? "justify"
-        : alignmentOf(line, page, margins);
+        : paragraphLines.length > 1 &&
+            alignmentOf(paragraphLines.at(-1)!, page, margins) === "center" &&
+            paragraphLines.every((item) => {
+              const leftGap = item.x - margins.left;
+              const rightGap = page.width - margins.right - item.right;
+              return Math.abs(leftGap - rightGap) < Math.max(12, contentWidth * 0.04);
+            })
+          ? "center"
+          : alignmentOf(line, page, margins);
     const top = line.y + line.size;
     // Line spacing from the distance between baselines.
     let spacing: number | undefined;
@@ -541,16 +695,40 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
       const ratio = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length / size;
       if (Number.isFinite(ratio)) spacing = Math.min(3, Math.max(0.9, ratio));
     }
-    const shade = shadeAt(page, line.x + 1, line.y + line.size * 0.3);
+    // A box behind the whole paragraph, wider than its text, shades the paragraph; a colour only
+    // behind the words (a highlight) stays with them.
+    const words = paragraphLines
+      .flatMap((item) => item.pieces)
+      .filter((piece) => piece.text.trim());
+    const backgrounds = new Set(words.map((piece) => piece.background));
+    let shade: string | undefined;
+    if (backgrounds.size === 1 && words[0]?.background) {
+      const box = fillAt(page, words[0].x + 1, words[0].y + words[0].size * 0.3);
+      const right = Math.max(...paragraphLines.map((item) => item.right));
+      shade =
+        !box ||
+        box.x + box.width > right + size * 1.5 ||
+        box.x < line.x - size * 1.5 ||
+        words[0].background === pageShade
+          ? words[0].background
+          : undefined;
+    }
     blocks.push({
       kind: "paragraph",
       top,
-      runs: runs.map((run) => ({ ...run, text: run.text.replace(/\s+/g, " ") })),
+      runs: runs.map((run) => ({
+        ...run,
+        text: run.text.replace(/\s+/g, " "),
+        background: run.background === shade ? undefined : run.background,
+      })),
       align,
       indent: align === "left" ? Math.max(0, line.x - margins.left) : 0,
       spaceBefore: spaceFrom(top),
       heading,
       list,
+      ...(list
+        ? { textStart: listTextStart(paragraphLines[0], list, glyphBullet) - margins.left }
+        : {}),
       ...(spacing ? { lineHeight: spacing } : {}),
       ...(shade ? { shade } : {}),
     });
@@ -558,8 +736,27 @@ export function buildBlocks(page: PageContent, margins: Margins, bodySize: numbe
     index = next;
   }
 
-  // Pictures go between the text blocks at their height on the page.
-  for (const image of page.images) {
+  // Pictures go between the text blocks at their height on the page; pictures side by side
+  // stay side by side.
+  const rows: PageImage[][] = [];
+  for (const image of [...page.images].sort((a, b) => b.y + b.height - (a.y + a.height))) {
+    const row = rows.find((candidate) => {
+      const other = candidate[0];
+      const overlap =
+        Math.min(image.y + image.height, other.y + other.height) - Math.max(image.y, other.y);
+      return overlap > Math.min(image.height, other.height) * 0.5;
+    });
+    if (row) row.push(image);
+    else rows.push([image]);
+  }
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x);
+    const image = row[0];
+    if (row.length > 1) {
+      const top = Math.max(...row.map((item) => item.y + item.height));
+      blocks.push({ kind: "image", top, image, align: "left", spaceBefore: 6, row });
+      continue;
+    }
     const top = image.y + image.height;
     const center = image.x + image.width / 2;
     const contentCenter = margins.left + contentWidth / 2;
@@ -594,14 +791,21 @@ export function pageBackground(page: PageContent): string | undefined {
  * the page background. Paragraphs inside such a box get it as shading.
  */
 export function shadeAt(page: PageContent, x: number, y: number): string | undefined {
+  const fill = fillAt(page, x, y);
+  return fill && !isWhite(fill.color) && fill.color !== pageBackground(page)
+    ? fill.color
+    : undefined;
+}
+
+/** The topmost box (smaller than the page) under a point. */
+export function fillAt(page: PageContent, x: number, y: number): PageFill | undefined {
   const area = page.width * page.height;
-  const background = pageBackground(page);
   const fills = page.fills ?? [];
   for (let index = fills.length - 1; index >= 0; index -= 1) {
     const fill = fills[index];
     if (fill.width * fill.height >= area * 0.9) continue;
     if (x >= fill.x && x <= fill.x + fill.width && y >= fill.y && y <= fill.y + fill.height) {
-      return isWhite(fill.color) || fill.color === background ? undefined : fill.color;
+      return fill;
     }
   }
   return undefined;
@@ -653,14 +857,21 @@ const escapeHtml = (text: string) =>
 
 const pt = (value: number) => `${Math.round(value * 10) / 10}pt`;
 
-function runHtml(run: Run, base: { size: number; font: string }) {
+function runHtml(run: Run, base: { size: number; font: string; shaded?: boolean }) {
   if (!run.text) return "";
   // Spaces carry no visible style; keeping them plain avoids stray symbol-font spans.
   if (!run.text.trim()) return " ";
   let style = "";
   if (run.font !== base.font) style += `font-family:'${run.font.replace(/'/g, "")}';`;
-  if (Math.abs(run.size - base.size) >= 0.5) style += `font-size:${pt(run.size)};`;
-  if (run.color && run.color !== "#000000") style += `color:${run.color};`;
+  // Raised and lowered text is made smaller by Word itself.
+  if (Math.abs(run.size - base.size) >= 0.5 && !run.script) {
+    style += `font-size:${pt(run.size)};`;
+  }
+  // On a coloured background Word and LibreOffice turn "automatic" black text white.
+  if (run.color && (run.color !== "#000000" || run.background || base.shaded)) {
+    style += `color:${run.color};`;
+  }
+  if (run.background) style += `background-color:${run.background};`;
   // Spaces around the words stay outside underlines, as in the PDF.
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(run.text) ?? ["", "", run.text, ""];
   let html = escapeHtml(core);
@@ -668,6 +879,7 @@ function runHtml(run: Run, base: { size: number; font: string }) {
   if (run.italic) html = `<i>${html}</i>`;
   if (run.underline) html = `<u>${html}</u>`;
   if (run.strike) html = `<s>${html}</s>`;
+  if (run.script) html = run.script === "super" ? `<sup>${html}</sup>` : `<sub>${html}</sub>`;
   html = `${escapeHtml(lead)}${html}${escapeHtml(trail)}`;
   return style ? `<span style="${style}">${html}</span>` : html;
 }
@@ -688,35 +900,151 @@ export function mainFont(pages: PageContent[]): string {
   return best;
 }
 
-/** The whole document as HTML for LibreOffice's Writer import. */
-export function buildWordHtml(pages: PageContent[], title: string): string {
-  const margins = estimateMargins(pages);
+interface RunningEdge {
+  line: Line;
+  /** The line holds the page number. */
+  pageNumber: boolean;
+}
+
+/**
+ * Find a running header and footer: the same line at the top (or bottom) of most pages, numbers
+ * aside. Returns the pages without them.
+ */
+export function runningEdges(pages: PageContent[]): {
+  pages: PageContent[];
+  header?: RunningEdge;
+  footer?: RunningEdge;
+} {
+  if (pages.length < 2) return { pages };
   const body = bodyTextSize(pages);
-  const font = mainFont(pages);
-  const first = pages[0] ?? { width: 595.28, height: 841.89 };
+  const key = (line: Line) =>
+    line.pieces
+      .map((piece) => piece.text)
+      .join("")
+      .replace(/\s+/g, " ")
+      .replace(/\d+/g, "#")
+      .trim();
+  const linesOf = pages.map((page) => groupStyledLines(page.pieces));
+  const find = (top: boolean) => {
+    const found = linesOf.map((lines, index) => {
+      const page = pages[index];
+      const line = top ? lines[0] : lines.at(-1);
+      if (!line) return undefined;
+      // Only lines in the outer eighth of the page, in body text size or smaller (not titles).
+      const inEdge = top ? line.y > page.height * 0.875 : line.y < page.height * 0.125;
+      return inEdge && line.size <= body * 1.15 && key(line) ? line : undefined;
+    });
+    const counts = new Map<string, number>();
+    for (const line of found) if (line) counts.set(key(line), (counts.get(key(line)) ?? 0) + 1);
+    const [best, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+    if (count < Math.max(2, pages.length * 0.6)) return undefined;
+    const lines = found.map((line) => (line && key(line) === best ? line : undefined));
+    const texts = new Set(
+      lines.filter(Boolean).map((line) => line!.pieces.map((piece) => piece.text).join("")),
+    );
+    const sample = lines.find(Boolean)!;
+    return { lines, edge: { line: sample, pageNumber: best.includes("#") && texts.size > 1 } };
+  };
+  const header = find(true);
+  const footer = find(false);
+  const drop = new Set<StyledPiece>(
+    [...(header?.lines ?? []), ...(footer?.lines ?? [])].flatMap((line) => line?.pieces ?? []),
+  );
+  return {
+    pages: drop.size
+      ? pages.map((page) => ({
+          ...page,
+          pieces: page.pieces.filter((piece) => !drop.has(piece)),
+        }))
+      : pages,
+    header: header?.edge,
+    footer: footer?.edge,
+  };
+}
+
+/** The whole document as HTML for LibreOffice's Writer import. */
+export function buildWordHtml(allPages: PageContent[], title: string): string {
+  const background = documentBackground(allPages);
+  const margins = estimateMargins(allPages);
+  const body = bodyTextSize(allPages);
+  const font = mainFont(allPages);
+  const first = allPages[0] ?? { width: 595.28, height: 841.89 };
   const base = { size: body, font };
   const parts: string[] = [];
+  // Running headers and footers become the document's own, instead of text in the flow.
+  const { pages, header, footer } = runningEdges(allPages);
+  const edgeHtml = (edge: RunningEdge | undefined, title: string) => {
+    if (!edge) return "";
+    const page = allPages[0];
+    const align = alignmentOf(edge.line, page, margins);
+    let runs = lineRuns(edge.line.pieces)
+      .map((run) => runHtml(run, base))
+      .join("");
+    if (edge.pageNumber) {
+      runs = runs.replace(
+        /\d+/,
+        (number) => `<sdfield type=PAGE subtype=RANDOM format=PAGE>${number}</sdfield>`,
+      );
+    }
+    const style = `margin-top:0pt;margin-bottom:0pt${align !== "left" ? `;text-align:${align}` : ""}`;
+    return `<div title="${title}"><p style="${style}">${runs}</p></div>`;
+  };
+  parts.push(edgeHtml(header, "header"));
+
+  // A page that ends well above its bottom margin was ended on purpose (a page break, a new
+  // chapter, a slide): the next page starts on a new page. A full page just flows on, so a
+  // slightly longer page in Word does not leave a nearly empty page behind.
+  const endsEarly = (page: PageContent) => {
+    const bottoms = [
+      ...page.pieces
+        .filter((piece) => piece.text.trim())
+        .map((piece) => piece.y - piece.size * 0.3),
+      ...page.images.map((image) => image.y),
+    ];
+    if (bottoms.length === 0) return true;
+    return Math.min(...bottoms) > margins.bottom + page.height * 0.2;
+  };
 
   pages.forEach((page, pageIndex) => {
-    const blocks = buildBlocks(page, margins, body);
-    let openList: "ul" | "ol" | null = null;
+    const blocks = buildBlocks(page, margins, body, background);
+    const newPage = pageIndex > 0 && endsEarly(pages[pageIndex - 1]);
+    // Open lists, outermost first, with the indent of their items.
+    const openLists: Array<{ tag: "ul" | "ol"; indent: number; textStart: number }> = [];
     const closeList = () => {
-      if (openList) parts.push(`</${openList}>`);
-      openList = null;
+      while (openLists.length) parts.push(`</${openLists.pop()!.tag}>`);
     };
     blocks.forEach((block, blockIndex) => {
-      const breakBefore = pageIndex > 0 && blockIndex === 0 ? "page-break-before:always;" : "";
+      const breakBefore = newPage && blockIndex === 0 ? "page-break-before:always;" : "";
       const space = blockIndex === 0 ? 0 : Math.min(block.spaceBefore, 48);
       if (block.kind === "paragraph" && block.list) {
         const tag = block.list === "bullet" ? "ul" : "ol";
-        if (openList !== tag) {
-          closeList();
-          parts.push(`<${tag} style="margin-top:${pt(space)};${breakBefore}">`);
-          openList = tag;
+        // Items further left than the current list end it; items further right nest in it.
+        while (openLists.length && openLists.at(-1)!.indent > block.indent + 6) {
+          parts.push(`</${openLists.pop()!.tag}>`);
         }
-        const runs = block.runs.map((run) => runHtml(run, base)).join("");
+        const current = openLists.at(-1);
+        if (current && Math.abs(current.indent - block.indent) <= 6 && current.tag !== tag) {
+          parts.push(`</${openLists.pop()!.tag}>`);
+        }
+        const open = openLists.at(-1);
+        // LibreOffice gives every item the list's margins, so they go on the items instead.
+        let itemSpace = 0;
+        if (!open || block.indent > open.indent + 6) {
+          // The text of the items starts where it did in the PDF; the bullet hangs before it.
+          const textStart = Math.max(14, block.textStart ?? block.indent + 18);
+          parts.push(
+            `<${tag} style="margin-top:0pt;margin-bottom:0pt;margin-left:${pt(textStart - (open?.textStart ?? 0))}">`,
+          );
+          openLists.push({ tag, indent: block.indent, textStart });
+          if (!open) itemSpace = space;
+        }
+        const runs = block.runs
+          .map((run) => runHtml(run, { ...base, shaded: Boolean(block.shade) }))
+          .join("");
         parts.push(
-          `<li style="margin:0">${block.list === "number" ? runs.replace(NUMBERED, "") : runs}</li>`,
+          `<li style="${breakBefore}margin-top:${pt(itemSpace)};margin-bottom:0pt${
+            block.shade ? `;background-color:${block.shade}` : ""
+          }">${block.list === "number" ? runs.replace(NUMBERED, "") : runs}</li>`,
         );
         return;
       }
@@ -727,7 +1055,7 @@ export function buildWordHtml(pages: PageContent[], title: string): string {
         const style = [
           breakBefore,
           `margin-top:${pt(space)}`,
-          "margin-bottom:0",
+          "margin-bottom:0pt",
           block.align !== "left" ? `text-align:${block.align}` : "",
           block.indent > 4 ? `margin-left:${pt(block.indent)}` : "",
           `font-size:${pt(size)}`,
@@ -744,7 +1072,9 @@ export function buildWordHtml(pages: PageContent[], title: string): string {
         ]
           .filter(Boolean)
           .join(";");
-        const runs = block.runs.map((run) => runHtml(run, { size, font })).join("");
+        const runs = block.runs
+          .map((run) => runHtml(run, { size, font, shaded: Boolean(block.shade) }))
+          .join("");
         parts.push(`<${tag} style="${style}">${runs || "&nbsp;"}</${tag}>`);
       } else if (block.kind === "table") {
         const columns = block.widths
@@ -753,12 +1083,23 @@ export function buildWordHtml(pages: PageContent[], title: string): string {
         const cellStyle = "border:0.5pt solid #000000;padding:1pt 4pt;vertical-align:top";
         const rows = block.rows
           .map(
-            (row) =>
+            (row, rowIndex) =>
               `<tr>${row
                 .map(
                   (cell, column) =>
-                    `<td style="${cellStyle};width:${pt(block.widths[column] ?? 60)}">${
-                      cell.map((run) => runHtml(run, base)).join("") || "&nbsp;"
+                    `<td style="${cellStyle};width:${pt(block.widths[column] ?? 60)}${
+                      block.shades?.[rowIndex][column]
+                        ? `;background-color:${block.shades[rowIndex][column]}`
+                        : ""
+                    }">${
+                      cell
+                        .map((run) =>
+                          runHtml(run, {
+                            ...base,
+                            shaded: Boolean(block.shades?.[rowIndex][column]),
+                          }),
+                        )
+                        .join("") || "&nbsp;"
                     }</td>`,
                 )
                 .join("")}</tr>`,
@@ -773,11 +1114,31 @@ export function buildWordHtml(pages: PageContent[], title: string): string {
         // Pictures larger than the writing area are scaled down to fit it.
         const maxWidth = first.width - margins.left - margins.right;
         const maxHeight = first.height - margins.top - margins.bottom;
+        const img = (item: PageImage, width: number, height: number) =>
+          `<img src="${item.src}" width="${Math.round(width * (96 / 72))}" height="${Math.round(height * (96 / 72))}" style="width:${pt(width)};height:${pt(height)}">`;
+        if (block.row) {
+          // Side by side: a borderless table, each cell reaching to the next picture.
+          const total = Math.max(...block.row.map((item) => item.x + item.width)) - margins.left;
+          const fit = Math.min(1, maxWidth / Math.max(total, 1));
+          const cells = block.row
+            .map((item, index) => {
+              const next = block.row![index + 1];
+              const left = index === 0 ? margins.left : item.x;
+              const width = ((next ? next.x : item.x + item.width) - left) * fit;
+              const pad = Math.max(0, (item.x - left) * fit);
+              return `<td style="border:none;padding:0 0 0 ${pt(pad)};vertical-align:middle;width:${pt(width)}">${img(item, item.width * fit, item.height * fit)}</td>`;
+            })
+            .join("");
+          parts.push(
+            `<table cellspacing="0" cellpadding="0" style="${breakBefore}margin-top:${pt(space)};border:none;border-collapse:collapse"><tr>${cells}</tr></table>`,
+          );
+          return;
+        }
         const fit = Math.min(1, maxWidth / image.width, maxHeight / image.height);
         const width = image.width * fit;
         const height = image.height * fit;
         parts.push(
-          `<p style="${breakBefore}margin-top:${pt(space)};margin-bottom:0;text-align:${block.align}"><img src="${image.src}" width="${Math.round(width * (96 / 72))}" height="${Math.round(height * (96 / 72))}" style="width:${pt(width)};height:${pt(height)}"></p>`,
+          `<p style="${breakBefore}margin-top:${pt(space)};margin-bottom:0pt;text-align:${block.align}"><img src="${image.src}" width="${Math.round(width * (96 / 72))}" height="${Math.round(height * (96 / 72))}" style="width:${pt(width)};height:${pt(height)}"></p>`,
         );
       }
     });
@@ -802,6 +1163,7 @@ ul, ol { margin-bottom: 0; }
 </head>
 <body>
 ${parts.join("\n")}
+${edgeHtml(footer, "footer")}
 </body>
 </html>
 `;

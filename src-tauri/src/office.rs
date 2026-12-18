@@ -33,7 +33,6 @@ pub fn target(name: &str) -> Option<Target> {
             "pptx:Impress Office Open XML",
             Some("impress_pdf_import"),
         ),
-        "xlsx" => ("xlsx", "xlsx:Calc Office Open XML", Some("CSV:44,34,76,1")),
         _ => return None,
     };
     Some(Target {
@@ -43,7 +42,7 @@ pub fn target(name: &str) -> Option<Target> {
     })
 }
 
-/// File types that may be converted to PDF (and CSV, for PDF to Excel).
+/// File types that may be converted to PDF.
 pub fn is_convertible_input(path: &Path) -> bool {
     const EXTENSIONS: &[&str] = &[
         "doc", "docx", "docm", "dot", "dotx", "odt", "ott", "rtf", "txt", "html", "htm", "xml",
@@ -210,9 +209,6 @@ pub fn convert(
     let is_pdf = input
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
-    let is_csv = input
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("csv"));
     let is_html = input.extension().is_some_and(|extension| {
         extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
     });
@@ -220,7 +216,7 @@ pub fn convert(
         // Open web pages as ordinary Writer documents, so they can be saved as Word files.
         command.arg("--infilter=HTML (StarWriter)");
     } else if let Some(import) = target.import {
-        if (is_pdf && import.ends_with("pdf_import")) || (is_csv && import.starts_with("CSV")) {
+        if is_pdf && import.ends_with("pdf_import") {
             command.arg(format!("--infilter={import}"));
         }
     }
@@ -279,6 +275,7 @@ mod tests {
         assert_eq!(target("docx").unwrap().extension, "docx");
         assert_eq!(target("pdf").unwrap().import, None);
         assert_eq!(target("pptx").unwrap().import, Some("impress_pdf_import"));
+        assert!(target("xlsx").is_none());
         assert!(target("exe").is_none());
     }
 

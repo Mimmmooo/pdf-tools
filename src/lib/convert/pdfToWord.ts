@@ -1,5 +1,7 @@
 import { loadPdf, pdfjsLib } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
+import { ActualTextReader } from "./actualText";
+import { readTextContent } from "./pdfExport";
 import { cleanFontName, isBoldName, isItalicName, markDecorations } from "./wordLayout";
 import type { PageContent, PageFill, PageImage, StyledPiece } from "./wordLayout";
 
@@ -333,6 +335,7 @@ export async function readPagesForWord(
   onProgress?: (done: number, total: number) => void,
 ): Promise<PageContent[]> {
   const loaded = await loadPdf(bytes);
+  const actualTexts = new ActualTextReader(bytes);
   try {
     const pages: PageContent[] = [];
     for (let number = 1; number <= loaded.pdf.numPages; number += 1) {
@@ -342,7 +345,7 @@ export async function readPagesForWord(
       const [originX, originY] = page.view;
       // Building the drawing operations also loads the page's fonts, which hold their names.
       const operators = await page.getOperatorList();
-      const content = await page.getTextContent();
+      const content = await readTextContent(page, number - 1, actualTexts);
 
       const pieces: StyledPiece[] = [];
       for (const item of content.items) {

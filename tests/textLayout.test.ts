@@ -3,11 +3,9 @@ import {
   groupLines,
   headingLevel,
   lineText,
-  toCsv,
   toHtml,
   toMarkdown,
   toPlainText,
-  toRows,
 } from "../src/lib/convert/textLayout";
 import type { TextPiece } from "../src/lib/convert/textLayout";
 
@@ -59,21 +57,73 @@ describe("text layout", () => {
     expect(html).toContain("<h1>Annual report</h1>");
   });
 
-  it("splits widely spaced text into table cells", () => {
-    const table = [
-      piece("Item", 72, 700),
-      piece("Qty", 250, 700),
-      piece("Price", 400, 700),
-      piece("Blue pen", 72, 684),
-      piece("3", 250, 684),
-      piece("=SUM(A1)", 400, 684),
-    ];
-    const rows = toRows([groupLines(table)]);
-    expect(rows).toEqual([
-      ["Item", "Qty", "Price"],
-      ["Blue pen", "3", "=SUM(A1)"],
+  it("keeps a big word, superscripts and subscripts on their line", () => {
+    const lines = groupLines([
+      piece("Plain", 72, 620, 11, 30),
+      piece("big", 104, 620, 20, 24),
+      piece("H", 130, 620, 11, 8),
+      piece("2", 138, 619, 6.4, 3),
+      piece("O and x", 141, 620, 11, 34),
+      piece("2", 175, 624.8, 6.4, 3),
     ]);
-    expect(toCsv(rows)).toBe("Item,Qty,Price\r\nBlue pen,3,'=SUM(A1)\r\n");
-    expect(toCsv([["a,b", 'say "hi"']])).toBe('"a,b","say ""hi"""\r\n');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].size).toBe(11);
+    expect(lineText(lines[0])).toBe("Plain big H2O and x2");
+  });
+
+  it("writes lists, symbol-font bullets and tables", () => {
+    const bullet = (y: number, x: number, text: string) => [
+      piece("\uf0b7", x, y, 11, 4.5),
+      piece(" ", x + 4.5, y, 11, 13.5),
+      piece(text, x + 18, y, 11),
+    ];
+    const cell = (y: number, cells: string[]) =>
+      cells.flatMap((text, column) => (text ? [piece(text, 72 + column * 108, y, 11, 40)] : []));
+    const pages = [
+      groupLines([
+        ...bullet(700, 72, "First bullet"),
+        ...bullet(684, 72, "Second bullet"),
+        ...bullet(668, 90, "Nested bullet"),
+        piece("1.", 72, 640, 11, 8),
+        piece("Step one", 90, 640, 11),
+        piece("2.", 72, 624, 11, 8),
+        piece("Step two", 90, 624, 11),
+        ...cell(590, ["Item", "Qty", "Note"]),
+        ...cell(576, ["Apple", "10", "fresh"]),
+        ...cell(562, ["Pear", "", "a long"]),
+        ...cell(548, ["", "", "note"]),
+      ]),
+    ];
+    const markdown = toMarkdown(pages);
+    expect(markdown).toContain("- First bullet\n- Second bullet\n  - Nested bullet");
+    expect(markdown).toContain("1. Step one\n2. Step two");
+    expect(markdown).toContain(
+      "| Item | Qty | Note |\n| --- | --- | --- |\n| Apple | 10 | fresh |\n| Pear |  | a long note |",
+    );
+    expect(toPlainText(pages)).toContain("• First bullet\n");
+    const html = toHtml(pages, "Lists");
+    expect(html).toContain(
+      "<ul><li>First bullet</li><li>Second bullet<ul><li>Nested bullet</li></ul></li></ul>",
+    );
+    expect(html).toContain("<thead><tr><th>Item</th><th>Qty</th><th>Note</th></tr></thead>");
+  });
+
+  it("leaves out running headers and footers", () => {
+    const sheet = (number: number, text: string) =>
+      groupLines([
+        piece("Annual report", 72, 780, 9),
+        piece(text, 72, 700),
+        piece(`Page ${number}`, 72, 40, 9),
+      ]);
+    const markdown = toMarkdown([
+      sheet(1, "The first page of the report."),
+      sheet(2, "The second page of the report."),
+      sheet(3, "The third page of the report."),
+    ]);
+    expect(markdown).not.toContain("Annual report");
+    expect(markdown).not.toContain("Page");
+    expect(markdown).toBe(
+      "The first page of the report.\n\n---\n\nThe second page of the report.\n\n---\n\nThe third page of the report.\n",
+    );
   });
 });
