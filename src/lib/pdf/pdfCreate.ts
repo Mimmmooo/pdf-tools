@@ -1,9 +1,11 @@
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
-import type { PDFFont, PDFPage } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
+import type { PDFPage } from "pdf-lib";
 import { hexToRgb } from "../annotations";
 import { PAGE_SIZES } from "../convert/imagesToPdf";
 import type { PageSizeName } from "../convert/imagesToPdf";
-import { encodableText } from "./pdfAnnotations";
+import type { FontFiles } from "../annotations";
+import { FontCache, drawTextParts, partsWidth, splitByFont } from "./pdfAnnotations";
+import type { FontChoice, FontPart } from "./pdfAnnotations";
 import { loadSource } from "./pdfOperations";
 import { parsePageRanges } from "./pdfPageRanges";
 
@@ -148,33 +150,36 @@ export function edgePlacement(
  */
 function drawUpright(
   page: PDFPage,
-  text: string,
+  parts: FontPart[],
   x: number,
   y: number,
-  options: { font: PDFFont; size: number; color: string; opacity?: number; angle?: number },
+  options: { size: number; color: string; opacity?: number; angle?: number },
 ) {
   const { width, height } = page.getSize();
   const rotation = ((page.getRotation().angle % 360) + 360) % 360;
-  const [r, g, b] = hexToRgb(options.color);
   // Map visible coordinates back to the unrotated page.
   let px = x;
   let py = y;
   if (rotation === 90) [px, py] = [width - y, x];
   else if (rotation === 180) [px, py] = [width - x, height - y];
   else if (rotation === 270) [px, py] = [y, height - x];
-  page.drawText(text, {
+  drawTextParts(page, parts, {
     x: px,
     y: py,
     size: options.size,
-    font: options.font,
-    color: rgb(r, g, b),
+    color: hexToRgb(options.color),
     opacity: options.opacity ?? 1,
-    rotate: degrees((options.angle ?? 0) + rotation),
+    angle: (options.angle ?? 0) + rotation,
   });
 }
 
 /** Add page numbers, a header, a footer and/or a watermark to the chosen pages. */
-export async function stampPages(bytes: Uint8Array, options: StampOptions): Promise<Uint8Array> {
+export async function stampPages(
+  bytes: Uint8Array,
+  options: StampOptions,
+  /** Bundled fonts for letters Helvetica lacks (Bangla and others), from loadStampFonts. */
+  fontFiles: FontFiles = {},
+): Promise<Uint8Array> {
   const hasSomething =
     options.pageNumbers ||
     options.header?.text.trim() ||
@@ -187,21 +192,25 @@ export async function stampPages(bytes: Uint8Array, options: StampOptions): Prom
   const chosen = options.pages.trim()
     ? parsePageRanges(options.pages, pages.length)
     : pages.map((_, index) => index + 1);
-  const font = await document.embedFont(StandardFonts.Helvetica);
-  const bold = await document.embedFont(StandardFonts.HelveticaBold);
+  const fonts = new FontCache(document, fontFiles);
+  const plain: FontChoice = { font: "sans", fontFace: null, bold: false, italic: false };
+  /** The text in pieces by font: Helvetica, and bundled fonts for what it cannot draw. */
+  const pieces = async (text: string, bold = false) =>
+    splitByFont(text, await fonts.forText({ ...plain, bold }, text));
   const date = new Date();
   const size = options.fontSize;
 
-  chosen.forEach((number, order) => {
+  for (const [order, number] of chosen.entries()) {
     const page = pages[number - 1];
     const turned = page.getRotation().angle % 180 !== 0;
     const visibleWidth = turned ? page.getHeight() : page.getWidth();
     const visibleHeight = turned ? page.getWidth() : page.getHeight();
 
-    const edgeText = (text: string, position: StampPosition) => {
-      const clean = encodableText(font, stampText(text, number, pages.length, date));
+    const edgeText = async (text: string, position: StampPosition) => {
+      const clean = stampText(text, number, pages.length, date);
       if (!clean.trim()) return;
-      const textWidth = font.widthOfTextAtSize(clean, size);
+      const parts = await pieces(clean);
+      const textWidth = partsWidth(parts, size);
       const { x, y } = edgePlacement(
         position,
         visibleWidth,
@@ -211,18 +220,17 @@ export async function stampPages(bytes: Uint8Array, options: StampOptions): Prom
         options.margin,
       );
       const dark = options.darkEdges?.[number]?.[position.startsWith("top") ? "top" : "bottom"];
-      drawUpright(page, clean, x, y, {
-        font,
+      drawUpright(page, parts, x, y, {
         size,
         color: dark ? LIGHT_STAMP_COLOR : options.color,
       });
     };
 
     if (options.header?.text.trim()) {
-      edgeText(options.header.text, `top-${options.header.align}`);
+      await edgeText(options.header.text, `top-${options.header.align}`);
     }
     if (options.footer?.text.trim()) {
-      edgeText(options.footer.text, `bottom-${options.footer.align}`);
+      await edgeText(options.footer.text, `bottom-${options.footer.align}`);
     }
     if (options.pageNumbers) {
       const shown = options.pageNumbers.start + order;
@@ -230,27 +238,26 @@ export async function stampPages(bytes: Uint8Array, options: StampOptions): Prom
       const label = options.pageNumbers.format
         .replace(/\{n\}/g, String(shown))
         .replace(/\{total\}/g, String(total));
-      edgeText(label, options.pageNumbers.position);
+      await edgeText(label, options.pageNumbers.position);
     }
     if (options.watermark?.text.trim()) {
       const mark = options.watermark;
-      const clean = encodableText(bold, stampText(mark.text, number, pages.length, date));
-      const textWidth = bold.widthOfTextAtSize(clean, mark.size);
+      const parts = await pieces(stampText(mark.text, number, pages.length, date), true);
+      const textWidth = partsWidth(parts, mark.size);
       const angle = (mark.angle * Math.PI) / 180;
       // Centre the text on the page: start half its width back along the slant.
       const x =
         visibleWidth / 2 - (Math.cos(angle) * textWidth) / 2 + (Math.sin(angle) * mark.size) / 3;
       const y =
         visibleHeight / 2 - (Math.sin(angle) * textWidth) / 2 - (Math.cos(angle) * mark.size) / 3;
-      drawUpright(page, clean, x, y, {
-        font: bold,
+      drawUpright(page, parts, x, y, {
         size: mark.size,
         color: mark.color,
         opacity: Math.max(0.05, Math.min(1, mark.opacity)),
         angle: mark.angle,
       });
     }
-  });
+  }
 
   document.setProducer("PDF Studio");
   document.setModificationDate(new Date());

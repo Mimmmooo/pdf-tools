@@ -7,6 +7,7 @@ import { imageKind } from "./imagesToPdf";
 import type { PdfImage } from "./imagesToPdf";
 import { groupLines } from "./textLayout";
 import type { TextLine, TextPiece } from "./textLayout";
+import { BENGALI, banglaInTypingOrder } from "../scripts";
 
 /** The text of every page, grouped into lines. */
 export async function extractTextLines(
@@ -133,5 +134,14 @@ export async function readTextContent(
   const content = await page.getTextContent();
   if (!content.items.some((item) => "str" in item && needsActualText(item.str))) return content;
   const marked = await page.getTextContent({ includeMarkedContent: true });
-  return { ...marked, items: applyActualTexts(marked.items, await actualTexts.page(index)) };
+  const items = applyActualTexts(marked.items, await actualTexts.page(index));
+  // Without /ActualText, some PDFs give Bangla in drawing order: put it back in typing order.
+  return {
+    ...marked,
+    items: items.map((item) =>
+      "str" in item && BENGALI.test(item.str)
+        ? { ...item, str: banglaInTypingOrder(item.str) }
+        : item,
+    ),
+  };
 }

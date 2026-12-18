@@ -28,12 +28,15 @@ import type {
   TextEditAnnotation,
 } from "../../lib/annotations";
 import { measureText, textWidth } from "../../lib/measureText";
-import { isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
+import { inkReach, isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
 import type { SampledColors } from "../../lib/pageColors";
-import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
+import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import { TextColors, textColorOps } from "../../lib/textColors";
+import type { ActualTextSource } from "../../lib/convert/actualText";
+import { readTextContent } from "../../lib/convert/pdfExport";
+import { BENGALI, banglaInTypingOrder } from "../../lib/scripts";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
 import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
@@ -69,6 +72,8 @@ interface AnnotationLayerProps {
   onFormatShortcut?: (key: "bold" | "italic" | "underline") => void;
   /** Show the annotations without editing them (View mode). */
   readOnly?: boolean;
+  /** The real text of Bangla and other complex scripts in the PDF (/ActualText). */
+  actualTexts?: ActualTextSource;
 }
 
 /** A line of the page's original text that "Edit text" can replace. */
@@ -104,7 +109,50 @@ interface PdfFontObject {
   italic?: boolean;
 }
 
-async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
+/**
+ * Join pieces of one line of Bangla text into one run. PDFs often keep each word (or each
+ * cluster of letters) apart, which would make words the only thing that can be replaced.
+ */
+function joinBanglaRuns(runs: TextRun[]): TextRun[] {
+  const joined: TextRun[] = [];
+  for (const run of runs) {
+    const previous = joined[joined.length - 1];
+    const gap = previous ? run.x - (previous.x + previous.width) : Infinity;
+    // Pieces may overlap: vowel signs such as ে are often written after the letter they sit
+    // before. A piece that starts anywhere inside the previous one belongs to it, and so does
+    // one after a gap narrower than a letter (wider gaps are columns or table cells).
+    const sameLine =
+      previous &&
+      Math.abs(previous.baseline - run.baseline) < previous.fontSize * 0.2 &&
+      Math.abs(previous.fontSize - run.fontSize) < 0.5 &&
+      previous.fontName === run.fontName &&
+      run.x > previous.x - previous.fontSize * 0.2 &&
+      gap < previous.fontSize;
+    if (previous && sameLine && BENGALI.test(previous.text + run.text)) {
+      const space = gap > previous.fontSize * 0.12 && !/\s$/.test(previous.text) ? " " : "";
+      previous.text += space + run.text;
+      previous.width = Math.max(previous.x + previous.width, run.x + run.width) - previous.x;
+      previous.box = [
+        Math.min(previous.box[0], run.box[0]),
+        Math.min(previous.box[1], run.box[1]),
+        Math.max(previous.box[2], run.box[2]),
+        Math.max(previous.box[3], run.box[3]),
+      ];
+      previous.color ??= run.color;
+    } else {
+      joined.push({ ...run });
+    }
+  }
+  for (const run of joined) {
+    if (BENGALI.test(run.text)) run.text = banglaInTypingOrder(run.text);
+  }
+  return joined;
+}
+
+async function loadTextRuns(
+  page: PDFPageProxy,
+  actualTexts?: ActualTextSource,
+): Promise<TextRun[]> {
   // Building the drawing operations loads the page's fonts, which carry their real names.
   const operators = await page.getOperatorList().catch(() => undefined);
   const colors = operators
@@ -114,7 +162,10 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
         textColorOps(pdfjsLib.OPS as unknown as Record<string, number>),
       )
     : undefined;
-  const content = await page.getTextContent();
+  // Bangla and other complex scripts come with their real text in /ActualText.
+  const content = actualTexts
+    ? await readTextContent(page, page.pageNumber - 1, actualTexts)
+    : await page.getTextContent();
   const runs: TextRun[] = [];
   for (const item of content.items) {
     if (!("str" in item) || !item.str.trim()) continue;
@@ -136,9 +187,17 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
       content.styles[item.fontName]?.fontFamily,
       fontObject,
     );
+    // Bangla vowel signs and marks reach further above, below and past the ends of the line
+    // than Latin letters.
+    const [below, above, side] = BENGALI.test(item.str) ? [0.35, 1.12, 0.12] : [0.28, 0.95, 0];
     runs.push({
       text: item.str,
-      box: [e - 1, f - fontSize * 0.28, e + item.width + 1, f + fontSize * 0.95],
+      box: [
+        e - 1 - fontSize * side,
+        f - fontSize * below,
+        e + item.width + 1 + fontSize * side,
+        f + fontSize * above,
+      ],
       x: e,
       width: item.width,
       fontName: fontObject?.name,
@@ -150,7 +209,7 @@ async function loadTextRuns(page: PDFPageProxy): Promise<TextRun[]> {
       color,
     });
   }
-  return runs;
+  return joinBanglaRuns(runs);
 }
 
 /** The last item matching `test` (topmost when drawn in order). */
@@ -185,6 +244,7 @@ export default function AnnotationLayer({
   onEditingStyle,
   onFormatShortcut,
   readOnly = false,
+  actualTexts,
 }: AnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -206,7 +266,7 @@ export default function AnnotationLayer({
   useEffect(() => {
     if (readOnly || tool !== "editText" || textRuns) return;
     let cancelled = false;
-    loadTextRuns(page)
+    loadTextRuns(page, actualTexts)
       .then((runs) => {
         if (!cancelled) setTextRuns(runs);
       })
@@ -216,9 +276,20 @@ export default function AnnotationLayer({
     return () => {
       cancelled = true;
     };
-  }, [page, readOnly, textRuns, tool]);
+  }, [actualTexts, page, readOnly, textRuns, tool]);
 
   useEffect(() => setTextRuns(null), [page]);
+
+  // Fonts that come with the app (and the Bangla font for Bangla text) are loaded on demand.
+  useEffect(() => {
+    const items: Annotation[] = [...annotations];
+    if (editing) items.push(editing.annotation);
+    for (const item of items) {
+      if (item.kind !== "text" && item.kind !== "textEdit") continue;
+      const text = item.id === editing?.annotation.id ? editing.value : item.text;
+      void ensureWebFontsFor(text, textFormat(item));
+    }
+  }, [annotations, editing]);
   useEffect(() => setHoverRun(null), [tool]);
 
   const toPdf = (event: { clientX: number; clientY: number }): Point => {
@@ -405,6 +476,39 @@ export default function AnnotationLayer({
     }
   };
 
+  /**
+   * The cover box of a Bangla line, widened to where its letters really end on the rendered
+   * page: PDFs often give such lines less width than their vowel signs and joined letters take.
+   */
+  const coverOfRun = (run: TextRun, background: string): Box => {
+    const box = run.box;
+    if (!BENGALI.test(run.text) || rotation % 360 !== 0) return box;
+    const layer = layerRef.current;
+    const canvas = layer
+      ?.closest(".pdf-page")
+      ?.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
+    const context = canvas?.getContext("2d", { willReadFrequently: true });
+    if (!layer || !canvas || !context || !layer.clientWidth) return box;
+    const ratio = canvas.width / layer.clientWidth;
+    const view = boxToView(box);
+    const pixelsPerPoint = (view.width / (box[2] - box[0])) * ratio;
+    const left = Math.floor((view.left + view.width) * ratio);
+    const top = Math.max(0, Math.floor(view.top * ratio));
+    const width = Math.min(canvas.width - left, Math.ceil(run.fontSize * 1.5 * pixelsPerPoint));
+    const height = Math.min(canvas.height - top, Math.ceil(view.height * ratio));
+    if (width < 2 || height < 2 || !(pixelsPerPoint > 0)) return box;
+    try {
+      const reach = inkReach(
+        context.getImageData(left, top, width, height),
+        background,
+        Math.ceil(run.fontSize * 0.15 * pixelsPerPoint),
+      );
+      return reach ? [box[0], box[1], box[2] + reach / pixelsPerPoint + 1, box[3]] : box;
+    } catch {
+      return box;
+    }
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
     const point = toPdf(event);
@@ -494,6 +598,8 @@ export default function AnnotationLayer({
         if (run) {
           // Match the page: cover with its background, write in the original's colour and style.
           const colors = sampleColors(run.box);
+          // A painted cover (picture behind the text) is made for the box as it is.
+          const cover = colors?.image ? run.box : coverOfRun(run, colors?.background ?? "#ffffff");
           startEditing(
             {
               ...base,
@@ -503,7 +609,7 @@ export default function AnnotationLayer({
               fitWidth: run.width,
               originalText: run.text,
               kind: "textEdit",
-              cover: run.box,
+              cover,
               x: run.x,
               baseline: run.baseline,
               fontSize: run.fontSize,

@@ -23,7 +23,8 @@
 | | |
 |---|---|
 | **Read** | Tabs, search, thumbnails, book view, full screen and dark mode |
-| **Edit** | Highlight, draw, add shapes, text and sticky notes, or replace existing text |
+| **Edit** | Highlight, draw, add shapes, text and sticky notes, or replace existing text, in English, Bangla and more |
+| **Fonts** | 48 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
 | **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
 | **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, images or text |

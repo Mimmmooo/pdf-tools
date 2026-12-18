@@ -162,3 +162,30 @@ export function paintOutText(pixels: Pixels): Uint8ClampedArray {
   }
   return out;
 }
+
+/**
+ * How many columns from the left of an area still carry the letters that end just before it:
+ * columns with ink, until a gap of `maxGap` columns of plain background. Used to cover the
+ * whole of a line whose letters reach past the width the PDF gives for it (Bangla vowel signs
+ * and joined letters often do).
+ */
+export function inkReach(pixels: Pixels, background: string, maxGap: number): number {
+  const { data, width, height } = pixels;
+  const target = [1, 3, 5].map((start) => parseInt(background.slice(start, start + 2), 16));
+  let reach = 0;
+  let gap = 0;
+  for (let x = 0; x < width; x++) {
+    let ink = false;
+    for (let y = 0; y < height && !ink; y++) {
+      const index = (y * width + x) * 4;
+      ink = distance([data[index], data[index + 1], data[index + 2]], target) > 60;
+    }
+    if (ink) {
+      reach = x + 1;
+      gap = 0;
+    } else if (++gap > maxGap) {
+      break;
+    }
+  }
+  return reach;
+}

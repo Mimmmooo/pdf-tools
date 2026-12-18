@@ -4,6 +4,26 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.11.0 (2026-12-18)
+
+- 48 font families come with the app, so they work on every computer without installing
+  anything: the fonts of the Google Docs menu (Roboto, Lora, Montserrat, Merriweather, Playfair
+  Display, Caveat and more), fonts with the same letter widths as Calibri, Cambria, Arial, Times
+  New Roman, Courier New and Georgia (Word documents keep their layout), popular fonts such as
+  Open Sans, Lato, Poppins and Inter, and Bangla fonts.
+- Bangla fonts: Noto Sans Bengali, Noto Serif Bengali, Hind Siliguri, Baloo Da 2, Tiro Bangla,
+  Anek Bangla, Galada, Atma and Mina. They have their own group in the font list.
+- Bangla text can be added and replaced in **Edit**. Joined letters (ক্ষ, শ্র, ন্ধ্য…), vowel
+  signs and র-ফলা are drawn correctly in the saved PDF, and the text can be copied and searched
+  as real Bangla words.
+- Bangla typed in a font without Bangla letters, such as Helvetica or Times, uses a matching Bangla
+  font for those words instead of turning into "?". Other languages use Noto fonts the same way.
+- Bangla text in a PDF can be clicked and replaced as whole lines, and the cover hides all of
+  the old letters, including vowel signs that reach past the line.
+- Bangla that an older PDF stores in drawing order ("িক" for "কি") is put back in typing order
+  when you edit it or convert the PDF to text, Word or HTML.
+- Page numbers, headers, footers and watermarks can be written in Bangla and other languages.
+
 ## 0.10.0 (2026-12-18)
 
 - A simpler Convert screen: choose **From** and **To** in two lists, and add your file right

@@ -91,13 +91,15 @@ The coloured circles next to the tools set the colour of the current tool. Click
 
 With **Add text** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
 
-- **Font**: every font installed on your computer (Arial, Georgia, Avenir, Futura… and any font you added yourself), plus the three standard PDF fonts: sans serif (Helvetica), serif (Times) and monospace (Courier). The letters you use from an installed font are embedded in the PDF when you save, so it looks the same on other computers.
+- **Font**: the three standard PDF fonts, sans serif (Helvetica), serif (Times) and monospace (Courier); the Bangla fonts; and every other font, both the 48 families that come with PDF Studio (the Google Docs fonts, fonts that match the Microsoft Office fonts, and popular fonts) and the fonts installed on your computer. The letters you use are embedded in the PDF when you save, so it looks the same on other computers.
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
 - **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
 - **Spacing**: letter spacing, from very tight to spaced out.
 - **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
 - **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
+
+**Bangla** works in added and replaced text: pick a font from the **Bangla fonts** group, or just type. Bangla typed in a font without Bangla letters (such as Helvetica or Times) uses Noto Sans Bengali or Noto Serif Bengali for those words. The saved PDF keeps the real words, so they can be copied and searched.
 
 Replaced text uses the PDF's own font when that font is installed on your computer (for example Georgia or Arial); otherwise it uses the closest standard font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
 
@@ -303,7 +305,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 - **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates, and to download LibreOffice if you ask for it.
 - **Your original is safe.** Changes are only written when you save, and you choose where.
-- **Characters in added text.** Text you add (text boxes, replaced text, page numbers, headers, footers and watermarks) uses standard PDF fonts. They cover English and Western European letters; other characters, such as Bangla, are saved as "?". Highlighting, drawing and notes work with any language.
+- **Characters in added text.** Text boxes, replaced text, page numbers, headers, footers and watermarks work with Bangla and most other languages. Bangla from old PDFs that store it in drawing order (for example "িক" for "কি") is put back in typing order when you edit it.
 - **Converted Word files** are a close match, not a perfect copy. Check the result, especially complex layouts.
 
 ---

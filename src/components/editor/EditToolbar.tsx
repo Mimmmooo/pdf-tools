@@ -38,7 +38,7 @@ import {
 } from "./tools";
 import type { EditTool, TextCase, ToolStyle } from "./tools";
 import { detectFont } from "../../lib/annotations";
-import { useSystemFontFamilies } from "../../lib/systemFonts";
+import { ensureWebFont, useSystemFontFamilies } from "../../lib/systemFonts";
 
 const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
   { tool: "select", label: "Select and move", icon: MousePointer2 },
@@ -86,10 +86,20 @@ function FontPicker({
   style: ToolStyle;
   onStyleChange: (style: Partial<ToolStyle>) => void;
 }) {
-  const families = useSystemFontFamilies();
+  const menu = useSystemFontFamilies();
   const current = style.fontFace;
-  const installed =
-    current && !families.some((family) => family === current) ? [current, ...families] : families;
+  const known = current && [...menu.bangla, ...menu.other].includes(current);
+  const other = current && !known ? [current, ...menu.other] : menu.other;
+  const group = (label: string, families: string[]) =>
+    families.length > 0 && (
+      <optgroup label={`${label} (${families.length})`}>
+        {families.map((family) => (
+          <option key={family} value={`face:${family}`}>
+            {family}
+          </option>
+        ))}
+      </optgroup>
+    );
   return (
     <label className="edit-select font-picker">
       <span className="sr-only">Font</span>
@@ -103,6 +113,7 @@ function FontPicker({
             onStyleChange({ font: value.slice(4) as ToolStyle["font"], fontFace: null });
           } else {
             const family = value.slice(5);
+            void ensureWebFont(family, style.bold, style.italic);
             // The standard family stands in if the font is missing on another computer.
             onStyleChange({ fontFace: family, font: detectFont(family, undefined).family });
           }
@@ -115,15 +126,8 @@ function FontPicker({
             </option>
           ))}
         </optgroup>
-        {installed.length > 0 && (
-          <optgroup label={`Installed fonts (${installed.length})`}>
-            {installed.map((family) => (
-              <option key={family} value={`face:${family}`}>
-                {family}
-              </option>
-            ))}
-          </optgroup>
-        )}
+        {group("Bangla fonts", menu.bangla)}
+        {group("Fonts", other)}
       </select>
     </label>
   );

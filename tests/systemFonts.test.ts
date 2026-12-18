@@ -68,11 +68,13 @@ describe("installed fonts", () => {
     expect(matchInstalledFamily(FACES, undefined)).toBeNull();
   });
 
-  it("puts the installed font first in CSS, with the standard one behind it", () => {
+  it("puts the installed font first in CSS, then the standard one and the Bangla font", () => {
     expect(cssFontStack({ font: "serif", fontFace: "Georgia" })).toBe(
-      '"Georgia", "Times New Roman", Times, serif',
+      '"Georgia", "Times New Roman", Times, "Noto Serif Bengali", "Noto Serif", serif',
     );
-    expect(cssFontStack({ font: "sans" })).toBe("Helvetica, Arial, sans-serif");
+    expect(cssFontStack({ font: "sans" })).toBe(
+      'Helvetica, Arial, "Noto Sans Bengali", "Noto Sans", sans-serif',
+    );
   });
 });
 
