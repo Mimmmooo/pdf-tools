@@ -49,6 +49,7 @@ import type { SearchHit } from "../../lib/textSearch";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
 import ViewDock from "./ViewDock";
+import { isEncryptedPdf } from "../../lib/pdf/encryption";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
 
@@ -164,8 +165,10 @@ function LoadedViewer({
   fullscreen,
   onFullscreenChange,
 }: LoadedViewerProps) {
+  /** Encrypted PDFs are shown, but pdf-lib cannot write them back. */
+  const encrypted = useMemo(() => isEncryptedPdf(doc.bytes), [doc.bytes]);
   /** Full screen is for reading; the Edit tools wait until it ends. */
-  const editing = mode === "edit" && !fullscreen;
+  const editing = mode === "edit" && !fullscreen && !encrypted;
   const columns = book ? 2 : 1;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageElements = useRef(new Map<number, HTMLDivElement>());
@@ -583,7 +586,7 @@ function LoadedViewer({
 
   // Page operations work on the PDF itself, so pending annotations are written in first.
   const changeMode = async (next: ViewerMode) => {
-    if (next === mode) return;
+    if (next === mode || (encrypted && next !== "view")) return;
     if (next === "organize" && doc.annotations.length > 0 && !(await flattenAnnotations())) {
       return;
     }
@@ -793,6 +796,11 @@ function LoadedViewer({
       {showBars && (
         <ViewerToolbar
           mode={mode}
+          readOnlyReason={
+            encrypted
+              ? "this PDF is protected with a password, so it can be viewed and searched, but not changed."
+              : undefined
+          }
           onModeChange={(next) => void changeMode(next)}
           canUndo={actions.canUndo}
           canRedo={actions.canRedo}

@@ -38,7 +38,7 @@ Click the logo at the top left to go to the start screen. Your PDFs stay open; c
 
 A dot on a tab means the document has unsaved changes. Click the **×** on a tab to close it; PDF Studio asks before closing anything you haven't saved.
 
-**Password-protected PDFs.** PDF Studio asks for the password when you open them.
+**Password-protected PDFs.** PDF Studio asks for the password when you open them. You can read and search them; **Edit** and **Organize** are not available for them.
 
 ---
 
@@ -189,11 +189,11 @@ On an open PDF, you can undo the result with Ctrl/⌘ + Z like any other edit.
 
 ![The Convert screen](screenshots/convert.webp)
 
-Click **Convert** at the top. Each tile is one conversion. Click a tile, add your file, choose the options, and convert.
+Click **Convert** at the top. Choose what you have in **From** and what you want in **To**, add your file, and click **Convert**. When you have a PDF open, **From** starts at **PDF**.
 
 ### Into PDF
 
-| Tile | Accepts | Notes |
+| From | Accepts | Notes |
 |---|---|---|
 | **Word to PDF** | .docx, .doc, .odt, .rtf, Pages | Keeps fonts, pictures and page layout. |
 | **PowerPoint to PDF** | .pptx, .ppt, .odp, Keynote | One page per slide. |
@@ -203,15 +203,14 @@ Click **Convert** at the top. Each tile is one conversion. Click a tile, add you
 
 ### Without LibreOffice
 
-Word, PowerPoint and Excel conversions use LibreOffice, which is part of the full Mac installation and an extra on Windows and Linux. Without it, those tiles are blurred and say **Needs LibreOffice**. Click one to:
+Word, PowerPoint and Excel conversions use LibreOffice, which is part of the full Mac installation and an extra on Windows and Linux. Without it, the Convert screen says so and offers **Get LibreOffice**:
 
-- **Install LibreOffice.** It is a 220 to 380 MB download, depending on your system, that you only do once. You can keep working, or press **Stop** and continue later from the same point.
-- **Use basic.** A simpler conversion that works right away:
+- **Get LibreOffice**, then **Install LibreOffice**. It is a 220 to 380 MB download, depending on your system, that you only do once. You can keep working, or press **Stop** and continue later from the same point.
+- **Basic conversion.** Where there is one, the app uses a simpler conversion that works right away:
 
-| Tile | Basic conversion |
+| Conversion | Basic conversion |
 |---|---|
-| **PDF to Word** | Headings and paragraphs, without pictures or design. |
-| **PDF to Excel** | The same rows and columns, in a plain file. |
+| **PDF to Word** or **OpenDocument** | Headings and paragraphs, without pictures or design. |
 | **Word to PDF** | Only the text of .docx files. English and Western European letters only. |
 | **Other files to PDF** | .txt files only. English and Western European letters only. |
 
@@ -223,15 +222,14 @@ The new PDFs open in PDF Studio, so you can check them and save them where you l
 
 ### From PDF
 
-Choose a PDF, or use the one you have open.
+Choose a PDF, or use the one you have open. Pick the format in **To**.
 
-| Tile | Gives you | Options |
+| To | Gives you | Options |
 |---|---|---|
-| **PDF to Word** | An editable .docx (or .odt) | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
-| **PDF to PowerPoint** | A .pptx with one slide per page | |
-| **PDF to Excel** | An .xlsx | Best for PDFs with simple tables. |
-| **PDF to images** | One PNG or JPG per page | **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. |
-| **PDF to text** | Plain text, Markdown or a web page | |
+| **Word** or **OpenDocument** | An editable .docx or .odt | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
+| **PowerPoint** | A .pptx with one slide per page | |
+| **PNG** or **JPG images** | One picture per page | **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. |
+| **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file | |
 
 Scanned PDFs are pictures of pages, so they have no text to convert. They still convert to images.
 

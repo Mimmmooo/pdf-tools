@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument, degrees } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFRawStream, PDFRef, decodePDFRawStream, degrees } from "pdf-lib";
 import {
   createBlankPdf,
   edgePlacement,
@@ -52,6 +52,36 @@ describe("create PDF", () => {
     expect(stampText("Page {n} of {total} · {date}", 3, 9, date)).toBe("Page 3 of 9 · 2026-12-14");
     expect(edgePlacement("bottom-center", 600, 800, 100, 10, 30)).toEqual({ x: 250, y: 30 });
     expect(edgePlacement("top-right", 600, 800, 100, 10, 30)).toEqual({ x: 470, y: 762 });
+  });
+
+  it("writes page numbers in a light colour on dark pages", async () => {
+    const source = await PDFDocument.create();
+    source.addPage([300, 300]);
+    source.addPage([300, 300]);
+    const output = await stampPages(await source.save(), {
+      ...DEFAULT_STAMP,
+      pageNumbers: { position: "bottom-center", format: "{n}", start: 1 },
+      header: { text: "Top", align: "left" },
+      darkEdges: { 2: { top: false, bottom: true } },
+    });
+    const document = await PDFDocument.load(output);
+    const content = (index: number) => {
+      const contents = document.getPage(index).node.Contents();
+      const streams = contents instanceof PDFArray ? contents.asArray() : [contents];
+      return streams
+        .map((item) => {
+          const stream = (
+            item instanceof PDFRef ? document.context.lookup(item) : item
+          ) as PDFRawStream;
+          return new TextDecoder().decode(decodePDFRawStream(stream).decode());
+        })
+        .join("\n");
+    };
+    // #333333 is 0.2 grey; #e8e8e8 is 0.9098.
+    expect(content(0)).not.toContain("0.9098");
+    expect(content(1)).toContain("0.9098");
+    // The header at the white top edge keeps the normal colour.
+    expect(content(1)).toContain("0.2 0.2 0.2 rg");
   });
 
   it("stamps the chosen pages and keeps the page count", async () => {

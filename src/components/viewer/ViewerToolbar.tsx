@@ -29,6 +29,8 @@ const MODES: Array<{ value: ViewerMode; label: string; icon: typeof Eye }> = [
 
 interface ViewerToolbarProps {
   mode: ViewerMode;
+  /** Why the PDF can only be viewed, when it cannot be edited. */
+  readOnlyReason?: string;
   onModeChange: (mode: ViewerMode) => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -58,6 +60,7 @@ interface ViewerToolbarProps {
 
 export default function ViewerToolbar({
   mode,
+  readOnlyReason,
   onModeChange,
   canUndo,
   canRedo,
@@ -97,17 +100,25 @@ export default function ViewerToolbar({
   return (
     <div className="viewer-toolbar" role="toolbar" aria-label="Viewer controls">
       <div className="mode-switch" role="tablist" aria-label="Mode">
-        {MODES.map(({ value, label, icon: Icon }) => (
-          <button
-            key={value}
-            role="tab"
-            aria-label={label}
-            aria-selected={mode === value}
-            onClick={() => onModeChange(value)}
-          >
-            <Icon size={16} aria-hidden="true" />
-          </button>
-        ))}
+        {MODES.map(({ value, label, icon: Icon }) => {
+          // Kept hoverable (not `disabled`), so the tip can say why.
+          const locked = value !== "view" && readOnlyReason !== undefined;
+          return (
+            <button
+              key={value}
+              role="tab"
+              aria-label={label}
+              aria-selected={mode === value}
+              aria-disabled={locked || undefined}
+              data-tip={locked ? `${label}: ${readOnlyReason}` : undefined}
+              onClick={() => {
+                if (!locked) onModeChange(value);
+              }}
+            >
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          );
+        })}
       </div>
 
       {mode !== "organize" && (

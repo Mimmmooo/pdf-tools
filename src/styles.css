@@ -590,6 +590,11 @@ footer {
   color: white;
 }
 
+.mode-switch button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .toolbar-end {
   margin-left: auto;
 }
@@ -1870,17 +1875,6 @@ footer {
   color: var(--iris-strong);
 }
 
-.tool-group + .tool-group {
-  margin-top: 30px;
-}
-
-.tool-group h2 {
-  margin: 0 0 12px;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 700;
-}
-
 .tool-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
@@ -1942,38 +1936,6 @@ footer {
   transform: translateY(-1px) scale(0.99);
 }
 
-/* Needs LibreOffice, which is not installed: blurred, but a click explains and offers it. */
-.tool-tile.is-locked .tool-flow,
-.tool-tile.is-locked .tool-description {
-  opacity: 0.5;
-  filter: blur(1.6px);
-  transition:
-    filter 220ms ease,
-    opacity 220ms ease;
-}
-
-.tool-tile.is-locked strong {
-  color: var(--ink-soft);
-}
-
-.tool-tile.is-locked:is(:hover, :focus-visible) :is(.tool-flow, .tool-description) {
-  opacity: 0.8;
-  filter: none;
-}
-
-.tool-lock {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgb(var(--iris-rgb) / 0.14);
-  color: var(--iris-strong);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .tool-tile strong {
   margin-top: 6px;
   font-size: 15px;
@@ -1985,53 +1947,58 @@ footer {
   line-height: 1.45;
 }
 
-.tool-flow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.convert-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+  max-width: 680px;
+}
+
+.convert-pick {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 5px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.convert-pick select {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.convert-pick select:disabled {
+  opacity: 1;
+  color: var(--ink-soft);
+}
+
+/* Only one choice: no arrow on any system. */
+:root .convert-pick select:disabled:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: none;
+}
+
+.convert-arrow {
+  flex: none;
+  margin-bottom: 11px;
   color: var(--ink-faint);
 }
 
-.tool-flow.is-large .format-badge {
-  padding: 5px 10px;
-  font-size: 13px;
-}
-
-.format-badge {
-  padding: 3px 8px;
-  border-radius: 7px;
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-.tone-pdf {
-  background: #e5484d;
-}
-
-.tone-word {
-  background: #2b579a;
-}
-
-.tone-powerpoint {
-  background: #c43e1c;
-}
-
-.tone-excel {
-  background: #217346;
-}
-
-.tone-image {
-  background: #0e9aa7;
-}
-
-.tone-text {
-  background: #5b6180;
-}
-
-.tone-office {
-  background: #8b5cf6;
+.convert-description {
+  max-width: 680px;
+  margin: 10px 0 22px;
+  font-size: 13.5px;
 }
 
 .tool-workspace {
@@ -2481,6 +2448,22 @@ footer {
     0 1px 2px rgb(23 25 51 / 0.08),
     0 14px 40px rgb(44 40 140 / 0.14);
   transition: width 300ms var(--ease-out);
+}
+
+/* Hints in a new, empty document. They are not part of it. */
+.doc-paper.is-blank > h1:first-child::before,
+.doc-paper.is-blank > p:nth-child(2)::before {
+  position: absolute;
+  color: #9aa0b4;
+  pointer-events: none;
+}
+
+.doc-paper.is-blank > h1:first-child::before {
+  content: "Untitled document";
+}
+
+.doc-paper.is-blank > p:nth-child(2)::before {
+  content: "Start writing here. Use the toolbar for headings, lists, tables and pictures.";
 }
 
 .doc-paper.font-serif {

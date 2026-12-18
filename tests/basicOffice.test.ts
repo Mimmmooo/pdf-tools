@@ -3,10 +3,9 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
   blocksToDocx,
+  blocksToOdt,
   blocksToPdf,
-  columnName,
   docxToBlocks,
-  rowsToXlsx,
   textToBlocks,
 } from "../src/lib/convert/basicOffice";
 
@@ -55,21 +54,30 @@ describe("basic Word documents", () => {
   });
 });
 
-describe("basic spreadsheets", () => {
-  it("names columns", () => {
-    expect([0, 25, 26, 701, 702].map(columnName)).toEqual(["A", "Z", "AA", "ZZ", "AAA"]);
-  });
-
-  it("keeps numbers as numbers and everything else as text", async () => {
-    const sheet = await part(
-      await rowsToXlsx([["Item", "12.5", "007", "=1+1"], [], ["<b>"]]),
-      "xl/worksheets/sheet1.xml",
+describe("basic OpenDocument files", () => {
+  it("writes headings, paragraphs and page breaks into a valid .odt", async () => {
+    const bytes = await blocksToOdt([
+      { text: "Report <2026> & more", level: 1 },
+      { text: "বাংলা লেখা", level: 0 },
+      { text: "Second page", level: 2, newPage: true },
+    ]);
+    const archive = await JSZip.loadAsync(bytes);
+    // The type marker is the first file, stored uncompressed.
+    expect(Object.keys(archive.files)[0]).toBe("mimetype");
+    expect(new TextDecoder().decode(bytes.subarray(30, 38))).toBe("mimetype");
+    expect(await archive.file("mimetype")!.async("string")).toBe(
+      "application/vnd.oasis.opendocument.text",
     );
-    expect(sheet).toContain('<c r="B1"><v>12.5</v></c>');
-    expect(sheet).toContain('<c r="C1" t="inlineStr"><is><t xml:space="preserve">007</t>');
-    expect(sheet).toContain(">=1+1</t>");
-    expect(sheet).toContain('<c r="A3" t="inlineStr"><is><t xml:space="preserve">&lt;b&gt;</t>');
-    expect(sheet).not.toContain("<f>");
+    const content = await part(bytes, "content.xml");
+    expect(content).toContain(
+      '<text:h text:style-name="Heading_1" text:outline-level="1">Report &lt;2026&gt; &amp; more</text:h>',
+    );
+    expect(content).toContain('<text:p text:style-name="Body">বাংলা লেখা</text:p>');
+    expect(content).toContain('text:style-name="Heading_2_Break" text:outline-level="2"');
+    expect(content).toContain('style:name="Heading_2_Break"');
+    expect(await part(bytes, "META-INF/manifest.xml")).toContain(
+      'manifest:full-path="content.xml"',
+    );
   });
 });
 

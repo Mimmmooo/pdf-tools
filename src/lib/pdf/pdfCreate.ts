@@ -96,7 +96,15 @@ export interface StampOptions {
   color: string;
   /** Distance from the page edge, in points. */
   margin: number;
+  /**
+   * Pages (by number) whose top or bottom edge is dark: page numbers, header and footer there
+   * are drawn in a light colour instead of `color`.
+   */
+  darkEdges?: Record<number, { top: boolean; bottom: boolean }>;
 }
+
+/** Text colour for page numbers, header and footer on a dark page. */
+export const LIGHT_STAMP_COLOR = "#e8e8e8";
 
 export const DEFAULT_STAMP: StampOptions = {
   pages: "",
@@ -202,7 +210,12 @@ export async function stampPages(bytes: Uint8Array, options: StampOptions): Prom
         size,
         options.margin,
       );
-      drawUpright(page, clean, x, y, { font, size, color: options.color });
+      const dark = options.darkEdges?.[number]?.[position.startsWith("top") ? "top" : "bottom"];
+      drawUpright(page, clean, x, y, {
+        font,
+        size,
+        color: dark ? LIGHT_STAMP_COLOR : options.color,
+      });
     };
 
     if (options.header?.text.trim()) {

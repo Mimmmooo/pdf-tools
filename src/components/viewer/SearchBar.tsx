@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ActualTextReader } from "../../lib/convert/actualText";
+import { readTextContent } from "../../lib/convert/pdfExport";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
 import { clampSearchSize, loadSearchSize, saveSearchSize } from "../../lib/searchSize";
 import { buildPageIndex, searchPage } from "../../lib/textSearch";
@@ -40,6 +42,10 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const indexes = useRef(new Map<number, PageTextIndex>());
+  // The letters of complex scripts such as Bangla, read from the PDF itself when needed.
+  const actualTexts = useRef<{ pdf: PDFDocumentProxy; reader: Promise<ActualTextReader> } | null>(
+    null,
+  );
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(-1);
@@ -118,7 +124,16 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
         if (!index) {
           try {
             const page = await pdf.getPage(pageNumber);
-            const content = await page.getTextContent();
+            if (actualTexts.current?.pdf !== pdf) {
+              actualTexts.current = {
+                pdf,
+                reader: pdf.getData().then((data) => new ActualTextReader(data)),
+              };
+            }
+            const reader = actualTexts.current.reader;
+            const content = await readTextContent(page, pageNumber - 1, {
+              page: async (index) => (await reader).page(index),
+            });
             index = buildPageIndex(
               content.items.flatMap((item) => ("str" in item ? [item as SearchTextItem] : [])),
             );

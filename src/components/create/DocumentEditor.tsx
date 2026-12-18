@@ -25,14 +25,25 @@ import type { DocumentSetup, FontChoice, MarginName } from "../../lib/create/doc
 
 const DRAFT_KEY = "pdf-studio.document-draft";
 
-const STARTER = `<h1>Untitled document</h1><p>Start writing here. Use the toolbar for headings, lists, tables and pictures.</p>`;
+/** An empty title and paragraph; their hints are placeholders, not text of the document. */
+const STARTER = "<h1><br></h1><p><br></p>";
+
+/** The text earlier versions started a new document with. */
+const OLD_STARTER = `<h1>Untitled document</h1><p>Start writing here. Use the toolbar for headings, lists, tables and pictures.</p>`;
 
 function loadDraft(): string {
   try {
-    return localStorage.getItem(DRAFT_KEY) || STARTER;
+    const draft = localStorage.getItem(DRAFT_KEY);
+    return draft && draft !== OLD_STARTER ? draft : STARTER;
   } catch {
     return STARTER;
   }
+}
+
+/** Show the placeholders while the document has nothing in it. */
+function markBlank(paper: HTMLElement) {
+  const blank = !paper.textContent?.trim() && !paper.querySelector("img, table, hr");
+  paper.classList.toggle("is-blank", blank);
 }
 
 function saveDraft(html: string) {
@@ -68,6 +79,7 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
   useEffect(() => {
     const paper = paperRef.current;
     if (paper && !paper.innerHTML) paper.innerHTML = loadDraft();
+    if (paper) markBlank(paper);
     document.execCommand("styleWithCSS", false, "false");
     // New lines become paragraphs, so lists and headings convert cleanly.
     document.execCommand("defaultParagraphSeparator", false, "p");
@@ -130,6 +142,7 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
       selection.removeAllRanges();
       selection.addRange(caret);
     }
+    markBlank(paper);
     saveDraft(paper.innerHTML);
   };
 
@@ -306,7 +319,23 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
             width: `${width * (96 / 72)}px`,
             padding: `${margin * (96 / 72)}px`,
           }}
-          onInput={(event) => saveDraft(event.currentTarget.innerHTML)}
+          onFocus={(event) => {
+            // A new document is typed from its title. After the click has placed the caret.
+            const paper = event.currentTarget;
+            window.setTimeout(() => {
+              const title = paper.firstElementChild;
+              if (!paper.classList.contains("is-blank") || !title) return;
+              const caret = document.createRange();
+              caret.setStart(title, 0);
+              caret.collapse(true);
+              window.getSelection()?.removeAllRanges();
+              window.getSelection()?.addRange(caret);
+            });
+          }}
+          onInput={(event) => {
+            markBlank(event.currentTarget);
+            saveDraft(event.currentTarget.innerHTML);
+          }}
         />
       </div>
 

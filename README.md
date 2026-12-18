@@ -26,7 +26,7 @@
 | **Edit** | Highlight, draw, add shapes, text and sticky notes, or replace existing text |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
 | **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
-| **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, Excel, images or text |
+| **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, images or text |
 
 Your files never leave your computer: no account, no uploads. There are 11 themes, and you can make your own.
 
@@ -92,7 +92,7 @@ For the AppImage, run `chmod +x PDF.Studio_*.AppImage` once, then open the file.
 2. **Change it.** Use **Edit** to mark it up, or **Organize pages** to rearrange it.
 3. **Save it.** Press Ctrl + S (⌘ S on a Mac) and choose where. Your original stays as it is unless you replace it.
 
-**Converting Word, PowerPoint or Excel?** This uses LibreOffice, which is free. The full Mac installation includes it. Otherwise, open **Convert**, click a tile marked **Needs LibreOffice**, then **Install LibreOffice**. You only do this once.
+**Converting Word, PowerPoint or Excel?** This uses LibreOffice, which is free. The full Mac installation includes it. Otherwise, open **Convert**, choose the conversion, then click **Get LibreOffice**. You only do this once.
 
 The **[User manual](docs/USER_MANUAL.md)** explains every tool and shortcut, and helps when something goes wrong.
 
