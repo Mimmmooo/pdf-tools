@@ -1,11 +1,14 @@
 //! Fonts installed on this computer, so text added or replaced in Edit mode can use them.
 //!
 //! The list comes from the system font folders (and Microsoft Office's own fonts when Office is
-//! installed). Fonts are only read, never copied anywhere: the app embeds the glyphs it uses
-//! into the PDF the user saves, as any app does when printing to PDF.
+//! installed), and from the open-source fonts that come with the app (Google Docs fonts, fonts
+//! with the widths of the Office fonts, and Bangla fonts). Fonts are only read, never copied
+//! anywhere: the app embeds the glyphs it uses into the PDF the user saves, as any app does when
+//! printing to PDF.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Serialize;
 
@@ -27,6 +30,22 @@ pub struct FontFace {
     pub italic: bool,
     /// PostScript (CFF) outlines rather than TrueType ones.
     pub cff: bool,
+    /// One of the fonts that come with the app (the page has to load it to show it).
+    pub bundled: bool,
+    /// Has Bangla letters.
+    pub bengali: bool,
+}
+
+/// Folder of the fonts that come with the app, set once at start-up.
+static BUNDLED_FONTS: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tell the font list where the app's own fonts are (the `fonts` folder of its resources).
+pub fn set_bundled_dir(dir: PathBuf) {
+    let _ = BUNDLED_FONTS.set(dir);
+}
+
+fn bundled_dir() -> Option<&'static PathBuf> {
+    BUNDLED_FONTS.get().filter(|dir| dir.is_dir())
 }
 
 /// Folders that hold installed fonts.
@@ -64,6 +83,7 @@ pub fn font_dirs() -> Vec<PathBuf> {
             dirs.push(PathBuf::from(home).join(".fonts"));
         }
     }
+    dirs.extend(bundled_dir().cloned());
     dirs.into_iter().filter(|dir| dir.is_dir()).collect()
 }
 
@@ -154,6 +174,7 @@ fn name_of(face: &ttf_parser::Face, ids: &[u16]) -> Option<String> {
 
 /// The faces in one font file.
 pub fn faces_in(path: &Path, data: &[u8]) -> Vec<FontFace> {
+    let bundled = bundled_dir().is_some_and(|dir| path.starts_with(dir));
     use ttf_parser::name_id;
     let count = ttf_parser::fonts_in_collection(data).unwrap_or(1);
     let mut faces = Vec::new();
@@ -181,6 +202,10 @@ pub fn faces_in(path: &Path, data: &[u8]) -> Vec<FontFace> {
             weight: face.weight().to_number(),
             italic: face.is_italic() || face.is_oblique(),
             cff: tables.cff.is_some() || tables.cff2.is_some(),
+            bundled,
+            // Ka and the vowel sign i: a real Bangla font, not one with a few stray letters.
+            bengali: face.glyph_index('\u{0995}').is_some()
+                && face.glyph_index('\u{09BF}').is_some(),
         });
     }
     faces
@@ -204,12 +229,15 @@ pub fn list_fonts() -> Vec<FontFace> {
             faces.extend(faces_in(&path, &data));
         }
     }
+    // An installed copy of a font that also comes with the app is the one listed: the page
+    // can show it without loading it.
     faces.sort_by(|a, b| {
         a.family
             .to_lowercase()
             .cmp(&b.family.to_lowercase())
             .then(a.italic.cmp(&b.italic))
             .then(a.weight.cmp(&b.weight))
+            .then(a.bundled.cmp(&b.bundled))
     });
     faces.dedup_by(|a, b| a.family == b.family && a.style == b.style);
     faces
@@ -313,6 +341,41 @@ mod tests {
             ],
         );
         assert_eq!(family.as_deref(), Some(collection.family.as_str()));
+    }
+
+    #[test]
+    fn lists_the_fonts_that_come_with_the_app() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
+        set_bundled_dir(dir.clone());
+        let faces = list_fonts();
+        for family in [
+            "Noto Sans Bengali",
+            "Hind Siliguri",
+            "Carlito",
+            "Roboto",
+            "Lora",
+        ] {
+            let face = faces
+                .iter()
+                .find(|face| face.family == family)
+                .unwrap_or_else(|| panic!("{family} is listed"));
+            let bytes = read_font(Path::new(&face.path), face.index).expect("readable");
+            assert!(ttf_parser::Face::parse(&bytes, 0).is_ok());
+        }
+        let bold = faces
+            .iter()
+            .find(|face| face.family == "Roboto" && face.weight == 700 && face.italic)
+            .expect("Roboto Bold Italic");
+        assert_eq!(bold.style, "Bold Italic");
+        assert!(!bold.bengali);
+        assert!(faces
+            .iter()
+            .filter(|face| face.family.contains("Bengali") || face.family == "Hind Siliguri")
+            .all(|face| face.bengali));
+        assert!(faces
+            .iter()
+            .filter(|face| face.path.starts_with(dir.to_str().unwrap()))
+            .all(|face| face.bundled));
     }
 
     #[test]

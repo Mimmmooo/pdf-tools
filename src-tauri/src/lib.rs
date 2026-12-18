@@ -362,6 +362,9 @@ pub fn run() {
         .manage(updates::AvailableUpdate::default())
         .manage(converter::Installation::default())
         .setup(|_app| {
+            if let Ok(resources) = _app.path().resource_dir() {
+                fonts::set_bundled_dir(resources.join("fonts"));
+            }
             #[cfg(target_os = "macos")]
             _app.set_menu(app_menu(_app.handle())?)?;
             Ok(())

@@ -50,6 +50,7 @@ import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
 import ViewDock from "./ViewDock";
 import { isEncryptedPdf } from "../../lib/pdf/encryption";
+import { ActualTextReader } from "../../lib/convert/actualText";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
 
@@ -165,6 +166,8 @@ function LoadedViewer({
   fullscreen,
   onFullscreenChange,
 }: LoadedViewerProps) {
+  /** The real text of Bangla and other complex scripts, for "Edit existing text". */
+  const actualTexts = useMemo(() => new ActualTextReader(doc.bytes), [doc.bytes]);
   /** Encrypted PDFs are shown, but pdf-lib cannot write them back. */
   const encrypted = useMemo(() => isEncryptedPdf(doc.bytes), [doc.bytes]);
   /** Full screen is for reading; the Edit tools wait until it ends. */
@@ -688,6 +691,7 @@ function LoadedViewer({
             styleChange={styleChange}
             onEditingStyle={setEditingStyle}
             onFormatShortcut={(key) => changeToolStyle({ [key]: !toolbarStyle[key] })}
+            actualTexts={actualTexts}
           />
         )
       : undefined;

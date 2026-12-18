@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { fontFileKey, textFormat } from "./annotations";
-import type { Annotation, FontFiles } from "./annotations";
+import type { Annotation, FontFamily, FontFiles, TextFormatting } from "./annotations";
 import { isDesktop } from "./platform";
+import { fallbackFamilies } from "./scripts";
 
 /** One face of a font installed on this computer (from the Rust `list_fonts` command). */
 export interface SystemFontFace {
@@ -14,6 +15,10 @@ export interface SystemFontFace {
   weight: number;
   italic: boolean;
   cff: boolean;
+  /** Comes with the app: the page loads it before showing text in it. */
+  bundled?: boolean;
+  /** Has Bangla letters. */
+  bengali?: boolean;
 }
 
 let faces: SystemFontFace[] | null = null;
@@ -48,19 +53,79 @@ export function fontFamilies(list: SystemFontFace[]): string[] {
   return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** Installed font family names, for the font menu. */
-export function useSystemFontFamilies(): string[] {
-  const [families, setFamilies] = useState<string[]>(() => fontFamilies(cachedSystemFonts()));
+/** Font families for the font menu, in groups. */
+export interface FontMenu {
+  /** Families with Bangla letters. */
+  bangla: string[];
+  /** The others. */
+  other: string[];
+}
+
+export function fontMenu(list: SystemFontFace[]): FontMenu {
+  const bangla = new Set(list.filter((face) => face.bengali).map((face) => face.family));
+  const families = fontFamilies(list);
+  return {
+    bangla: families.filter((family) => bangla.has(family)),
+    other: families.filter((family) => !bangla.has(family)),
+  };
+}
+
+/** Installed font families and those that come with the app, for the font menu. */
+export function useSystemFontFamilies(): FontMenu {
+  const [menu, setMenu] = useState<FontMenu>(() => fontMenu(cachedSystemFonts()));
   useEffect(() => {
     let cancelled = false;
     void loadSystemFonts().then((list) => {
-      if (!cancelled) setFamilies(fontFamilies(list));
+      if (!cancelled) setMenu(fontMenu(list));
     });
     return () => {
       cancelled = true;
     };
   }, []);
-  return families;
+  return menu;
+}
+
+const webFonts = new Map<string, Promise<void>>();
+
+/**
+ * Make a font that comes with the app usable on the page (the page only knows installed fonts).
+ * Does nothing for installed fonts, in the browser build, or when the font is loaded already.
+ */
+export async function ensureWebFont(family: string, bold = false, italic = false): Promise<void> {
+  if (!isDesktop() || typeof FontFace === "undefined" || typeof document === "undefined") return;
+  const face = pickFace(await loadSystemFonts(), family, bold, italic);
+  if (!face?.bundled) return;
+  const key = `${face.path}#${face.index}`;
+  let loading = webFonts.get(key);
+  if (!loading) {
+    loading = invoke<ArrayBuffer>("read_font", { path: face.path, index: face.index })
+      .then((buffer) =>
+        new FontFace(face.family, buffer, {
+          weight: String(face.weight),
+          style: face.italic ? "italic" : "normal",
+        }).load(),
+      )
+      .then((loaded) => {
+        document.fonts.add(loaded);
+      })
+      .catch(() => undefined);
+    webFonts.set(key, loading);
+  }
+  return loading;
+}
+
+/** Load the fonts text in this format needs on the page, including its Bangla and Unicode fonts. */
+export function ensureWebFontsFor(
+  text: string,
+  format: Pick<TextFormatting, "fontFace" | "bold" | "italic"> & { font: FontFamily },
+): Promise<unknown> {
+  const families = [
+    ...(format.fontFace ? [format.fontFace] : []),
+    ...fallbackFamilies(text, format.font),
+  ];
+  return Promise.all(
+    families.map((family) => ensureWebFont(family, format.bold ?? false, format.italic ?? false)),
+  );
 }
 
 /** The face of a family closest to the wanted style (an exact match when there is one). */
@@ -126,16 +191,38 @@ export function matchInstalledFamily(
  * cannot be read are left out; their text falls back to the standard font of its family.
  */
 export async function loadAnnotationFonts(annotations: Annotation[]): Promise<FontFiles> {
-  const wanted = new Map<string, { face: string; bold: boolean; italic: boolean }>();
+  const pieces: TextPiece[] = [];
   for (const annotation of annotations) {
     if (annotation.kind !== "text" && annotation.kind !== "textEdit") continue;
-    const format = textFormat(annotation);
-    if (!format.fontFace) continue;
-    wanted.set(fontFileKey(format.fontFace, format.bold, format.italic), {
-      face: format.fontFace,
-      bold: format.bold,
-      italic: format.italic,
-    });
+    const text =
+      annotation.text + (annotation.kind === "textEdit" ? (annotation.originalText ?? "") : "");
+    pieces.push({ text, format: textFormat(annotation) });
+  }
+  return loadTextFonts(pieces);
+}
+
+/** Text to be written and the font settings it is written with. */
+export interface TextPiece {
+  text: string;
+  format: Pick<TextFormatting, "font" | "fontFace" | "bold" | "italic">;
+}
+
+/**
+ * The font files text needs when saved: the chosen installed font, and the bundled fonts for
+ * Bangla and other letters it may lack.
+ */
+export async function loadTextFonts(pieces: TextPiece[]): Promise<FontFiles> {
+  const wanted = new Map<string, { face: string; bold: boolean; italic: boolean }>();
+  const want = (face: string, bold: boolean, italic: boolean) =>
+    wanted.set(fontFileKey(face, bold, italic), { face, bold, italic });
+  for (const { text, format } of pieces) {
+    const bold = format.bold ?? false;
+    const italic = format.italic ?? false;
+    if (format.fontFace) want(format.fontFace, bold, italic);
+    // Bangla and other letters the chosen font may lack are written in the bundled fonts.
+    for (const family of fallbackFamilies(text, format.font ?? "sans")) {
+      want(family, bold, italic);
+    }
   }
   if (wanted.size === 0 || !isDesktop()) return {};
   const list = await loadSystemFonts();

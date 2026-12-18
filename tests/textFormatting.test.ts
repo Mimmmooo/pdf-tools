@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PDFDocument, PDFRawStream, StandardFonts, decodePDFRawStream } from "pdf-lib";
 import { detectFont, textFormat } from "../src/lib/annotations";
 import type { TextAnnotation, TextEditAnnotation } from "../src/lib/annotations";
-import { sampleTextColors } from "../src/lib/pageColors";
+import { inkReach, sampleTextColors } from "../src/lib/pageColors";
 import {
   alignOffset,
   applyAnnotations,
@@ -178,5 +178,25 @@ describe("saving formatted text", () => {
     };
     const output = await applyAnnotations(await blankPdf(), [text]);
     expect(await pageFonts(output)).toContain("Courier-Oblique");
+  });
+});
+
+describe("inkReach", () => {
+  const area = (columns: string) => {
+    // One row per pixel row (3 rows), a column is ink ("#") or white (".").
+    const width = columns.length;
+    const data = new Uint8ClampedArray(width * 3 * 4).fill(255);
+    for (let y = 0; y < 3; y++) {
+      [...columns].forEach((column, x) => {
+        if (column === "#") data.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      });
+    }
+    return { data, width, height: 3 };
+  };
+
+  it("follows letters past the edge and stops at a word gap", () => {
+    expect(inkReach(area("##.#.....###"), "#ffffff", 3)).toBe(4);
+    expect(inkReach(area("....##"), "#ffffff", 3)).toBe(0);
+    expect(inkReach(area("######"), "#ffffff", 3)).toBe(6);
   });
 });

@@ -44,7 +44,7 @@ import { darkPageEdges } from "../../lib/pdf/pageShades";
 import { parsePageRanges } from "../../lib/pdf/pdfPageRanges";
 import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
 import DocumentEditor from "./DocumentEditor";
-import { loadAnnotationFonts } from "../../lib/systemFonts";
+import { loadAnnotationFonts, loadTextFonts } from "../../lib/systemFonts";
 
 type CreateToolId = "blank" | "combine" | "write" | "stamp";
 
@@ -536,6 +536,13 @@ function StampWorkspace({
     }
   };
 
+  /** Fonts for Bangla and other letters Helvetica lacks in the stamped text. */
+  const stampFonts = () =>
+    loadTextFonts([
+      { text: `${header} ${footer} ${numbers ? format : ""}`, format: { font: "sans" } },
+      { text: watermark, format: { font: "sans", bold: true } },
+    ]);
+
   const apply = () =>
     task.run(async () => {
       if (!current) throw new Error("Choose a PDF first.");
@@ -551,7 +558,7 @@ function StampWorkspace({
             : activeDocument.bytes;
         applyEdit(
           activeDocument.id,
-          await runPdfOperation("stampPages", base, await withShades(base)),
+          await runPdfOperation("stampPages", base, await withShades(base), await stampFonts()),
         );
         onShowDocument();
         return "";
@@ -560,6 +567,7 @@ function StampWorkspace({
         "stampPages",
         current.bytes,
         await withShades(current.bytes),
+        await stampFonts(),
       );
       onOpenPdfs([{ name: `${baseName(current.name)} (numbered).pdf`, path: null, bytes }]);
       return "";

@@ -1,3 +1,5 @@
+import { bengaliFamily, unicodeFamily } from "./scripts";
+
 /**
  * Annotations drawn in Edit mode. Coordinates are in PDF user space of the unrotated page
  * (points, origin at the bottom left), so they stay put when the view is zoomed or rotated
@@ -137,10 +139,18 @@ export function textFormat(annotation: TextAnnotation | TextEditAnnotation): Tex
   };
 }
 
-/** CSS font list for a format: the installed font first, then the standard one. */
+/**
+ * CSS font list for a format: the installed font first, then the standard one, then the Bangla
+ * and Unicode fonts that come with the app (the ones saving uses for letters the others lack).
+ */
 export function cssFontStack(format: Pick<TextFormat, "font"> & { fontFace?: string | null }) {
-  const standard = cssFontFamily(format.font);
-  return format.fontFace ? `"${format.fontFace.replace(/["\\]/g, "")}", ${standard}` : standard;
+  const standard = cssFontFamily(format.font).split(", ");
+  const generic = standard.pop();
+  const fallbacks = [bengaliFamily(format.font), unicodeFamily(format.font)].map(
+    (family) => `"${family}"`,
+  );
+  const face = format.fontFace ? [`"${format.fontFace.replace(/["\\]/g, "")}"`] : [];
+  return [...face, ...standard, ...fallbacks, generic].join(", ");
 }
 
 /** Key of an installed font file for a family and style (see FontFiles). */

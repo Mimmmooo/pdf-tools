@@ -1,3 +1,6 @@
+// fontkit's Bangla (and other Indian script) shaper needs this generator helper, which its
+// build expects as a global. Without it, writing Bangla text throws.
+import "regenerator-runtime/runtime.js";
 import {
   PDFHexString,
   PDFName,
@@ -6,13 +9,23 @@ import {
   PDFOperatorNames,
   PDFString,
   StandardFonts,
+  beginText,
+  endText,
   popGraphicsState,
   pushGraphicsState,
   rgb,
   setCharacterSpacing,
+  setFillingRgbColor,
+  setGraphicsState,
+  showText,
+  setFontAndSize,
+  setTextMatrix,
 } from "pdf-lib";
 import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
+import { fixFontkit } from "./fontkitFix";
+import { shapeText, shapedOperators } from "./shapedText";
+import type { Shaped } from "./shapedText";
 import {
   arrowHead,
   fitScale,
@@ -40,6 +53,7 @@ import type {
   TextFormat,
 } from "../annotations";
 import { loadSource } from "./pdfOperations";
+import { BENGALI, JOINS_PREVIOUS, NEEDS_SHAPING, bengaliFamily, unicodeFamily } from "../scripts";
 
 /** Opacity of highlights, drawn with the Multiply blend mode so text stays readable. */
 const HIGHLIGHT_OPACITY = 0.5;
@@ -75,7 +89,76 @@ export function standardFontName(family: FontFamily, bold = false, italic = fals
   return fonts[family][(bold ? 1 : 0) + (italic ? 2 : 0)];
 }
 
-class FontCache {
+/** A piece of a line of text in one font. */
+export interface FontPart {
+  text: string;
+  font: PDFFont;
+  /** Letters that change shape and order (Bangla): written with their real text as well. */
+  shaped: boolean;
+}
+
+/** Whether a font can draw a character. */
+export function fontHas(font: PDFFont, char: string): boolean {
+  const glyphs = (font as unknown as { embedder?: { font?: { hasGlyphForCodePoint?: unknown } } })
+    .embedder?.font;
+  const code = char.codePointAt(0) ?? 0;
+  if (glyphs && typeof glyphs.hasGlyphForCodePoint === "function") {
+    return (glyphs.hasGlyphForCodePoint as (code: number) => boolean).call(glyphs, code);
+  }
+  try {
+    font.encodeText(char);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Split text into pieces by font: the format's own font where it has the letters, the bundled
+ * Bangla font for Bangla it lacks, and the bundled Unicode font for other letters it lacks.
+ * Vowel signs, joiners and spaces stay with the letters before them, so words are shaped whole.
+ */
+export function splitByFont(text: string, fonts: Array<PDFFont | null>): FontPart[] {
+  const [primary, bangla, unicode] = fonts as [PDFFont, PDFFont | null, PDFFont | null];
+  const parts: FontPart[] = [];
+  for (const char of text) {
+    const current = parts[parts.length - 1];
+    let font: PDFFont;
+    if (current && JOINS_PREVIOUS.test(char) && fontHas(current.font, char)) {
+      font = current.font;
+    } else if (fontHas(primary, char)) {
+      font = primary;
+    } else if (bangla && BENGALI.test(char) && fontHas(bangla, char)) {
+      font = bangla;
+    } else if (unicode && fontHas(unicode, char)) {
+      font = unicode;
+    } else {
+      font = primary;
+    }
+    if (current && current.font === font) current.text += char;
+    else parts.push({ text: char, font, shaped: false });
+  }
+  for (const part of parts) {
+    part.text = encodableText(part.font, part.text);
+    part.shaped = NEEDS_SHAPING.test(part.text);
+  }
+  return parts;
+}
+
+/** Width of pieces of text, with extra space after each character. */
+export function partsWidth(parts: FontPart[], size: number, spacing = 0): number {
+  return parts.reduce((total, part) => {
+    const shaped = part.shaped ? shapeText(part.font, part.text, size) : null;
+    if (shaped) return total + shaped.width + spacing * shaped.count;
+    return total + part.font.widthOfTextAtSize(part.text, size) + spacing * [...part.text].length;
+  }, 0);
+}
+
+/** The font settings of a piece of text. */
+export type FontChoice = Pick<TextFormat, "font" | "fontFace" | "bold" | "italic">;
+
+/** Fonts embedded in one document, from supplied files or the standard fonts. */
+export class FontCache {
   private fonts = new Map<string, PDFFont>();
   private fontkitReady = false;
   constructor(
@@ -93,29 +176,53 @@ class FontCache {
     return font;
   }
 
-  /** The installed font of the format when its file was supplied, else the standard font. */
-  async forFormat(format: TextFormat): Promise<PDFFont> {
-    if (format.fontFace) {
-      const key = fontFileKey(format.fontFace, format.bold, format.italic);
-      const file = this.files[key];
-      if (file) {
-        let font = this.fonts.get(key);
-        if (!font) {
-          if (!this.fontkitReady) {
-            this.doc.registerFontkit(fontkit);
-            this.fontkitReady = true;
-          }
-          try {
-            font = await this.doc.embedFont(file.bytes, { subset: file.subset });
-            this.fonts.set(key, font);
-          } catch {
-            // A font pdf-lib cannot read falls back to the standard font below.
-          }
-        }
-        if (font) return font;
+  /**
+   * A supplied font file, embedded once. Only the letters used are embedded (a "subset"): that
+   * is also what makes Bangla come out right, since the whole-font writer loses the widths of
+   * the joined letter forms.
+   */
+  private async file(key: string, subset: boolean): Promise<PDFFont | null> {
+    const file = this.files[key];
+    if (!file) return null;
+    const cacheKey = `${key}|${subset ? "subset" : "whole"}`;
+    let font = this.fonts.get(cacheKey);
+    if (!font) {
+      if (!this.fontkitReady) {
+        this.doc.registerFontkit(fontkit);
+        this.fontkitReady = true;
+      }
+      try {
+        font = await this.doc.embedFont(file.bytes, { subset });
+        fixFontkit(font);
+        this.fonts.set(cacheKey, font);
+      } catch {
+        // A font pdf-lib cannot read falls back to the standard font.
+        return null;
       }
     }
+    return font;
+  }
+
+  /** The installed font of the format when its file was supplied, else the standard font. */
+  async forFormat(format: FontChoice, shaped = false): Promise<PDFFont> {
+    if (format.fontFace) {
+      const key = fontFileKey(format.fontFace, format.bold, format.italic);
+      const font = await this.file(key, shaped || (this.files[key]?.subset ?? true));
+      if (font) return font;
+    }
     return this.get(format.font, format.bold, format.italic);
+  }
+
+  /** The fonts for {@link splitByFont}: the format's own, then the Bangla and Unicode ones. */
+  async forText(format: FontChoice, text: string): Promise<Array<PDFFont | null>> {
+    const shaped = NEEDS_SHAPING.test(text);
+    const bundled = (family: string) =>
+      this.file(fontFileKey(family, format.bold, format.italic), true);
+    return [
+      await this.forFormat(format, shaped),
+      BENGALI.test(text) ? await bundled(bengaliFamily(format.font)) : null,
+      await bundled(unicodeFamily(format.font)),
+    ];
   }
 }
 
@@ -308,15 +415,38 @@ function shape(annotation: ShapeAnnotation): Built {
   };
 }
 
-function freeText(annotation: TextAnnotation, font: PDFFont): Built {
+/** Text showing operators for pieces of a line, each in its font, from (x, baseline). */
+function showParts(
+  parts: FontPart[],
+  names: Map<PDFFont, string>,
+  x: number,
+  baseline: number,
+  size: number,
+): string {
+  let out = `1 0 0 1 ${nums(x, baseline)} Tm\n`;
+  for (const part of parts) {
+    if (!part.text) continue;
+    const shaped = part.shaped ? shapeText(part.font, part.text, size) : null;
+    const text = shaped
+      ? shapedOperators(shaped)
+      : `${part.font.encodeText(part.text).toString()} Tj`;
+    const show = `/${names.get(part.font)} ${fmt(size)} Tf ${text}`;
+    // Shaped letters are drawn in another order than they are read: the real text goes along.
+    out += part.shaped
+      ? `/Span <</ActualText ${PDFHexString.fromText(part.text).toString()}>> BDC ${show} EMC\n`
+      : `${show}\n`;
+    // The next piece starts where this one ends: Tj moves the text position.
+  }
+  return out;
+}
+
+function freeText(annotation: TextAnnotation, fonts: Array<PDFFont | null>): Built {
   const format = textFormat(annotation);
   const [r, g, b] = hexToRgb(annotation.color);
   const size = annotation.fontSize;
   const spacing = format.letterSpacing;
-  const lines = textLines(annotation.text).map((line) => encodableText(font, line));
-  const widths = lines.map(
-    (line) => font.widthOfTextAtSize(line, size) + spacing * [...line].length,
-  );
+  const lines = textLines(annotation.text).map((line) => splitByFont(line, fonts));
+  const widths = lines.map((parts) => partsWidth(parts, size, spacing));
   const width = Math.max(1, ...widths);
   const height = size * format.lineHeight * lines.length;
   const pad = format.background ? Math.max(2, size * 0.2) : 1;
@@ -327,19 +457,28 @@ function freeText(annotation: TextAnnotation, font: PDFFont): Built {
     annotation.y + pad,
   ];
 
+  // One resource name per font used.
+  const names = new Map<PDFFont, string>();
+  for (const parts of lines) {
+    for (const part of parts) {
+      if (!names.has(part.font)) names.set(part.font, `F${names.size + 1}`);
+    }
+  }
+  if (names.size === 0) names.set(fonts[0]!, "F1");
+
   let appearance = "";
   if (format.background) {
     const [br, bg, bb] = hexToRgb(format.background);
     appearance += `${nums(br, bg, bb)} rg ${nums(rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1])} re f\n`;
   }
-  appearance += `BT /F1 ${fmt(size)} Tf ${nums(r, g, b)} rg${spacing ? ` ${fmt(spacing)} Tc` : ""}\n`;
+  appearance += `BT ${nums(r, g, b)} rg${spacing ? ` ${fmt(spacing)} Tc` : ""}\n`;
   const positions = lines.map((_, index) => ({
     x: annotation.x + alignOffset(format.align, width, widths[index]),
     baseline: lineBaseline(annotation.y, size, index, format.lineHeight),
   }));
-  lines.forEach((line, index) => {
+  lines.forEach((parts, index) => {
     const { x, baseline } = positions[index];
-    appearance += `1 0 0 1 ${nums(x, baseline)} Tm ${font.encodeText(line).toString()} Tj\n`;
+    appearance += showParts(parts, names, x, baseline, size);
   });
   appearance += "ET\n";
   const decorations = lines.flatMap((_, index) =>
@@ -351,14 +490,15 @@ function freeText(annotation: TextAnnotation, font: PDFFont): Built {
       appearance += `${fmt(thickness)} w ${nums(x1, y)} m ${nums(x2, y)} l S\n`;
     }
   }
+  const firstName = names.values().next().value ?? "F1";
   return {
     subtype: "FreeText",
     rect,
     appearance,
-    resources: { Font: { F1: font.ref } },
+    resources: { Font: Object.fromEntries([...names].map(([font, name]) => [name, font.ref])) },
     extra: {
       Contents: PDFHexString.fromText(annotation.text),
-      DA: PDFString.of(`/F1 ${fmt(size)} Tf ${nums(r, g, b)} rg`),
+      DA: PDFString.of(`/${firstName} ${fmt(size)} Tf ${nums(r, g, b)} rg`),
       Q: format.align === "center" ? 1 : format.align === "right" ? 2 : 0,
       BS: { W: 0 },
     },
@@ -436,6 +576,73 @@ async function coverPicture(page: PDFPage, dataUrl: string | undefined) {
   }
 }
 
+export interface DrawPartsOptions {
+  x: number;
+  y: number;
+  size: number;
+  color: [number, number, number];
+  opacity?: number;
+  /** Turn, in degrees counter-clockwise, around (x, y). */
+  angle?: number;
+}
+
+/**
+ * Draw one line of text into the page, piece by piece in each piece's font (see
+ * {@link splitByFont}), with Bangla shaped and carrying its real text.
+ */
+export function drawTextParts(page: PDFPage, parts: FontPart[], options: DrawPartsOptions) {
+  const { x, y, size, color, opacity = 1, angle = 0 } = options;
+  const radians = (angle * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const operators: PDFOperator[] = [pushGraphicsState()];
+  if (opacity < 1) {
+    const state = page.node.newExtGState(
+      "GS",
+      page.doc.context.obj({ Type: "ExtGState", ca: opacity, CA: opacity }),
+    );
+    operators.push(setGraphicsState(state));
+  }
+  operators.push(
+    beginText(),
+    setFillingRgbColor(...color),
+    setTextMatrix(cos, sin, -sin, cos, x, y),
+  );
+  for (const part of parts) {
+    if (!part.text) continue;
+    const key = page.node.newFontDictionary(part.font.name, part.font.ref);
+    operators.push(setFontAndSize(key, size));
+    const shaped = part.shaped ? shapeText(part.font, part.text, size) : null;
+    if (shaped) {
+      operators.push(
+        PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [
+          PDFName.of("Span"),
+          `<</ActualText ${PDFHexString.fromText(part.text).toString()}>>`,
+        ]),
+        ...shapedPageOperators(shaped),
+        PDFOperator.of(PDFOperatorNames.EndMarkedContent),
+      );
+    } else {
+      operators.push(showText(part.font.encodeText(part.text)));
+    }
+  }
+  operators.push(endText(), popGraphicsState());
+  page.pushOperators(...operators);
+}
+
+/** The operators of shapedOperators, for drawing on a page with pdf-lib. */
+function shapedPageOperators(shaped: Shaped): PDFOperator[] {
+  const raised = shaped.runs.some((run) => run.rise !== 0);
+  const rise = (value: number) =>
+    PDFOperator.of(PDFOperatorNames.SetTextRise, [PDFNumber.of(value)]);
+  const operators = shaped.runs.flatMap((run) => [
+    ...(raised ? [rise(run.rise)] : []),
+    // A raw argument is written as it is: the array of shapes and moves.
+    PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [`[${run.items}]`]),
+  ]);
+  return raised ? [...operators, rise(0)] : operators;
+}
+
 async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
   const format = textFormat(annotation);
   const [x1, y1, x2, y2] = annotation.cover;
@@ -449,17 +656,16 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
   }
   const text = textLines(annotation.text).join(" ");
   if (!text) return;
-  const font = await fonts.forFormat(format);
+  const original = annotation.originalText ?? text;
+  const textFonts = await fonts.forText(format, text + original);
   const [r, g, b] = hexToRgb(annotation.color);
-  const encodable = encodableText(font, text);
   const size = annotation.fontSize;
   const spacing = format.letterSpacing;
-  const natural = (value: string) =>
-    font.widthOfTextAtSize(value, size) + spacing * [...value].length;
-  // The standard font takes the same room as the PDF's own font did.
+  const parts = splitByFont(text, textFonts);
+  // The new text takes the same room as the PDF's own font did.
   const stretch = fitScale(
     annotation.fitWidth,
-    natural(encodableText(font, annotation.originalText ?? text)),
+    partsWidth(splitByFont(original, textFonts), size, spacing),
   );
   page.pushOperators(pushGraphicsState());
   if (spacing) page.pushOperators(setCharacterSpacing(spacing));
@@ -470,15 +676,44 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
       ]),
     );
   }
-  page.drawText(encodable, {
-    x: annotation.x,
-    y: annotation.baseline,
-    size,
-    font,
-    color: rgb(r, g, b),
-  });
+  let x = annotation.x;
+  for (const part of parts) {
+    if (!part.text) continue;
+    if (part.shaped) {
+      // Shaped letters are drawn in another order than they are read: the real text goes along.
+      page.pushOperators(
+        PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [
+          PDFName.of("Span"),
+          `<</ActualText ${PDFHexString.fromText(part.text).toString()}>>`,
+        ]),
+      );
+    }
+    const shaped = part.shaped ? shapeText(part.font, part.text, size) : null;
+    if (shaped) {
+      // Written with the font's own positions for marks (see shapedText.ts).
+      const key = page.node.newFontDictionary(part.font.name, part.font.ref);
+      page.pushOperators(
+        beginText(),
+        setFillingRgbColor(r, g, b),
+        setFontAndSize(key, size),
+        setTextMatrix(1, 0, 0, 1, x, annotation.baseline),
+        ...shapedPageOperators(shaped),
+        endText(),
+      );
+    } else {
+      page.drawText(part.text, {
+        x,
+        y: annotation.baseline,
+        size,
+        font: part.font,
+        color: rgb(r, g, b),
+      });
+    }
+    if (part.shaped) page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent));
+    x += partsWidth([part], size, spacing) * stretch;
+  }
   page.pushOperators(popGraphicsState());
-  const width = natural(encodable) * stretch;
+  const width = partsWidth(parts, size, spacing) * stretch;
   for (const [lx1, lx2, y, thickness] of decorationLines(
     format,
     annotation.x,
@@ -539,8 +774,14 @@ export async function applyAnnotations(
         break;
       case "text":
         if (annotation.text.trim()) {
-          const font = await fonts.forFormat(textFormat(annotation));
-          addAnnotation(doc, page, annotation.id, annotation.color, freeText(annotation, font));
+          const textFonts = await fonts.forText(textFormat(annotation), annotation.text);
+          addAnnotation(
+            doc,
+            page,
+            annotation.id,
+            annotation.color,
+            freeText(annotation, textFonts),
+          );
         }
         break;
       case "note":
