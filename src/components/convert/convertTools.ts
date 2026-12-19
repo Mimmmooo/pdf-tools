@@ -1,14 +1,28 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  FileCode2,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  Files,
+  FileType2,
+  Hash,
+  Image,
+  Images,
+  Presentation,
+} from "lucide-react";
 import type { FromPdfFormat } from "../../lib/convert/formats";
 import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
 
-/** What files a conversion takes in: PDF, or one of the kinds that become a PDF. */
-export type SourceId = "pdf" | "word" | "powerpoint" | "excel" | "images" | "documents";
+/** The kinds of files that become a PDF. */
+export type SourceId = "word" | "powerpoint" | "excel" | "images" | "documents";
 
 /** A kind of file that becomes a PDF. */
 export interface ToPdfTool {
-  id: Exclude<SourceId, "pdf">;
-  /** Shown in the "From" list. */
+  id: SourceId;
+  /** Shown on its tile. */
   label: string;
+  icon: LucideIcon;
   /** For example "Word to PDF". */
   title: string;
   description: string;
@@ -27,8 +41,11 @@ export interface ToPdfTool {
 /** A format a PDF can become. */
 export interface FromPdfTarget {
   id: FromPdfFormat;
-  /** Shown in the "To" list. */
+  /** Shown on its tile. */
   label: string;
+  /** File type, under the label. */
+  extension: string;
+  icon: LucideIcon;
   /** For example "PDF to Word". */
   title: string;
   description: string;
@@ -39,6 +56,7 @@ export interface FromPdfTarget {
 export const TO_PDF_TOOLS: ToPdfTool[] = [
   {
     id: "word",
+    icon: FileText,
     label: "Word",
     title: "Word to PDF",
     description: "Documents keep their fonts, pictures and page layout.",
@@ -51,6 +69,7 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
   },
   {
     id: "powerpoint",
+    icon: Presentation,
     label: "PowerPoint",
     title: "PowerPoint to PDF",
     description: "One page for every slide.",
@@ -59,6 +78,7 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
   },
   {
     id: "excel",
+    icon: FileSpreadsheet,
     label: "Excel",
     title: "Excel to PDF",
     description: "Spreadsheets and CSV files, sheet by sheet.",
@@ -67,6 +87,7 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
   },
   {
     id: "images",
+    icon: Images,
     label: "Images",
     title: "Images to PDF",
     description: "Photos and scans in one PDF, in the order you choose.",
@@ -75,6 +96,7 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
   },
   {
     id: "documents",
+    icon: Files,
     label: "Other files",
     title: "Other files to PDF",
     description: "Text, web pages, drawings and other office files.",
@@ -84,59 +106,74 @@ export const TO_PDF_TOOLS: ToPdfTool[] = [
   },
 ];
 
-export const SOURCES: Array<{ id: SourceId; label: string }> = [
-  { id: "pdf", label: "PDF" },
-  ...TO_PDF_TOOLS.map(({ id, label }) => ({ id, label })),
-];
-
 export const FROM_PDF_TARGETS: FromPdfTarget[] = [
   {
     id: "docx",
-    label: "Word (.docx)",
+    label: "Word",
+    extension: ".docx",
+    icon: FileText,
     title: "PDF to Word",
     description: "An editable document with the fonts, headings, tables and pictures.",
-    basic: { description: "Headings and paragraphs as a .docx file, without pictures or design." },
+    basic: {
+      description: "Headings, paragraphs and tables as a .docx file, without pictures or design.",
+    },
   },
   {
     id: "odt",
-    label: "OpenDocument (.odt)",
+    label: "OpenDocument",
+    extension: ".odt",
+    icon: FileType2,
     title: "PDF to OpenDocument",
     description: "An editable document for LibreOffice Writer.",
-    basic: { description: "Headings and paragraphs as an .odt file, without pictures or design." },
+    basic: {
+      description: "Headings, paragraphs and tables as an .odt file, without pictures or design.",
+    },
   },
   {
     id: "pptx",
-    label: "PowerPoint (.pptx)",
+    label: "PowerPoint",
+    extension: ".pptx",
+    icon: Presentation,
     title: "PDF to PowerPoint",
     description: "One slide for every page.",
   },
   {
     id: "png",
     label: "PNG images",
+    extension: ".png",
+    icon: FileImage,
     title: "PDF to PNG",
     description: "Every page as a sharp picture.",
   },
   {
     id: "jpg",
     label: "JPG images",
+    extension: ".jpg",
+    icon: Image,
     title: "PDF to JPG",
     description: "Every page as a smaller picture.",
   },
   {
     id: "txt",
-    label: "Plain text (.txt)",
+    label: "Plain text",
+    extension: ".txt",
+    icon: FileText,
     title: "PDF to text",
     description: "Just the words.",
   },
   {
     id: "md",
-    label: "Markdown (.md)",
+    label: "Markdown",
+    extension: ".md",
+    icon: Hash,
     title: "PDF to Markdown",
     description: "The words, with headings and lists.",
   },
   {
     id: "html",
-    label: "Web page (.html)",
+    label: "Web page",
+    extension: ".html",
+    icon: FileCode2,
     title: "PDF to web page",
     description: "The words as a page that opens in any browser.",
   },

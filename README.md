@@ -14,7 +14,7 @@
 
 [Download](#download) · [Install](#install) · [First steps](#first-steps) · [User manual](docs/USER_MANUAL.md) · [Report a problem](https://github.com/Mimmmooo/pdf-tools/issues)
 
-<img src="docs/screenshots/edit.webp" alt="PDF Studio editing a report: a highlighted sentence, an underline, a circled number and a sticky note" width="860">
+<img src="docs/screenshots/edit.webp" alt="PDF Studio editing a report: a highlighted sentence, an underline, a circled number and an equation" width="860">
 
 </div>
 
@@ -23,11 +23,12 @@
 | | |
 |---|---|
 | **Read** | Tabs, search, thumbnails, book view, full screen and dark mode |
-| **Edit** | Highlight, draw, add shapes, text and sticky notes, or replace existing text, in English, Bangla and more |
-| **Fonts** | 48 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |
+| **Edit** | Highlight, draw, insert pictures, equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
+| **Fonts** | 49 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
 | **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
 | **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, images or text |
+| **Scans** | Reads the text of scanned pages in Bangla and English, on your computer, to edit or convert it |
 
 Your files never leave your computer: no account, no uploads. There are 11 themes, and you can make your own.
 

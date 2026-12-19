@@ -4,7 +4,10 @@
  * Pure functions: the pdf.js side is in pdfToWord.ts.
  */
 
-import { baselineTolerance, byLineOrder, mainSize } from "./textLayout";
+import { isMathFont } from "./pageFigures";
+import { findGrids } from "./ruledTables";
+import type { GridCell, Segment } from "./ruledTables";
+import { baselineTolerance, byLineOrder, isBrokenWord, mainSize } from "./textLayout";
 
 /** A run of text with its style, in PDF units (y from the bottom, baseline). */
 export interface StyledPiece {
@@ -24,6 +27,8 @@ export interface StyledPiece {
   background?: string;
   /** Small text raised above or lowered below the line. */
   script?: "super" | "sub";
+  /** Set in a font for formulas. */
+  math?: boolean;
 }
 
 export interface PageImage {
@@ -54,6 +59,20 @@ export interface PageContent {
   images: PageImage[];
   /** Filled rectangles, in drawing order (later ones are on top). */
   fills?: PageFill[];
+  /** Straight lines, which draw tables. */
+  segments?: Segment[];
+}
+
+/** A cell of a table drawn with lines. */
+export interface WordCell {
+  rowSpan: number;
+  colSpan: number;
+  /** Width in points. */
+  width: number;
+  paragraphs: Array<{ runs: Run[]; align: Align }>;
+  images: PageImage[];
+  shade?: string;
+  middle: boolean;
 }
 
 export interface Run {
@@ -138,6 +157,18 @@ export type Block =
       spaceBefore: number;
       /** Each cell's background colour (#rrggbb), if it has one. */
       shades?: Array<Array<string | undefined>>;
+    }
+  | {
+      kind: "grid";
+      top: number;
+      /** Where the table starts, from the left margin. */
+      indent: number;
+      widths: number[];
+      /** The cells that start in each row. */
+      rows: WordCell[][];
+      heights: number[];
+      color: string;
+      spaceBefore: number;
     }
   | {
       kind: "image";
@@ -282,6 +313,17 @@ function rowCells(line: Line): StyledPiece[][] | null {
   const cells = lineCells(line);
   if (cells.length < 2 || cells.length > 10) return null;
   if (cells[0].length === 1 && isBulletPiece(cells[0][0])) return null;
+  // "2.1" in front of a title is the number of a section.
+  const [first, second] = cells;
+  if (
+    cells.length === 2 &&
+    /^\d{1,2}(\.\d{1,2})*\.?$/.test(cellText(first)) &&
+    second[0].x - (first.at(-1)!.x + first.at(-1)!.width) < first[0].size * 2.5
+  ) {
+    return null;
+  }
+  // The parts of formulas under each other line up at their signs.
+  if (cells.some((cell) => /^[=≤≥≈≡<>+−±]/.test(cellText(cell)))) return null;
   // "1." or "a)" in front of text is a numbered list, not a table.
   if (/^\(?(\d{1,3}|[a-z])[.)]$/i.test(cellText(cells[0]))) return null;
   return cells.every((cell) => cellText(cell).length <= 48) ? cells : null;
@@ -535,6 +577,69 @@ function alignmentOf(line: Line, page: PageContent, margins: Margins): Align {
   return "left";
 }
 
+/** The content of one cell of a drawn table. */
+function wordCell(
+  cell: GridCell<StyledPiece>,
+  images: PageImage[],
+  shade: string | undefined,
+): WordCell {
+  const lines = groupStyledLines(cell.pieces).filter((line) =>
+    line.pieces.some((piece) => piece.text.trim()),
+  );
+  const width = cell.right - cell.left;
+  const ends = (line: Line) => {
+    const words = line.pieces.filter((piece) => piece.text.trim());
+    return {
+      left: words[0].x - cell.left,
+      right: cell.right - Math.max(...words.map((piece) => piece.x + piece.width)),
+    };
+  };
+  const alignOf = (line: Line): Align => {
+    const { left, right } = ends(line);
+    if (left > 8 && Math.abs(left - right) < Math.max(4, width * 0.06)) return "center";
+    return left > width * 0.3 && right < 12 ? "right" : "left";
+  };
+  const paragraphs: WordCell["paragraphs"] = [];
+  lines.forEach((line, index) => {
+    const runs = lineRuns(line.pieces).map((run) =>
+      run.background === shade ? { ...run, background: undefined } : run,
+    );
+    const previous = lines[index - 1];
+    const firstWord = line.pieces.find((piece) => piece.text.trim())!;
+    const room = /\s/.test(firstWord.text.trim())
+      ? (firstWord.width * firstWord.text.trim().search(/\s/)) / firstWord.text.trim().length
+      : firstWord.width;
+    // The next line goes on when its first word had no room on the line before.
+    const wraps =
+      previous &&
+      previous.y - line.y < Math.max(previous.size, line.size) * 1.7 &&
+      ends(previous).right - 4 < room + line.size * 0.6 &&
+      !isBulletPiece(firstWord);
+    const last = paragraphs.at(-1);
+    if (wraps && last) {
+      const tail = last.runs.at(-1);
+      if (
+        tail &&
+        !/\s$/.test(tail.text) &&
+        !isBrokenWord(cellText(previous.pieces), cellText(line.pieces))
+      )
+        tail.text += " ";
+      appendRuns(last.runs, runs);
+    } else paragraphs.push({ runs, align: alignOf(line) });
+  });
+  const tops = cell.top - Math.max(...lines.map((line) => line.y + line.size), -Infinity);
+  const bottoms = Math.min(...lines.map((line) => line.y - line.size * 0.25), Infinity);
+  return {
+    rowSpan: cell.rowSpan,
+    colSpan: cell.colSpan,
+    width,
+    paragraphs,
+    images,
+    shade,
+    middle: lines.length > 0 && tops > 5 && Math.abs(tops - (bottoms - cell.bottom)) < tops * 0.6,
+  };
+}
+
 /** Turn one page into blocks of flowing content, top to bottom. */
 export function buildBlocks(
   page: PageContent,
@@ -550,13 +655,41 @@ export function buildBlocks(
     ...piece,
     background: shadeAt(page, piece.x + piece.width / 2, piece.y + piece.size * 0.3) ?? pageShade,
   }));
-  const lines = groupStyledLines(pieces);
+  const { grids, rest } = findGrids(page.segments ?? [], pieces, page);
+  const lines = groupStyledLines(rest);
   const tables = findTables(lines);
   const tableLines = new Set<number>();
   for (const [start, table] of tables) {
     for (let line = start; line < table.end; line += 1) tableLines.add(line);
   }
   const blocks: Block[] = [];
+  const bottoms = new Map<Block, number>();
+  const placedImages = new Set<PageImage>();
+  for (const grid of grids) {
+    const rows: WordCell[][] = grid.ys.slice(1).map(() => []);
+    for (const cell of grid.cells) {
+      const images = page.images.filter((image) => {
+        const [x, y] = [image.x + image.width / 2, image.y + image.height / 2];
+        return x > cell.left && x < cell.right && y > cell.bottom && y < cell.top;
+      });
+      for (const image of images) placedImages.add(image);
+      const shade =
+        shadeAt(page, (cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2) ?? pageShade;
+      rows[cell.row].push(wordCell(cell, images, shade));
+    }
+    const block: Block = {
+      kind: "grid",
+      top: grid.ys[0],
+      indent: grid.xs[0] - margins.left,
+      widths: grid.xs.slice(1).map((x, index) => x - grid.xs[index]),
+      heights: grid.ys.slice(1).map((y, index) => grid.ys[index] - y),
+      rows,
+      color: grid.color,
+      spaceBefore: 6,
+    };
+    blocks.push(block);
+    bottoms.set(block, grid.ys.at(-1)!);
+  }
   const contentWidth = page.width - margins.left - margins.right;
   let previousBottom = page.height - margins.top;
 
@@ -598,6 +731,7 @@ export function buildBlocks(
         ...(shades.some((row) => row.some(Boolean)) ? { shades } : {}),
       });
       previousBottom = last.y - last.size * 0.3;
+      bottoms.set(blocks.at(-1)!, previousBottom);
       index = table.end;
       continue;
     }
@@ -733,13 +867,15 @@ export function buildBlocks(
       ...(shade ? { shade } : {}),
     });
     previousBottom = paragraphLines.at(-1)!.y - size * 0.3;
+    bottoms.set(blocks.at(-1)!, previousBottom);
     index = next;
   }
 
   // Pictures go between the text blocks at their height on the page; pictures side by side
   // stay side by side.
   const rows: PageImage[][] = [];
-  for (const image of [...page.images].sort((a, b) => b.y + b.height - (a.y + a.height))) {
+  const flowing = page.images.filter((image) => !placedImages.has(image));
+  for (const image of flowing.sort((a, b) => b.y + b.height - (a.y + a.height))) {
     const row = rows.find((candidate) => {
       const other = candidate[0];
       const overlap =
@@ -755,6 +891,7 @@ export function buildBlocks(
     if (row.length > 1) {
       const top = Math.max(...row.map((item) => item.y + item.height));
       blocks.push({ kind: "image", top, image, align: "left", spaceBefore: 6, row });
+      bottoms.set(blocks.at(-1)!, Math.min(...row.map((item) => item.y)));
       continue;
     }
     const top = image.y + image.height;
@@ -767,8 +904,20 @@ export function buildBlocks(
           ? "right"
           : "left";
     blocks.push({ kind: "image", top, image, align, spaceBefore: 6 });
+    bottoms.set(blocks.at(-1)!, image.y);
   }
-  return blocks.sort((a, b) => b.top - a.top);
+  blocks.sort((a, b) => b.top - a.top);
+  // The space under a picture or table is measured from its own lower edge.
+  blocks.forEach((block, position) => {
+    const previous = blocks[position - 1];
+    if (
+      previous &&
+      [previous.kind, block.kind].some((kind) => kind === "grid" || kind === "image")
+    ) {
+      block.spaceBefore = Math.max(0, (bottoms.get(previous) ?? block.top) - block.top);
+    }
+  });
+  return blocks;
 }
 
 const isWhite = (color: string) => {
@@ -882,6 +1031,46 @@ function runHtml(run: Run, base: { size: number; font: string; shaded?: boolean 
   if (run.script) html = run.script === "super" ? `<sup>${html}</sup>` : `<sub>${html}</sub>`;
   html = `${escapeHtml(lead)}${html}${escapeHtml(trail)}`;
   return style ? `<span style="${style}">${html}</span>` : html;
+}
+
+/** A table drawn with lines, with its merged cells, pictures and colours. */
+function gridHtml(
+  block: Extract<Block, { kind: "grid" }>,
+  base: { size: number; font: string },
+  { space, maxWidth }: { space: string; maxWidth: number },
+): string {
+  const px = (value: number) => Math.round(value * (96 / 72));
+  const total = block.widths.reduce((sum, width) => sum + width, 0);
+  // A little wider than the text is usual; much wider would leave the page.
+  const fit = Math.min(1, (maxWidth + 12) / total);
+  const border = `0.5pt solid ${isWhite(block.color) ? "#bfbfbf" : block.color}`;
+  const cellHtml = (cell: WordCell) => {
+    const width = cell.width * fit;
+    const texts = cell.paragraphs.map(({ runs, align }) => {
+      const style = `margin:0pt${align === "left" ? "" : `;text-align:${align}`}`;
+      const shaded = Boolean(cell.shade);
+      return `<p style="${style}">${runs.map((run) => runHtml(run, { ...base, shaded })).join("")}</p>`;
+    });
+    const images = cell.images.map((image) => {
+      const scale = Math.min(1, Math.max(10, width - 8) / image.width);
+      const [w, h] = [image.width * scale, image.height * scale];
+      return `<p style="margin:0pt"><img src="${image.src}" width="${px(w)}" height="${px(h)}" style="width:${pt(w)};height:${pt(h)}"></p>`;
+    });
+    const spans = `${cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : ""}${cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : ""}`;
+    const style = `border:${border};padding:1pt 4pt;vertical-align:${cell.middle ? "middle" : "top"};width:${pt(width)}${cell.shade ? `;background-color:${cell.shade}` : ""}`;
+    const empty = `<p style="margin:0pt;font-size:${pt(base.size)}">&nbsp;</p>`;
+    return `<td${spans} width="${px(width)}" style="${style}">${[...images, ...texts].join("") || empty}</td>`;
+  };
+  const columns = block.widths.map((width) => `<col width="${px(width * fit)}">`).join("");
+  const rows = block.rows
+    .map((cells, index) => {
+      // Rows higher than their text keep their height; others grow with it.
+      const height = block.heights[index] * fit;
+      return `<tr${height > 22 ? ` height="${px(height)}"` : ""}>${cells.map(cellHtml).join("")}</tr>`;
+    })
+    .join("");
+  const indent = block.indent > 8 && fit === 1 ? `;margin-left:${pt(block.indent)}` : "";
+  return `<table border="1" cellspacing="0" cellpadding="2" width="${px(total * fit)}" style="${space}${indent};border-collapse:collapse;width:${pt(total * fit)}">${columns}${rows}</table>`;
 }
 
 /** Most used font of the document. */
@@ -1109,6 +1298,18 @@ export function buildWordHtml(allPages: PageContent[], title: string): string {
         parts.push(
           `<table border="1" cellspacing="0" cellpadding="2" style="${breakBefore}margin-top:${pt(space)};border-collapse:collapse;width:${pt(width)}">${columns}${rows}</table>`,
         );
+      } else if (block.kind === "grid") {
+        // LibreOffice has no space above a table, so the paragraph before it gets it.
+        const before = parts.length - 1;
+        if (/^<(p|h\d) /.test(parts[before] ?? "")) {
+          parts[before] = parts[before].replace("margin-bottom:0pt", `margin-bottom:${pt(space)}`);
+        }
+        parts.push(
+          gridHtml(block, base, {
+            space: `${breakBefore}margin-top:${pt(space)}`,
+            maxWidth: first.width - margins.left - margins.right,
+          }),
+        );
       } else {
         const { image } = block;
         // Pictures larger than the writing area are scaled down to fit it.
@@ -1178,6 +1379,15 @@ export function cleanFontName(
     fallback === "serif" ? "Times New Roman" : fallback === "mono" ? "Courier New" : "Arial";
   if (!raw) return fallbackFont;
   let name = raw.replace(/^[A-Z]{6}\+/, "").replace(/^\//, "");
+  // TeX's own fonts are on few computers, and some programs read their names as other letters.
+  if (/^(CM|SF|EC)(BX|CSC|R|SL|TI|B|U)\w*\d/.test(name)) return "Times New Roman";
+  if (/^(CM|SF|EC)(SS|LSS)\w*\d/.test(name)) return "Arial";
+  if (/^(CM|SF|EC)(TT|LTT|ITT|SLTT)\w*\d/.test(name)) return "Courier New";
+  // The free copies of Times, Helvetica and Courier that TeX and Ghostscript use.
+  if (/^Nimbus ?Rom/i.test(name)) return "Times New Roman";
+  if (/^Nimbus ?San/i.test(name)) return "Arial";
+  if (/^Nimbus ?Mon/i.test(name)) return "Courier New";
+  if (isMathFont(name)) return "Cambria Math";
   name = name.split(/[-,]/)[0];
   name = name
     .replace(/(PS)?MT$/, "")
@@ -1230,9 +1440,15 @@ export function cleanFontName(
 }
 
 export function isBoldName(name: string | undefined): boolean {
-  return !!name && /bold|black|heavy|semibold|demi/i.test(name);
+  return (
+    !!name &&
+    (/bold|black|heavy|semibold|demi|-medi(ital)?$/i.test(name) || /(^|\+)(CM|SF|EC)BX/.test(name))
+  );
 }
 
 export function isItalicName(name: string | undefined): boolean {
-  return !!name && /italic|oblique|-it$|-ital/i.test(name);
+  return (
+    !!name &&
+    (/italic|oblique|-it$|-ital/i.test(name) || /(^|\+)((CM|SF|EC)(TI|BXTI)|CMMI)/.test(name))
+  );
 }

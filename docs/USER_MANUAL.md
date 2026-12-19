@@ -65,16 +65,24 @@ When a PDF is open, the toolbar has three modes on the left: **View**, **Edit** 
 
 ## Editing a PDF
 
-![Edit mode with a highlight, an underline, a circled number and a sticky note](screenshots/edit.webp)
+![Edit mode with a highlight, an underline, a circled number and an equation being placed](screenshots/edit.webp)
 
 Click **Edit** in the toolbar. A second row of tools appears. A hint on the right always tells you how to use the selected tool.
+
+### Insert
+
+The **Insert** button at the left end of the tools adds something to the page you are looking at:
+
+- **Picture**: a JPG, PNG, WebP, GIF or BMP file.
+- **Equation**: pick structures (fractions, roots, sums, integrals, matrices and more) and signs, or type LaTeX such as `\frac{a}{b}`. The preview shows the result as you type. Press Enter to insert it, and double-click it later to change it.
+- **Text box**, **Sticky note**, **Rectangle**, **Ellipse** and **Arrow**.
 
 ### The tools
 
 | Tool | How to use it |
 |---|---|
-| **Select and move** (arrow) | Click an item to select it, then drag to move it. Press Delete to remove it. Double-click text or a note to change it. |
-| **Edit existing text** | Click a line of text in the PDF, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, and a matching font (serif, sans serif or monospace, bold or italic). |
+| **Select and move** (arrow) | Click an item to select it, then drag to move it. Drag one of its handles to resize it, and click the red **×** (or press Delete) to remove it. Double-click text, a note or an equation to change it. |
+| **Edit existing text** | Click a line of text in the PDF, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, and the PDF's own font where possible. |
 | **Add text** (T) | Click where the text should start, then type. Press Ctrl/⌘ + Enter or click elsewhere to finish. |
 | **Highlight** | Select text on the page with the mouse. It's highlighted as soon as you let go. |
 | **Underline** | Select text to underline it. |
@@ -91,17 +99,20 @@ The coloured circles next to the tools set the colour of the current tool. Click
 
 With **Add text** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
 
-- **Font**: the three standard PDF fonts, sans serif (Helvetica), serif (Times) and monospace (Courier); the Bangla fonts; and every other font, both the 48 families that come with PDF Studio (the Google Docs fonts, fonts that match the Microsoft Office fonts, and popular fonts) and the fonts installed on your computer. The letters you use are embedded in the PDF when you save, so it looks the same on other computers.
+- **Font**: the three standard PDF fonts, sans serif (Helvetica), serif (Times) and monospace (Courier); the Bangla fonts; and every other font, both the 49 families that come with PDF Studio (the Google Docs fonts, fonts that match the Microsoft Office fonts, and popular fonts) and the fonts installed on your computer. The letters you use are embedded in the PDF when you save, so it looks the same on other computers.
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
 - **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
 - **Spacing**: letter spacing, from very tight to spaced out.
 - **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
+- **Ω Symbols and math**: mathematical signs, Greek letters, arrows and more, added where you are typing.
 - **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
 
 **Bangla** works in added and replaced text: pick a font from the **Bangla fonts** group, or just type. Bangla typed in a font without Bangla letters (such as Helvetica or Times) uses Noto Sans Bengali or Noto Serif Bengali for those words. The saved PDF keeps the real words, so they can be copied and searched.
 
-Replaced text uses the PDF's own font when that font is installed on your computer (for example Georgia or Arial); otherwise it uses the closest standard font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
+Replaced text uses the PDF's own font, shown as **(original)** in the font list. Letters that this font lacks, and fonts that cannot be used again, get the closest other font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. On slides and other pages with a gradient or picture behind the text, the cover is painted from the surrounding background instead of a plain box.
+
+**Scanned pages.** When the letters of a page are only pictures or drawn shapes, as in scans and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. This takes a few seconds per page and happens on your computer. Then click a line as usual, and check its wording: a letter may have been read wrong.
 
 Changes apply straight away to the text you are typing or the selected text item.
 
@@ -191,11 +202,11 @@ On an open PDF, you can undo the result with Ctrl/⌘ + Z like any other edit.
 
 ![The Convert screen](screenshots/convert.webp)
 
-Click **Convert** at the top. Choose what you have in **From** and what you want in **To**, add your file, and click **Convert**. When you have a PDF open, **From** starts at **PDF**.
+Click **Convert** at the top. Choose **From PDF** or **To PDF**, pick a format, add your file, and click **Convert**. The PDF you have open is already filled in.
 
-### Into PDF
+### To PDF
 
-| From | Accepts | Notes |
+| Format | Accepts | Notes |
 |---|---|---|
 | **Word to PDF** | .docx, .doc, .odt, .rtf, Pages | Keeps fonts, pictures and page layout. |
 | **PowerPoint to PDF** | .pptx, .ppt, .odp, Keynote | One page per slide. |
@@ -212,7 +223,7 @@ Word, PowerPoint and Excel conversions use LibreOffice, which is part of the ful
 
 | Conversion | Basic conversion |
 |---|---|
-| **PDF to Word** or **OpenDocument** | Headings and paragraphs, without pictures or design. |
+| **PDF to Word** or **OpenDocument** | Headings, paragraphs and tables drawn with lines, without pictures or design. |
 | **Word to PDF** | Only the text of .docx files. English and Western European letters only. |
 | **Other files to PDF** | .txt files only. English and Western European letters only. |
 
@@ -224,16 +235,18 @@ The new PDFs open in PDF Studio, so you can check them and save them where you l
 
 ### From PDF
 
-Choose a PDF, or use the one you have open. Pick the format in **To**.
+Use the PDF you have open, or choose another one, and pick a format. To convert only some pages, type them in **Pages**, for example `1-5, 8`.
 
-| To | Gives you | Options |
+| Format | Gives you | Options |
 |---|---|---|
 | **Word** or **OpenDocument** | An editable .docx or .odt | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
 | **PowerPoint** | A .pptx with one slide per page | |
 | **PNG** or **JPG images** | One picture per page | **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. |
 | **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file | |
 
-Scanned PDFs are pictures of pages, so they have no text to convert. They still convert to images.
+Formulas on a line of their own, charts and drawings become pictures in an editable Word file, so they look as they did.
+
+The text of scanned pages is read on your computer, in Bangla and English, so they can be converted too. A long book takes a while; convert some **Pages** first to see the result.
 
 ---
 
@@ -331,6 +344,6 @@ It may be damaged, or not really a PDF. Try opening it in another app. If it ask
 Check that the original file opens in its own app. Very large files can take a minute or two; keep the window open until it finishes.
 
 **Highlight doesn't do anything.**
-The page may be a scanned image with no selectable text. Use the Pen or a Rectangle instead.
+The page may be a scanned image with no selectable text. Use the Pen or a Rectangle instead. **Edit existing text** does work on scans.
 
 Still stuck? [Open an issue](https://github.com/Mimmmooo/pdf-tools/issues) and describe what happened, or write to [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com).

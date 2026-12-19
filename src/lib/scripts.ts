@@ -28,6 +28,13 @@ export function unicodeFamily(font: FontFamily): string {
   return "Noto Sans";
 }
 
+/** The bundled font with mathematical signs and letters. */
+export const MATH_FAMILY = "Noto Sans Math";
+
+/** Arrows, operators, technical signs and the slanted, bold and script letters of formulas. */
+export const MATH =
+  /[\u2070-\u209f\u2100-\u214f\u2190-\u23ff\u25a0-\u25ff\u27c0-\u27ef\u27f0-\u27ff\u2900-\u2bff\u{1d400}-\u{1d7ff}]/u;
+
 /** Whether text has letters beyond those of the standard PDF fonts (Western European). */
 export function hasWideLetters(text: string): boolean {
   for (const char of text) {
@@ -50,6 +57,7 @@ export function fallbackFamilies(text: string, font: FontFamily): string[] {
   const families: string[] = [];
   if (BENGALI.test(text)) families.push(bengaliFamily(font));
   if (hasWideLetters(text)) families.push(unicodeFamily(font));
+  if (MATH.test(text)) families.push(MATH_FAMILY);
   return families;
 }
 

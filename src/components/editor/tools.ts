@@ -6,6 +6,7 @@ import type {
   TextFormatting,
 } from "../../lib/annotations";
 import { textFormat } from "../../lib/annotations";
+import { isDocumentFont } from "../../lib/documentFonts";
 
 export type EditTool =
   | "select"
@@ -95,6 +96,14 @@ export function textChanges(
     } else {
       (next as Record<string, unknown>)[key] = change[key];
     }
+  }
+  // A font taken from the PDF has one fixed style: bold or italic comes from its full look-alike.
+  if (
+    (change.bold !== undefined || change.italic !== undefined) &&
+    change.fontFace === undefined &&
+    isDocumentFont(annotation.fontFace)
+  ) {
+    next.fontFace = annotation.fallbackFace ?? null;
   }
   return next;
 }
@@ -195,7 +204,8 @@ export const LETTER_SPACINGS = [
 export const TEXT_BACKGROUNDS = ["#ffffff", "#fff3a3", "#d7f5dc", "#dbeafe", "#fde2e4", "#f1f5f9"];
 
 export const TOOL_HINTS: Record<EditTool, string> = {
-  select: "Click an item to select it, drag to move, double-click text or a note to edit it.",
+  select:
+    "Click an item to select it. Drag it to move, drag a handle to resize, press × to remove, double-click to edit.",
   editText:
     "Click existing text to replace it. It keeps the original style; change font, size or colour above.",
   text: "Click where the new text should start, then type. Format it with the controls above.",

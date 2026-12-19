@@ -5,11 +5,17 @@ import { ActualTextReader, applyActualTexts, needsActualText } from "./actualTex
 import type { ActualTextSource } from "./actualText";
 import { imageKind } from "./imagesToPdf";
 import type { PdfImage } from "./imagesToPdf";
-import { groupLines } from "./textLayout";
+import { needsRecognition, recognizePage } from "../ocr/ocr";
+import { joinBanglaPieces, drawnText } from "./banglaPieces";
+import { multiply, readShapes, shownMatrix } from "./pageShapes";
+import type { Matrix } from "./pageShapes";
+import { eachPage } from "./readPages";
+import { findGrids } from "./ruledTables";
+import { gridLine, groupLines } from "./textLayout";
 import type { TextLine, TextPiece } from "./textLayout";
 import { BENGALI, banglaInTypingOrder } from "../scripts";
 
-/** The text of every page, grouped into lines. */
+/** The text of every page, grouped into lines. Tables drawn with lines are one line with rows. */
 export async function extractTextLines(
   bytes: Uint8Array,
   onProgress?: (done: number, total: number) => void,
@@ -17,29 +23,58 @@ export async function extractTextLines(
   const loaded = await loadPdf(bytes);
   const actualTexts = new ActualTextReader(bytes);
   try {
-    const pages: TextLine[][] = [];
-    for (let number = 1; number <= loaded.pdf.numPages; number += 1) {
-      const page = await loaded.pdf.getPage(number);
-      const content = await readTextContent(page, number - 1, actualTexts);
-      const pieces: TextPiece[] = [];
-      for (const item of content.items) {
-        if (!("str" in item) || !item.str) continue;
-        const [, , c, d, e, f] = item.transform as number[];
-        pieces.push({
-          text: item.str,
-          x: e,
-          y: f,
-          width: item.width,
-          size: Math.hypot(c, d) || item.height || 10,
-        });
-      }
-      pages.push(groupLines(pieces));
-      onProgress?.(number, loaded.pdf.numPages);
-    }
-    return pages;
+    return await eachPage(
+      loaded.pdf,
+      (page, index) => pageTextLines(page, index, actualTexts),
+      onProgress,
+    );
   } finally {
     await loaded.destroy();
   }
+}
+
+async function pageTextLines(
+  page: PDFPageProxy,
+  index: number,
+  actualTexts: ActualTextSource,
+): Promise<TextLine[]> {
+  const view = page.getViewport({ scale: 1 });
+  const base = shownMatrix(view.transform, view.height);
+  const operators = await page.getOperatorList();
+  const content = await readTextContent(page, index, actualTexts);
+  const pieces: TextPiece[] = [];
+  const fontNames = new Set<string>();
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str) continue;
+    if (page.commonObjs.has(item.fontName)) {
+      const { name } = page.commonObjs.get(item.fontName) as { name?: string };
+      if (name) fontNames.add(name);
+    }
+    const [, , c, d, e, f] = multiply(base, item.transform as Matrix);
+    pieces.push({
+      text: item.str,
+      x: e,
+      y: f,
+      width: item.width,
+      size: Math.hypot(c, d) || item.height || 10,
+    });
+  }
+  const text = pieces.map((piece) => piece.text).join("");
+  if (await needsRecognition(page, text, [...fontNames])) {
+    const { lines } = await recognizePage(page);
+    if (lines.length > 0) {
+      return groupLines(lines.map(({ baseline, ...line }) => ({ ...line, y: baseline })));
+    }
+  }
+  const { segments } = readShapes(operators.fnArray, operators.argsArray as unknown[][], base);
+  const joined = joinBanglaPieces(
+    pieces,
+    drawnText(operators.fnArray, operators.argsArray as unknown[][], base),
+    () => true,
+    { lines: segments },
+  );
+  const { grids, rest } = findGrids(segments, joined, view);
+  return [...groupLines(rest), ...grids.map(gridLine)].sort((a, b) => b.y - a.y);
 }
 
 function canvasToBytes(canvas: HTMLCanvasElement, type: string, quality: number) {

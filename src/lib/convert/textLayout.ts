@@ -2,6 +2,7 @@
  * Turn the positioned text of PDF pages into plain text, Markdown, HTML or table rows.
  * Pure functions, so they can be tested without pdf.js.
  */
+import type { Grid } from "./ruledTables";
 
 /** A run of text on a page, in PDF units with y measured from the bottom. */
 export interface TextPiece {
@@ -19,6 +20,37 @@ export interface TextLine {
   y: number;
   size: number;
   x: number;
+  /** A table drawn with lines: the text of its cells, row by row. */
+  rows?: string[][];
+}
+
+/** Whether a narrow table cell broke a word that did not fit: "1,20" above "0". */
+export function isBrokenWord(upper: string, lower: string): boolean {
+  if (/\s/.test(upper) || /\s/.test(lower)) return false;
+  return (
+    (/[\d,.]$/.test(upper) && /^\d{1,3}$/.test(lower)) ||
+    /^(\p{Ll}{1,2}|[\u0980-\u09ff]{1,2})$/u.test(lower)
+  );
+}
+
+/** A table drawn with lines, as one line of the page. Merged cells have their text once. */
+export function gridLine(grid: Grid<TextPiece>): TextLine {
+  const rows = grid.ys.slice(1).map(() => grid.xs.slice(1).map(() => ""));
+  for (const { row, column, pieces } of grid.cells) {
+    const texts: string[] = [];
+    for (const line of groupLines(pieces)) {
+      const text = lineCells(line)
+        .map((cell) => cell.text)
+        .join(" ")
+        .trim();
+      const previous = texts.at(-1);
+      if (previous && isBrokenWord(previous, text)) texts[texts.length - 1] += text;
+      else texts.push(text);
+    }
+    rows[row][column] = joinLines(texts);
+  }
+  const used = rows.filter((row) => row.some(Boolean));
+  return { pieces: [], y: grid.ys[0], size: 0, x: grid.xs[0], rows: used };
 }
 
 /**
@@ -126,6 +158,7 @@ export function lineCells(line: TextLine): Array<{ x: number; text: string }> {
 
 /** The text of a line, with a space wherever pieces are apart and a tab between cells. */
 export function lineText(line: TextLine): string {
+  if (line.rows) return line.rows.map((row) => row.join("\t")).join("\n");
   const cells = lineCells(line);
   return cells
     .map((cell, index) =>
@@ -192,17 +225,22 @@ function repeatedEdges(pages: TextLine[][]): Set<string> {
   return repeated;
 }
 
+/** Bangla letters need more room above and below, so its lines are further apart. */
+const BANGLA = /[\u0980-\u09ff]/;
+
 /** Split one page into headings, paragraphs, lists and tables. */
 export function pageBlocks(lines: TextLine[], body: number): LayoutBlock[] {
   const blocks: LayoutBlock[] = [];
   const cells = lines.map(lineCells);
   const close = (upper: TextLine, lower: TextLine) =>
-    upper.y - lower.y <= Math.max(upper.size, lower.size) * 1.6;
+    upper.y - lower.y <=
+    Math.max(upper.size, lower.size) * (BANGLA.test(lineText(upper)) ? 2 : 1.6);
   // A line that ends well before the right edge of the text ends its paragraph.
   const rightOf = (line: TextLine) =>
     Math.max(...line.pieces.map((piece) => piece.x + piece.width));
-  const left = Math.min(...lines.map((line) => line.x));
-  const right = Math.max(...lines.map(rightOf));
+  const texts = lines.filter((line) => !line.rows);
+  const left = Math.min(...texts.map((line) => line.x));
+  const right = Math.max(...texts.map(rightOf));
   const endsShort = (line: TextLine) => rightOf(line) < right - Math.max(36, (right - left) * 0.15);
   const aligned = (x: number, columns: number[]) =>
     columns.findIndex((column) => Math.abs(column - x) < 12);
@@ -220,6 +258,12 @@ export function pageBlocks(lines: TextLine[], body: number): LayoutBlock[] {
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
+    if (line.rows) {
+      flush();
+      blocks.push({ kind: "table", rows: line.rows });
+      index += 1;
+      continue;
+    }
     const row = cells[index];
     const text = row.map((cell) => cell.text).join(" ");
 
@@ -341,6 +385,7 @@ export function documentBlocks(pages: TextLine[][]): LayoutBlock[][] {
   return pages.map((lines) => {
     const kept = lines.filter(
       (line, index) =>
+        line.rows ||
         !(
           (index < 2 || index >= lines.length - 2) &&
           repeated.has(lineText(line).replace(/\d+/g, "#").trim())
@@ -356,6 +401,8 @@ export interface TextBlock {
   level: number;
   /** Starts on a new page. */
   newPage?: boolean;
+  /** A table instead of text. */
+  rows?: string[][];
 }
 
 /** Headings and paragraphs in reading order, for the basic PDF to Word conversion. */
@@ -373,7 +420,13 @@ export function toBlocks(pages: TextLine[][]): TextBlock[] {
             level: 0,
           }));
         case "table":
-          return block.rows.map((row) => ({ text: row.join("\t"), level: 0 }));
+          return [
+            {
+              text: block.rows.map((row) => row.join("\t")).join("\n"),
+              level: 0,
+              rows: block.rows,
+            },
+          ];
       }
     });
     if (pageIndex > 0 && result.length > 0) result[0].newPage = true;

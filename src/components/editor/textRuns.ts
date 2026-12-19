@@ -1,0 +1,176 @@
+import { detectFont, unionBoxes } from "../../lib/annotations";
+import type { Box, FontFamily } from "../../lib/annotations";
+import type { ActualTextSource } from "../../lib/convert/actualText";
+import { joinBanglaPieces, drawnText } from "../../lib/convert/banglaPieces";
+import { readShapes } from "../../lib/convert/pageShapes";
+import { readTextContent } from "../../lib/convert/pdfExport";
+import { loadDocumentFont } from "../../lib/documentFonts";
+import type { PdfFontObject } from "../../lib/documentFonts";
+import { measureInk } from "../../lib/measureText";
+import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
+import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
+import { pdfjsLib } from "../../lib/pdfjs";
+import type { PDFPageProxy } from "../../lib/pdfjs";
+import { BENGALI, NEEDS_SHAPING } from "../../lib/scripts";
+import { ensureWebFontsFor } from "../../lib/systemFonts";
+import { TextColors, textColorOps } from "../../lib/textColors";
+
+/** A line of the page's original text that "Edit text" can replace. */
+export interface TextRun {
+  text: string;
+  box: Box;
+  x: number;
+  /** Width of the text on the page, in points. */
+  width: number;
+  /** Name of the PDF's font, such as "ABCDEF+Georgia-Bold". */
+  fontName?: string;
+  /** The PDF's own font, when it can be typed with. */
+  face?: string | null;
+  baseline: number;
+  fontSize: number;
+  font: FontFamily;
+  bold: boolean;
+  italic: boolean;
+  /** The colour the PDF draws the text in, when it is one plain colour. */
+  color?: string;
+}
+
+/** Lines read from the page's picture, for pages whose letters are only shapes. */
+async function recognizedRuns(page: PDFPageProxy): Promise<TextRun[]> {
+  // Text on pages saved sideways cannot be replaced in place.
+  if (page.rotate % 360 !== 0) return [];
+  const { lines } = await recognizePage(page);
+  const [originX, originY] = page.view;
+  await Promise.all([
+    ensureWebFontsFor("ক", { font: "serif" }),
+    ensureWebFontsFor("a", { font: "serif" }),
+  ]);
+  return withFittedSizes(lines, (text) => measureInk(text, "serif")).map((line) => ({
+    text: line.text,
+    box: [
+      line.box[0] + originX - 1.5,
+      line.box[1] + originY - 1.5,
+      line.box[2] + originX + 1.5,
+      line.box[3] + originY + 1.5,
+    ],
+    x: line.x + originX,
+    width: line.width,
+    baseline: line.baseline + originY,
+    fontSize: line.size,
+    font: "serif",
+    bold: false,
+    italic: false,
+    color: line.color,
+  }));
+}
+
+/** Resolves when an element scrolls into view; rejects when given up before that. */
+export const untilVisible = (element: Element, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(element);
+    signal.addEventListener("abort", () => {
+      observer.disconnect();
+      reject(new Error("The page is no longer shown."));
+    });
+  });
+
+const overlaps = (a: Box, b: Box) =>
+  Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 &&
+  Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 2;
+
+export async function loadTextRuns(
+  page: PDFPageProxy,
+  actualTexts?: ActualTextSource,
+  beforeRecognizing?: () => Promise<void>,
+): Promise<TextRun[]> {
+  // Building the drawing operations loads the page's fonts, which carry their real names.
+  const operators = await page.getOperatorList().catch(() => undefined);
+  const colors = operators
+    ? TextColors.fromOperators(
+        operators.fnArray,
+        operators.argsArray,
+        textColorOps(pdfjsLib.OPS as unknown as Record<string, number>),
+      )
+    : undefined;
+  // Bangla and other complex scripts come with their real text in /ActualText.
+  const content = actualTexts
+    ? await readTextContent(page, page.pageNumber - 1, actualTexts)
+    : await page.getTextContent();
+  const runs: TextRun[] = [];
+  const fontNames = new Set<string>();
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str.trim()) continue;
+    const color = colors?.colorOf(item.str);
+    const [a, b, c, d, e, f] = item.transform as number[];
+    // Only upright, unmirrored text can be replaced in place.
+    if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue;
+    const fontSize = d;
+    let fontObject: PdfFontObject | undefined;
+    try {
+      if (page.commonObjs.has(item.fontName)) {
+        fontObject = page.commonObjs.get(item.fontName) as PdfFontObject;
+      }
+    } catch {
+      fontObject = undefined;
+    }
+    if (fontObject?.name) fontNames.add(fontObject.name);
+    const detected = detectFont(
+      fontObject?.name,
+      content.styles[item.fontName]?.fontFamily,
+      fontObject,
+    );
+    // Bangla vowel signs and marks reach further above, below and past the ends of the line
+    // than Latin letters.
+    const [below, above, side] = BENGALI.test(item.str) ? [0.35, 1.12, 0.12] : [0.28, 0.95, 0];
+    runs.push({
+      text: item.str,
+      box: [
+        e - 1 - fontSize * side,
+        f - fontSize * below,
+        e + item.width + 1 + fontSize * side,
+        f + fontSize * above,
+      ],
+      x: e,
+      width: item.width,
+      fontName: fontObject?.name,
+      // Joined letters of Bangla need the rules of a full font, which PDFs leave out.
+      face: NEEDS_SHAPING.test(item.str) ? null : await loadDocumentFont(fontObject),
+      baseline: f,
+      fontSize,
+      font: detected.family,
+      bold: detected.bold,
+      italic: detected.italic,
+      color,
+    });
+  }
+  const argsArray = (operators?.argsArray ?? []) as unknown[][];
+  const fnArray = operators?.fnArray ?? [];
+  // One line of Bangla often comes in many pieces; it is replaced as a whole.
+  const joined: TextRun[] = runs.some((run) => BENGALI.test(run.text))
+    ? joinBanglaPieces(
+        runs.map((run) => ({ ...run, y: run.baseline, size: run.fontSize })),
+        drawnText(fnArray, argsArray),
+        (one, other) => one.fontName === other.fontName,
+        {
+          lines: readShapes(fnArray, argsArray).segments,
+          merge: (into, added) => {
+            into.box = unionBoxes([into.box, added.box]);
+            into.color ??= added.color;
+          },
+        },
+      )
+    : runs;
+  const text = joined.map((run) => run.text).join("");
+  if (!(await needsRecognition(page, text, [...fontNames]))) return joined;
+  await beforeRecognizing?.();
+  const read = await recognizedRuns(page);
+  // Text whose letters are unknown gives way to what was read; real text stays as it is.
+  const legacy = [...fontNames].some((name) => LEGACY_BANGLA_FONT.test(name));
+  const real = legacy || /[\ue000-\uf8ff\ufffd]/.test(text) ? [] : joined;
+  return [...read.filter((run) => !real.some((other) => overlaps(run.box, other.box))), ...real];
+}

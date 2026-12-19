@@ -1,5 +1,3 @@
-import type { FileFilter } from "../platform";
-
 /** Files that can be turned into a PDF with LibreOffice. */
 export const OFFICE_EXTENSIONS = [
   "doc",
@@ -42,17 +40,6 @@ export const OFFICE_EXTENSIONS = [
 
 /** Images that become PDF pages in the app itself. */
 export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "bmp"];
-
-export const TO_PDF_FILTERS: FileFilter[] = [
-  { name: "Documents and images", extensions: [...OFFICE_EXTENSIONS, ...IMAGE_EXTENSIONS] },
-  {
-    name: "Word and text documents",
-    extensions: ["doc", "docx", "odt", "rtf", "txt", "html", "htm", "pages"],
-  },
-  { name: "Presentations", extensions: ["ppt", "pptx", "pps", "ppsx", "odp", "key"] },
-  { name: "Spreadsheets", extensions: ["xls", "xlsx", "xlsm", "ods", "csv", "numbers"] },
-  { name: "Images", extensions: IMAGE_EXTENSIONS },
-];
 
 export function extensionOf(name: string): string {
   const match = /\.([^.\\/]+)$/.exec(name);

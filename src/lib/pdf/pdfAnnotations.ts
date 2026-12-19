@@ -10,6 +10,8 @@ import {
   PDFString,
   StandardFonts,
   beginText,
+  concatTransformationMatrix,
+  drawObject,
   endText,
   popGraphicsState,
   pushGraphicsState,
@@ -21,7 +23,7 @@ import {
   setFontAndSize,
   setTextMatrix,
 } from "pdf-lib";
-import type { PDFDocument, PDFFont, PDFPage, PDFRef } from "pdf-lib";
+import type { PDFDocument, PDFFont, PDFImage, PDFPage, PDFRef } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { fixFontkit } from "./fontkitFix";
 import { shapeText, shapedOperators } from "./shapedText";
@@ -38,12 +40,15 @@ import {
   textFormat,
   textLines,
   unionBoxes,
+  uprightMatrix,
 } from "../annotations";
 import type {
   Annotation,
   Box,
+  EquationAnnotation,
   FontFamily,
   FontFiles,
+  ImageAnnotation,
   InkAnnotation,
   MarkupAnnotation,
   NoteAnnotation,
@@ -53,7 +58,15 @@ import type {
   TextFormat,
 } from "../annotations";
 import { loadSource } from "./pdfOperations";
-import { BENGALI, JOINS_PREVIOUS, NEEDS_SHAPING, bengaliFamily, unicodeFamily } from "../scripts";
+import {
+  BENGALI,
+  JOINS_PREVIOUS,
+  MATH,
+  MATH_FAMILY,
+  NEEDS_SHAPING,
+  bengaliFamily,
+  unicodeFamily,
+} from "../scripts";
 
 /** Opacity of highlights, drawn with the Multiply blend mode so text stays readable. */
 const HIGHLIGHT_OPACITY = 0.5;
@@ -114,27 +127,19 @@ export function fontHas(font: PDFFont, char: string): boolean {
 }
 
 /**
- * Split text into pieces by font: the format's own font where it has the letters, the bundled
- * Bangla font for Bangla it lacks, and the bundled Unicode font for other letters it lacks.
+ * Split text into pieces by font: each letter in the first of the fonts that has it. The first
+ * font is the format's own; the others stand in for letters it lacks (Bangla, Greek, signs).
  * Vowel signs, joiners and spaces stay with the letters before them, so words are shaped whole.
  */
 export function splitByFont(text: string, fonts: Array<PDFFont | null>): FontPart[] {
-  const [primary, bangla, unicode] = fonts as [PDFFont, PDFFont | null, PDFFont | null];
+  const usable = fonts.filter((font): font is PDFFont => font !== null);
   const parts: FontPart[] = [];
   for (const char of text) {
     const current = parts[parts.length - 1];
-    let font: PDFFont;
-    if (current && JOINS_PREVIOUS.test(char) && fontHas(current.font, char)) {
-      font = current.font;
-    } else if (fontHas(primary, char)) {
-      font = primary;
-    } else if (bangla && BENGALI.test(char) && fontHas(bangla, char)) {
-      font = bangla;
-    } else if (unicode && fontHas(unicode, char)) {
-      font = unicode;
-    } else {
-      font = primary;
-    }
+    const font =
+      current && JOINS_PREVIOUS.test(char) && fontHas(current.font, char)
+        ? current.font
+        : (usable.find((candidate) => fontHas(candidate, char)) ?? usable[0]);
     if (current && current.font === font) current.text += char;
     else parts.push({ text: char, font, shaped: false });
   }
@@ -155,7 +160,8 @@ export function partsWidth(parts: FontPart[], size: number, spacing = 0): number
 }
 
 /** The font settings of a piece of text. */
-export type FontChoice = Pick<TextFormat, "font" | "fontFace" | "bold" | "italic">;
+export type FontChoice = Pick<TextFormat, "font" | "fontFace" | "bold" | "italic"> &
+  Partial<Pick<TextFormat, "fallbackFace">>;
 
 /** Fonts embedded in one document, from supplied files or the standard fonts. */
 export class FontCache {
@@ -213,15 +219,24 @@ export class FontCache {
     return this.get(format.font, format.bold, format.italic);
   }
 
-  /** The fonts for {@link splitByFont}: the format's own, then the Bangla and Unicode ones. */
+  /** The fonts for {@link splitByFont}: the format's own, then those for letters it lacks. */
   async forText(format: FontChoice, text: string): Promise<Array<PDFFont | null>> {
     const shaped = NEEDS_SHAPING.test(text);
     const bundled = (family: string) =>
       this.file(fontFileKey(family, format.bold, format.italic), true);
+    const own = await this.forFormat(format, shaped);
     return [
-      await this.forFormat(format, shaped),
+      own,
+      // A font taken from the PDF holds only the letters used in it; its full look-alike (or the
+      // standard font) has the rest.
+      ...(format.fontFace
+        ? [await this.forFormat({ ...format, fontFace: format.fallbackFace ?? null }, shaped)]
+        : []),
       BENGALI.test(text) ? await bundled(bengaliFamily(format.font)) : null,
       await bundled(unicodeFamily(format.font)),
+      MATH.test(text)
+        ? await this.file(fontFileKey(MATH_FAMILY, format.bold, format.italic), true)
+        : null,
     ];
   }
 }
@@ -643,7 +658,8 @@ function shapedPageOperators(shaped: Shaped): PDFOperator[] {
   return raised ? [...operators, rise(0)] : operators;
 }
 
-async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
+/** Hide the original text under a box in the page's own colours. */
+async function drawCover(page: PDFPage, annotation: TextEditAnnotation) {
   const format = textFormat(annotation);
   const [x1, y1, x2, y2] = annotation.cover;
   const cover = await coverPicture(page, annotation.coverImage);
@@ -654,6 +670,67 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
     const [br, bg, bb] = hexToRgb(format.background ?? "#ffffff");
     page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
   }
+}
+
+/** Draw `name` upright in the annotation's box, from a drawing of the given size. */
+function placed(annotation: ImageAnnotation | EquationAnnotation, width: number, height: number) {
+  const [a, b, c, d, e, f] = uprightMatrix(annotation.box, annotation.turn);
+  return concatTransformationMatrix(a / width, b / width, c / height, d / height, e, f);
+}
+
+async function drawPicture(
+  page: PDFPage,
+  annotation: ImageAnnotation,
+  embedded: Map<string, PDFImage>,
+) {
+  let image = embedded.get(annotation.src);
+  if (!image) {
+    image = annotation.src.startsWith("data:image/png")
+      ? await page.doc.embedPng(annotation.src)
+      : await page.doc.embedJpg(annotation.src);
+    embedded.set(annotation.src, image);
+  }
+  const name = page.node.newXObject("Image", image.ref);
+  page.pushOperators(
+    pushGraphicsState(),
+    placed(annotation, 1, 1),
+    drawObject(name),
+    popGraphicsState(),
+  );
+}
+
+/** PDF path operators for the M, L, C and Z commands of a formula. */
+export function pathOperators(path: string): string {
+  const names: Record<string, string> = { M: "m", L: "l", C: "c", Z: "h" };
+  return [...path.matchAll(/([MLCZ])([^MLCZ]*)/g)]
+    .map(([, command, values]) => `${values.trim()} ${names[command]}`.trim())
+    .join("\n");
+}
+
+function drawEquation(page: PDFPage, annotation: EquationAnnotation) {
+  const name = page.node.newXObject(
+    "Formula",
+    page.doc.context.register(
+      page.doc.context.flateStream(
+        `${nums(...hexToRgb(annotation.color))} rg\n${pathOperators(annotation.path)}\nf\n`,
+        {
+          Type: "XObject",
+          Subtype: "Form",
+          BBox: [-1, -1, annotation.size[0] + 1, annotation.size[1] + 1],
+        },
+      ),
+    ),
+  );
+  page.pushOperators(
+    pushGraphicsState(),
+    placed(annotation, ...annotation.size),
+    drawObject(name),
+    popGraphicsState(),
+  );
+}
+
+async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
+  const format = textFormat(annotation);
   const text = textLines(annotation.text).join(" ");
   if (!text) return;
   const original = annotation.originalText ?? text;
@@ -746,7 +823,28 @@ export async function applyAnnotations(
   const doc = await loadSource(bytes);
   const pages = doc.getPages();
   const fonts = new FontCache(doc, fontFiles);
-  const isolated = new Set<number>();
+  const pictures = new Map<string, PDFImage>();
+
+  // What goes into the page itself, in layers: first every cover over old text, then pictures and
+  // formulas, then the new text. So a cover never hides text that was moved to its place.
+  const drawn = annotations.filter(
+    (annotation) =>
+      annotation.kind === "textEdit" ||
+      annotation.kind === "image" ||
+      annotation.kind === "equation",
+  );
+  for (const number of new Set(drawn.map((annotation) => annotation.page))) {
+    if (pages[number - 1]) isolateContent(doc, pages[number - 1]);
+  }
+  for (const annotation of drawn) {
+    const page = pages[annotation.page - 1];
+    if (page && annotation.kind === "textEdit") await drawCover(page, annotation);
+  }
+  for (const annotation of drawn) {
+    const page = pages[annotation.page - 1];
+    if (page && annotation.kind === "image") await drawPicture(page, annotation, pictures);
+    else if (page && annotation.kind === "equation") drawEquation(page, annotation);
+  }
 
   for (const annotation of annotations) {
     const page = pages[annotation.page - 1];
@@ -788,10 +886,6 @@ export async function applyAnnotations(
         addAnnotation(doc, page, annotation.id, annotation.color, note(annotation));
         break;
       case "textEdit":
-        if (!isolated.has(annotation.page)) {
-          isolateContent(doc, page);
-          isolated.add(annotation.page);
-        }
         await drawTextEdit(page, annotation, fonts);
         break;
     }

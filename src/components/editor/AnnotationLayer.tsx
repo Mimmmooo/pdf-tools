@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { loadTextRuns, untilVisible } from "./textRuns";
+import type { TextRun } from "./textRuns";
 import {
   annotationBounds,
   arrowHead,
   createAnnotationId,
   cssTextStyle,
-  detectFont,
   fitScale,
   hitTest,
   hitsAnnotation,
@@ -13,30 +14,32 @@ import {
   lineBaseline,
   NOTE_SIZE,
   normalizeBox,
+  resizeAnnotation,
+  resizeHandles,
   simplifyStroke,
   textFormat,
   textLines,
   translateAnnotation,
+  uprightMatrix,
 } from "../../lib/annotations";
 import type {
   Annotation,
   Box,
-  FontFamily,
   NoteAnnotation,
   Point,
+  ResizeHandle,
   TextAnnotation,
   TextEditAnnotation,
 } from "../../lib/annotations";
-import { measureText, textWidth } from "../../lib/measureText";
+import { X } from "lucide-react";
+import { measureText, textWidth, withTextWidth } from "../../lib/measureText";
 import { inkReach, isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
 import type { SampledColors } from "../../lib/pageColors";
 import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
-import { pdfjsLib } from "../../lib/pdfjs";
+import { logError } from "../../lib/log";
 import type { PDFPageProxy } from "../../lib/pdfjs";
-import { TextColors, textColorOps } from "../../lib/textColors";
 import type { ActualTextSource } from "../../lib/convert/actualText";
-import { readTextContent } from "../../lib/convert/pdfExport";
-import { BENGALI, banglaInTypingOrder } from "../../lib/scripts";
+import { BENGALI } from "../../lib/scripts";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
 import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
@@ -48,6 +51,8 @@ export interface StyleChange {
   change: Partial<ToolStyle>;
   /** Change the letter case of the text being typed. */
   textCase?: TextCase;
+  /** Put this in the text being typed, at the cursor. */
+  insert?: string;
 }
 
 interface AnnotationLayerProps {
@@ -63,6 +68,8 @@ interface AnnotationLayerProps {
   onAdd: (annotation: Annotation) => void;
   onChange: (annotation: Annotation) => void;
   onRemove: (id: string) => void;
+  /** An item was double-clicked that is changed in a dialog (a formula). */
+  onOpen?: (annotation: Annotation) => void;
   registerViewport: (pageNumber: number, viewport: PageViewport | null) => void;
   /** The latest toolbar formatting change, applied to text being typed. */
   styleChange?: StyleChange | null;
@@ -76,141 +83,16 @@ interface AnnotationLayerProps {
   actualTexts?: ActualTextSource;
 }
 
-/** A line of the page's original text that "Edit text" can replace. */
-interface TextRun {
-  text: string;
-  box: Box;
-  x: number;
-  /** Width of the text on the page, in points. */
-  width: number;
-  /** Name of the PDF's font, such as "ABCDEF+Georgia-Bold". */
-  fontName?: string;
-  baseline: number;
-  fontSize: number;
-  font: FontFamily;
-  bold: boolean;
-  italic: boolean;
-  /** The colour the PDF draws the text in, when it is one plain colour. */
-  color?: string;
-}
-
 interface Editing {
   annotation: TextAnnotation | TextEditAnnotation | NoteAnnotation;
   isNew: boolean;
   value: string;
 }
 
-type Drag = { mode: "move"; start: Point; original: Annotation; moved: boolean } | { mode: "draw" };
-
-interface PdfFontObject {
-  name?: string;
-  bold?: boolean;
-  black?: boolean;
-  italic?: boolean;
-}
-
-/**
- * Join pieces of one line of Bangla text into one run. PDFs often keep each word (or each
- * cluster of letters) apart, which would make words the only thing that can be replaced.
- */
-function joinBanglaRuns(runs: TextRun[]): TextRun[] {
-  const joined: TextRun[] = [];
-  for (const run of runs) {
-    const previous = joined[joined.length - 1];
-    const gap = previous ? run.x - (previous.x + previous.width) : Infinity;
-    // Pieces may overlap: vowel signs such as ে are often written after the letter they sit
-    // before. A piece that starts anywhere inside the previous one belongs to it, and so does
-    // one after a gap narrower than a letter (wider gaps are columns or table cells).
-    const sameLine =
-      previous &&
-      Math.abs(previous.baseline - run.baseline) < previous.fontSize * 0.2 &&
-      Math.abs(previous.fontSize - run.fontSize) < 0.5 &&
-      previous.fontName === run.fontName &&
-      run.x > previous.x - previous.fontSize * 0.2 &&
-      gap < previous.fontSize;
-    if (previous && sameLine && BENGALI.test(previous.text + run.text)) {
-      const space = gap > previous.fontSize * 0.12 && !/\s$/.test(previous.text) ? " " : "";
-      previous.text += space + run.text;
-      previous.width = Math.max(previous.x + previous.width, run.x + run.width) - previous.x;
-      previous.box = [
-        Math.min(previous.box[0], run.box[0]),
-        Math.min(previous.box[1], run.box[1]),
-        Math.max(previous.box[2], run.box[2]),
-        Math.max(previous.box[3], run.box[3]),
-      ];
-      previous.color ??= run.color;
-    } else {
-      joined.push({ ...run });
-    }
-  }
-  for (const run of joined) {
-    if (BENGALI.test(run.text)) run.text = banglaInTypingOrder(run.text);
-  }
-  return joined;
-}
-
-async function loadTextRuns(
-  page: PDFPageProxy,
-  actualTexts?: ActualTextSource,
-): Promise<TextRun[]> {
-  // Building the drawing operations loads the page's fonts, which carry their real names.
-  const operators = await page.getOperatorList().catch(() => undefined);
-  const colors = operators
-    ? TextColors.fromOperators(
-        operators.fnArray,
-        operators.argsArray,
-        textColorOps(pdfjsLib.OPS as unknown as Record<string, number>),
-      )
-    : undefined;
-  // Bangla and other complex scripts come with their real text in /ActualText.
-  const content = actualTexts
-    ? await readTextContent(page, page.pageNumber - 1, actualTexts)
-    : await page.getTextContent();
-  const runs: TextRun[] = [];
-  for (const item of content.items) {
-    if (!("str" in item) || !item.str.trim()) continue;
-    const color = colors?.colorOf(item.str);
-    const [a, b, c, d, e, f] = item.transform as number[];
-    // Only upright, unmirrored text can be replaced in place.
-    if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue;
-    const fontSize = d;
-    let fontObject: PdfFontObject | undefined;
-    try {
-      if (page.commonObjs.has(item.fontName)) {
-        fontObject = page.commonObjs.get(item.fontName) as PdfFontObject;
-      }
-    } catch {
-      fontObject = undefined;
-    }
-    const detected = detectFont(
-      fontObject?.name,
-      content.styles[item.fontName]?.fontFamily,
-      fontObject,
-    );
-    // Bangla vowel signs and marks reach further above, below and past the ends of the line
-    // than Latin letters.
-    const [below, above, side] = BENGALI.test(item.str) ? [0.35, 1.12, 0.12] : [0.28, 0.95, 0];
-    runs.push({
-      text: item.str,
-      box: [
-        e - 1 - fontSize * side,
-        f - fontSize * below,
-        e + item.width + 1 + fontSize * side,
-        f + fontSize * above,
-      ],
-      x: e,
-      width: item.width,
-      fontName: fontObject?.name,
-      baseline: f,
-      fontSize,
-      font: detected.family,
-      bold: detected.bold,
-      italic: detected.italic,
-      color,
-    });
-  }
-  return joinBanglaRuns(runs);
-}
+type Drag =
+  | { mode: "move"; start: Point; original: Annotation; moved: boolean }
+  | { mode: "resize"; handle: ResizeHandle; original: Annotation; moved: boolean }
+  | { mode: "draw" };
 
 /** The last item matching `test` (topmost when drawn in order). */
 function lastWhere<T>(items: readonly T[], test: (item: T) => boolean): T | undefined {
@@ -239,6 +121,7 @@ export default function AnnotationLayer({
   onAdd,
   onChange,
   onRemove,
+  onOpen,
   registerViewport,
   styleChange = null,
   onEditingStyle,
@@ -251,6 +134,7 @@ export default function AnnotationLayer({
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [textRuns, setTextRuns] = useState<TextRun[] | null>(null);
+  const [reading, setReading] = useState<"reading" | "failed" | null>(null);
   const [hoverRun, setHoverRun] = useState<TextRun | null>(null);
   const [hoverNoteId, setHoverNoteId] = useState<string | null>(null);
 
@@ -266,15 +150,27 @@ export default function AnnotationLayer({
   useEffect(() => {
     if (readOnly || tool !== "editText" || textRuns) return;
     let cancelled = false;
-    loadTextRuns(page, actualTexts)
+    const onScreen = new AbortController();
+    loadTextRuns(page, actualTexts, async () => {
+      // Reading takes a moment per page, so only pages that are looked at are read.
+      if (layerRef.current) await untilVisible(layerRef.current, onScreen.signal);
+      if (!cancelled) setReading("reading");
+    })
       .then((runs) => {
-        if (!cancelled) setTextRuns(runs);
+        if (cancelled) return;
+        setTextRuns(runs);
+        setReading(null);
       })
-      .catch(() => {
-        if (!cancelled) setTextRuns([]);
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        logError("Text of the page could not be read:", error);
+        setTextRuns([]);
+        setReading("failed");
       });
     return () => {
       cancelled = true;
+      onScreen.abort();
+      setReading(null);
     };
   }, [actualTexts, page, readOnly, textRuns, tool]);
 
@@ -367,10 +263,11 @@ export default function AnnotationLayer({
         annotation.color !== original.color ||
         annotation.fontSize !== original.fontSize;
       if (isNew && text === annotation.text && !restyled) return;
+      const next = withTextWidth({ ...annotation, text });
       if (isNew) {
-        onAdd({ ...annotation, text });
-        onSelect(annotation.id);
-      } else if (text !== annotation.text) onChange({ ...annotation, text });
+        onAdd(next);
+        onSelect(text.trim() ? next.id : null);
+      } else if (text !== annotation.text) onChange(next);
     }
   };
 
@@ -405,6 +302,20 @@ export default function AnnotationLayer({
     if (!styleChange) return;
     setEditing((previous) => {
       if (!previous || previous.annotation.kind === "note") return previous;
+      if (styleChange.insert) {
+        const field = editorRef.current as HTMLTextAreaElement | null;
+        const start = field?.selectionStart ?? previous.value.length;
+        const end = field?.selectionEnd ?? start;
+        const caret = start + styleChange.insert.length;
+        requestAnimationFrame(() => {
+          field?.focus();
+          field?.setSelectionRange(caret, caret);
+        });
+        return {
+          ...previous,
+          value: previous.value.slice(0, start) + styleChange.insert + previous.value.slice(end),
+        };
+      }
       if (styleChange.textCase) {
         return { ...previous, value: applyTextCase(previous.value, styleChange.textCase) };
       }
@@ -509,9 +420,32 @@ export default function AnnotationLayer({
     }
   };
 
+  /** The original line of text at a point, unless it has been replaced already. */
+  const runAt = (point: Point) =>
+    textRuns
+      ? lastWhere(
+          textRuns,
+          (run) =>
+            insideBox(point, run.box) &&
+            !annotations.some(
+              (item) =>
+                item.kind === "textEdit" &&
+                insideBox([run.x + run.width / 2, run.baseline + run.fontSize * 0.2], item.cover),
+            ),
+        )
+      : undefined;
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
     const point = toPdf(event);
+
+    const grip = (event.target as Element).closest<SVGElement>("[data-handle]");
+    if (grip && selected) {
+      const handle = resizeHandles(selected)[Number(grip.dataset.handle)];
+      drag.current = { mode: "resize", handle, original: selected, moved: false };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
 
     if (tool === "select") {
       const hit = hitTest(annotations, pageNumber, point, tolerance);
@@ -588,13 +522,14 @@ export default function AnnotationLayer({
         event.preventDefault();
         const existing = lastWhere(
           annotations,
-          (annotation) => annotation.kind === "textEdit" && insideBox(point, annotation.cover),
+          (annotation) =>
+            annotation.kind === "textEdit" && insideBox(point, annotationBounds(annotation)),
         );
         if (existing?.kind === "textEdit") {
           startEditing(existing, false);
           break;
         }
-        const run = textRuns && lastWhere(textRuns, (candidate) => insideBox(point, candidate.box));
+        const run = runAt(point);
         if (run) {
           // Match the page: cover with its background, write in the original's colour and style.
           const colors = sampleColors(run.box);
@@ -614,8 +549,11 @@ export default function AnnotationLayer({
               baseline: run.baseline,
               fontSize: run.fontSize,
               font: run.font,
-              // The PDF's own font when it is installed on this computer.
-              fontFace: matchInstalledFamily(cachedSystemFonts(), run.fontName),
+              // The PDF's own font; else the same font, or its look-alike, on this computer.
+              fontFace: run.face ?? matchInstalledFamily(cachedSystemFonts(), run.fontName),
+              fallbackFace: run.face
+                ? matchInstalledFamily(cachedSystemFonts(), run.fontName)
+                : null,
               bold: run.bold,
               italic: run.italic,
               text: run.text,
@@ -634,13 +572,17 @@ export default function AnnotationLayer({
     const current = drag.current;
     if (!current) {
       if (tool === "editText" && textRuns) {
-        const point = toPdf(event);
-        const run = lastWhere(textRuns, (candidate) => insideBox(point, candidate.box)) ?? null;
+        const run = runAt(toPdf(event)) ?? null;
         if (run !== hoverRun) setHoverRun(run);
       }
       return;
     }
     const point = toPdf(event);
+    if (current.mode === "resize") {
+      current.moved = true;
+      setDraft(resizeAnnotation(current.original, current.handle, point));
+      return;
+    }
     if (current.mode === "move") {
       const dx = point[0] - current.start[0];
       const dy = point[1] - current.start[1];
@@ -675,8 +617,8 @@ export default function AnnotationLayer({
       setDraft(null);
       return;
     }
-    if (current.mode === "move") {
-      if (current.moved) onChange(draft);
+    if (current.mode !== "draw") {
+      if (current.moved) onChange(draft.kind === "text" ? withTextWidth(draft) : draft);
     } else {
       const finished: Annotation =
         draft.kind === "ink"
@@ -692,6 +634,8 @@ export default function AnnotationLayer({
     const hit = hitTest(annotations, pageNumber, toPdf(event), tolerance);
     if (hit && (hit.kind === "text" || hit.kind === "note" || hit.kind === "textEdit")) {
       startEditing(hit, false);
+    } else if (hit?.kind === "equation") {
+      onOpen?.(hit);
     }
   };
 
@@ -700,12 +644,22 @@ export default function AnnotationLayer({
     const hiddenId =
       editing && !editing.isNew && editing.annotation.kind !== "note"
         ? editing.annotation.id
-        : draft && drag.current?.mode === "move"
+        : draft && drag.current && drag.current.mode !== "draw"
           ? draft.id
           : null;
     const list = annotations.filter((annotation) => annotation.id !== hiddenId);
-    if (draft) list.push(draft);
-    return list;
+    if (draft) {
+      // A moved item keeps its place among the others.
+      const place = annotations.findIndex((annotation) => annotation.id === draft.id);
+      list.splice(place < 0 ? list.length : place, 0, draft);
+    }
+    // The cover over old text stays while its new text is typed, wherever that stands.
+    const edited = annotations.find((annotation) => annotation.id === hiddenId);
+    if (editing && edited?.kind === "textEdit") list.push({ ...edited, text: "" });
+    // The same order as in the saved page: covers, then pictures and formulas, then the rest.
+    const layer = (item: Annotation) =>
+      item.kind === "textEdit" ? 0 : item.kind === "image" || item.kind === "equation" ? 1 : 2;
+    return list.sort((a, b) => layer(a) - layer(b));
   }, [annotations, draft, editing]);
 
   const selected = shown.find((annotation) => annotation.id === selectedId) ?? null;
@@ -820,6 +774,32 @@ export default function AnnotationLayer({
         }
         return <rect key={key} x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill={fill} />;
       }
+      case "image": {
+        const [a, b, c, d, e, f] = uprightMatrix(annotation.box, annotation.turn);
+        return (
+          <image
+            key={key}
+            href={annotation.src}
+            width={1}
+            height={1}
+            preserveAspectRatio="none"
+            // Pictures are drawn downwards from their top, the page upwards from its bottom.
+            transform={`matrix(${[a, b, -c, -d, e + c, f + d].join(" ")})`}
+          />
+        );
+      }
+      case "equation": {
+        const [a, b, c, d, e, f] = uprightMatrix(annotation.box, annotation.turn);
+        const [width, height] = annotation.size;
+        return (
+          <path
+            key={key}
+            d={annotation.path}
+            fill={stroke}
+            transform={`matrix(${[a / width, b / width, c / height, d / height, e, f].join(" ")})`}
+          />
+        );
+      }
       case "text": {
         const background = textFormat(annotation).background;
         if (!background) return null;
@@ -928,7 +908,7 @@ export default function AnnotationLayer({
     const box =
       annotation.kind === "text"
         ? boxToView(annotationBounds({ ...annotation, text: value || " ", width: widthInPoints }))
-        : boxToView(annotation.cover);
+        : boxToView(annotationBounds({ ...annotation, text: value }));
     return {
       left: box.left,
       top: box.top,
@@ -941,7 +921,9 @@ export default function AnnotationLayer({
       letterSpacing: format.letterSpacing ? format.letterSpacing * scale : undefined,
       color: annotation.color,
       background: format.background ?? undefined,
-      ...(annotation.kind === "textEdit" && annotation.coverImage
+      ...(annotation.kind === "textEdit" &&
+      annotation.coverImage &&
+      insideBox([annotation.x, annotation.baseline], annotation.cover)
         ? {
             backgroundImage: `url(${annotation.coverImage})`,
             backgroundSize: `${box.width}px ${box.height}px`,
@@ -979,6 +961,33 @@ export default function AnnotationLayer({
     }
   };
 
+  /** The outline, handles and remove button of the selected item. */
+  const selection = selected && !editing && !readOnly ? selected : null;
+  const selectionBox = selection ? boxToView(annotationBounds(selection)) : null;
+  const handlePoint = (annotation: Annotation, handle: ResizeHandle): Point => {
+    if (typeof handle === "string") {
+      return annotation.kind === "line" || annotation.kind === "arrow"
+        ? toView(annotation[handle])
+        : [0, 0];
+    }
+    const [x1, y1, x2, y2] = annotationBounds(annotation);
+    return toView([
+      handle.x < 0 ? x1 : handle.x > 0 ? x2 : (x1 + x2) / 2,
+      handle.y < 0 ? y1 : handle.y > 0 ? y2 : (y1 + y2) / 2,
+    ]);
+  };
+  const handleCursor = (handle: ResizeHandle): string => {
+    if (typeof handle === "string") return "move";
+    const sideways = rotation % 180 !== 0;
+    if (handle.x === 0) return sideways ? "ew-resize" : "ns-resize";
+    if (handle.y === 0) return sideways ? "ns-resize" : "ew-resize";
+    return (handle.x === handle.y) !== sideways ? "nesw-resize" : "nwse-resize";
+  };
+  const removeSelection = (annotation: Annotation) => {
+    onRemove(annotation.id);
+    onSelect(null);
+  };
+
   const passThrough = readOnly || MARKUP_TOOLS.has(tool);
   const notes = shown.filter(
     (annotation): annotation is NoteAnnotation => annotation.kind === "note",
@@ -999,8 +1008,47 @@ export default function AnnotationLayer({
         <g transform={`matrix(${viewport.transform.join(" ")})`}>{shown.map(renderShape)}</g>
         {shown.map(renderText)}
         {hoverRun && !editing && outline(hoverRun.box, "ann-hover")}
-        {selected && !editing && outline(annotationBounds(selected), "ann-selection")}
+        {selection && outline(annotationBounds(selection), "ann-selection")}
+        {selection &&
+          resizeHandles(selection).map((handle, index) => {
+            const [x, y] = handlePoint(selection, handle);
+            return (
+              <g
+                key={index}
+                className="ann-handle"
+                data-handle={index}
+                style={{ cursor: handleCursor(handle) }}
+              >
+                <circle cx={x} cy={y} r={11} className="ann-handle-area" />
+                <rect x={x - 4.5} y={y - 4.5} width={9} height={9} rx={2.5} />
+              </g>
+            );
+          })}
       </svg>
+
+      {selection && selectionBox && !draft && (
+        <button
+          className="ann-remove"
+          aria-label="Remove"
+          data-shortcut="Delete"
+          style={{
+            left: Math.min(viewport.width - 26, selectionBox.left + selectionBox.width + 8),
+            top: Math.max(2, selectionBox.top - 28),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => removeSelection(selection)}
+        >
+          <X size={14} />
+        </button>
+      )}
+
+      {reading && tool === "editText" && !readOnly && (
+        <p className={`page-reading${reading === "failed" ? " is-failed" : ""}`} role="status">
+          {reading === "reading"
+            ? "Reading the text of this page…"
+            : "The text of this page could not be read."}
+        </p>
+      )}
 
       {notes.map((note) => {
         const box = boxToView(annotationBounds(note));

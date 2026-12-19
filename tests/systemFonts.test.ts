@@ -70,10 +70,10 @@ describe("installed fonts", () => {
 
   it("puts the installed font first in CSS, then the standard one and the Bangla font", () => {
     expect(cssFontStack({ font: "serif", fontFace: "Georgia" })).toBe(
-      '"Georgia", "Times New Roman", Times, "Noto Serif Bengali", "Noto Serif", serif',
+      '"Georgia", "Times New Roman", Times, "Noto Serif Bengali", "Noto Serif", "Noto Sans Math", serif',
     );
     expect(cssFontStack({ font: "sans" })).toBe(
-      'Helvetica, Arial, "Noto Sans Bengali", "Noto Sans", sans-serif',
+      'Helvetica, Arial, "Noto Sans Bengali", "Noto Sans", "Noto Sans Math", sans-serif',
     );
   });
 });

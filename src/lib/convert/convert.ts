@@ -132,9 +132,7 @@ export async function convertFromPdf(
         progress(`Reading page ${done} of ${total}…`),
       );
       if (pages.every((lines) => lines.length === 0)) {
-        throw new Error(
-          "This PDF has no selectable text (it may be a scan). Try converting it to images.",
-        );
+        throw new Error("No text was found in this PDF. Try converting it to images.");
       }
       const text =
         format === "txt"

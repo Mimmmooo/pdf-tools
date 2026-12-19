@@ -1,4 +1,4 @@
-import { bengaliFamily, unicodeFamily } from "./scripts";
+import { BENGALI, MATH_FAMILY, bengaliFamily, unicodeFamily } from "./scripts";
 
 /**
  * Annotations drawn in Edit mode. Coordinates are in PDF user space of the unrotated page
@@ -22,6 +22,8 @@ export interface TextFormatting {
   font?: FontFamily;
   /** An installed font family (such as "Georgia"), embedded into the PDF when saved. */
   fontFace?: string | null;
+  /** Used for letters `fontFace` lacks: the closest full font to one taken from the PDF. */
+  fallbackFace?: string | null;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -86,6 +88,28 @@ export interface NoteAnnotation extends AnnotationBase {
   text: string;
 }
 
+/** A picture placed on the page. Written into the page content when saved. */
+export interface ImageAnnotation extends AnnotationBase {
+  kind: "image";
+  box: Box;
+  /** PNG or JPEG data URL. */
+  src: string;
+  /** The page's own rotation, so the picture stands upright on pages saved sideways. */
+  turn?: number;
+}
+
+/** A formula, drawn as outlines so it looks the same everywhere. */
+export interface EquationAnnotation extends AnnotationBase {
+  kind: "equation";
+  box: Box;
+  /** The formula in LaTeX, to change it later. */
+  tex: string;
+  /** Absolute M, L, C and Z commands in a box of `size`, with y pointing up. */
+  path: string;
+  size: [width: number, height: number];
+  turn?: number;
+}
+
 /**
  * Replacement text: a box in the page's own background colour covers the original text and
  * the new text is drawn on top in the original's font style, size and colour. This is written
@@ -93,8 +117,10 @@ export interface NoteAnnotation extends AnnotationBase {
  */
 export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   kind: "textEdit";
-  /** Area covered with `background` (white when missing). */
+  /** Area of the original text, covered with `background`. It stays when the new text moves. */
   cover: Box;
+  /** Width of the new text on the page, in points. */
+  width?: number;
   x: number;
   baseline: number;
   fontSize: number;
@@ -116,15 +142,16 @@ export type Annotation =
   | ShapeAnnotation
   | TextAnnotation
   | NoteAnnotation
-  | TextEditAnnotation;
-
-export type AnnotationKind = Annotation["kind"];
+  | TextEditAnnotation
+  | ImageAnnotation
+  | EquationAnnotation;
 
 /** The formatting of added or replaced text, with defaults for missing fields. */
 export function textFormat(annotation: TextAnnotation | TextEditAnnotation): TextFormat {
   return {
     font: annotation.font ?? "sans",
     fontFace: annotation.fontFace ?? null,
+    fallbackFace: annotation.fallbackFace ?? null,
     bold: annotation.bold ?? false,
     italic: annotation.italic ?? false,
     underline: annotation.underline ?? false,
@@ -143,14 +170,18 @@ export function textFormat(annotation: TextAnnotation | TextEditAnnotation): Tex
  * CSS font list for a format: the installed font first, then the standard one, then the Bangla
  * and Unicode fonts that come with the app (the ones saving uses for letters the others lack).
  */
-export function cssFontStack(format: Pick<TextFormat, "font"> & { fontFace?: string | null }) {
+export function cssFontStack(
+  format: Pick<TextFormat, "font"> & { fontFace?: string | null; fallbackFace?: string | null },
+) {
   const standard = cssFontFamily(format.font).split(", ");
   const generic = standard.pop();
-  const fallbacks = [bengaliFamily(format.font), unicodeFamily(format.font)].map(
+  const fallbacks = [bengaliFamily(format.font), unicodeFamily(format.font), MATH_FAMILY].map(
     (family) => `"${family}"`,
   );
-  const face = format.fontFace ? [`"${format.fontFace.replace(/["\\]/g, "")}"`] : [];
-  return [...face, ...standard, ...fallbacks, generic].join(", ");
+  const faces = [format.fontFace, format.fallbackFace]
+    .filter((face): face is string => Boolean(face))
+    .map((face) => `"${face.replace(/["\\]/g, "")}"`);
+  return [...faces, ...standard, ...fallbacks, generic].join(", ");
 }
 
 /** Key of an installed font file for a family and style (see FontFiles). */
@@ -287,8 +318,20 @@ export function annotationBounds(annotation: Annotation): Box {
     case "note":
       return [annotation.x, annotation.y - NOTE_SIZE, annotation.x + NOTE_SIZE, annotation.y];
     case "textEdit":
-      return annotation.cover;
+      return textEditBounds(annotation);
+    case "image":
+    case "equation":
+      return annotation.box;
   }
+}
+
+/** Where replaced text stands now; the place of the original when its text was deleted. */
+function textEditBounds(annotation: TextEditAnnotation): Box {
+  const { cover, text, x, baseline, fontSize } = annotation;
+  if (!text.trim()) return cover;
+  const [below, above] = BENGALI.test(text) ? [0.35, 1.12] : [0.28, 0.95];
+  const width = annotation.width ?? annotation.fitWidth ?? cover[2] - cover[0] - 2;
+  return [x - 1, baseline - fontSize * below, x + width + 1, baseline + fontSize * above];
 }
 
 const shiftBox = (box: Box, dx: number, dy: number): Box => [
@@ -330,13 +373,156 @@ export function translateAnnotation<T extends Annotation>(
     case "note":
       return { ...a, x: a.x + dx, y: a.y + dy } as T;
     case "textEdit":
+      // The cover stays over the original text, which would show again otherwise.
+      return { ...a, x: a.x + dx, baseline: a.baseline + dy } as T;
+    case "image":
+    case "equation":
+      return { ...a, box: shiftBox(a.box, dx, dy) } as T;
+  }
+}
+
+/**
+ * A handle of a selected item: which edges it moves (-1 left or bottom, 1 right or top, 0 neither,
+ * in PDF space), or one end of a line.
+ */
+export type ResizeHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 } | "from" | "to";
+
+const CORNERS: ResizeHandle[] = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: -1, y: 1 },
+  { x: 1, y: 1 },
+];
+const SIDES: ResizeHandle[] = [
+  { x: -1, y: 0 },
+  { x: 1, y: 0 },
+  { x: 0, y: -1 },
+  { x: 0, y: 1 },
+];
+
+/** The handles an item can be resized with. */
+export function resizeHandles(annotation: Annotation): ResizeHandle[] {
+  switch (annotation.kind) {
+    case "note":
+      return [];
+    case "line":
+    case "arrow":
+      return ["from", "to"];
+    case "textEdit":
+      return annotation.text.trim() ? CORNERS : [];
+    case "text":
+    case "equation":
+      return CORNERS;
+    default:
+      return [...CORNERS, ...SIDES];
+  }
+}
+
+/** Smallest side of a resized item, in points. */
+const MIN_SIDE = 4;
+
+/** The annotation with one of its handles dragged to `point`. */
+export function resizeAnnotation<T extends Annotation>(
+  annotation: T,
+  handle: ResizeHandle,
+  point: Point,
+): T {
+  const a = annotation as Annotation;
+  if (typeof handle === "string") {
+    return (a.kind === "line" || a.kind === "arrow" ? { ...a, [handle]: point } : a) as T;
+  }
+  const from = annotationBounds(a);
+  const size = [Math.max(from[2] - from[0], 0.1), Math.max(from[3] - from[1], 0.1)];
+  // Scale along each axis, measured from the opposite edge.
+  let sx = handle.x === 0 ? 1 : (handle.x > 0 ? point[0] - from[0] : from[2] - point[0]) / size[0];
+  let sy = handle.y === 0 ? 1 : (handle.y > 0 ? point[1] - from[1] : from[3] - point[1]) / size[1];
+  sx = Math.max(sx, Math.min(1, MIN_SIDE / size[0]));
+  sy = Math.max(sy, Math.min(1, MIN_SIDE / size[1]));
+  const isText = a.kind === "text" || a.kind === "textEdit";
+  const corner = handle.x !== 0 && handle.y !== 0;
+  if (isText || a.kind === "equation" || (a.kind === "image" && corner)) {
+    let scale = Math.max(sx, sy);
+    if (isText) scale = Math.max(4, Math.min(400, a.fontSize * scale)) / a.fontSize;
+    sx = scale;
+    sy = scale;
+  }
+  const mapX = (x: number) =>
+    handle.x < 0 ? from[2] - (from[2] - x) * sx : from[0] + (x - from[0]) * sx;
+  const mapY = (y: number) =>
+    handle.y < 0 ? from[3] - (from[3] - y) * sy : from[1] + (y - from[1]) * sy;
+  const mapBox = (box: Box): Box => [mapX(box[0]), mapY(box[1]), mapX(box[2]), mapY(box[3])];
+  switch (a.kind) {
+    case "highlight":
+    case "underline":
+    case "strikeout":
+      return { ...a, rects: a.rects.map(mapBox) } as T;
+    case "ink":
       return {
         ...a,
-        cover: shiftBox(a.cover, dx, dy),
-        x: a.x + dx,
-        baseline: a.baseline + dy,
+        strokes: a.strokes.map((stroke) =>
+          stroke.map((value, index) => (index % 2 === 0 ? mapX(value) : mapY(value))),
+        ),
       } as T;
+    case "rectangle":
+    case "ellipse":
+      return {
+        ...a,
+        from: [mapX(a.from[0]), mapY(a.from[1])],
+        to: [mapX(a.to[0]), mapY(a.to[1])],
+      } as T;
+    case "image":
+    case "equation":
+      return { ...a, box: mapBox(a.box) } as T;
+    case "text":
+      return {
+        ...a,
+        x: mapX(a.x),
+        y: mapY(a.y),
+        width: a.width * sx,
+        fontSize: a.fontSize * sx,
+        letterSpacing: (a.letterSpacing ?? 0) * sx,
+      } as T;
+    case "textEdit":
+      return {
+        ...a,
+        x: mapX(a.x),
+        baseline: mapY(a.baseline),
+        fontSize: a.fontSize * sx,
+        letterSpacing: (a.letterSpacing ?? 0) * sx,
+        fitWidth: a.fitWidth && a.fitWidth * sx,
+        width: a.width && a.width * sx,
+      } as T;
+    default:
+      return annotation;
   }
+}
+
+/**
+ * The matrix that draws a unit square upright in `box` on a page shown turned by `turn` degrees
+ * clockwise, as [a, b, c, d, e, f].
+ */
+export function uprightMatrix(
+  [x1, y1, x2, y2]: Box,
+  turn = 0,
+): [number, number, number, number, number, number] {
+  const width = x2 - x1;
+  const height = y2 - y1;
+  switch (((turn % 360) + 360) % 360) {
+    case 90:
+      return [0, height, -width, 0, x2, y1];
+    case 180:
+      return [-width, 0, 0, -height, x2, y2];
+    case 270:
+      return [0, -height, width, 0, x1, y2];
+    default:
+      return [width, 0, 0, height, x1, y1];
+  }
+}
+
+/** A box of the given upright size around `center`, on a page turned by `turn` degrees. */
+export function boxAround(center: Point, width: number, height: number, turn = 0): Box {
+  const [w, h] = turn % 180 === 0 ? [width, height] : [height, width];
+  return [center[0] - w / 2, center[1] - h / 2, center[0] + w / 2, center[1] + h / 2];
 }
 
 function distanceToSegment(point: Point, a: Point, b: Point): number {
@@ -394,6 +580,8 @@ export function hitTest(
 ): Annotation | undefined {
   for (let index = annotations.length - 1; index >= 0; index -= 1) {
     const annotation = annotations[index];
+    // Deleted page text leaves nothing to take hold of.
+    if (annotation.kind === "textEdit" && !annotation.text.trim()) continue;
     if (annotation.page === page && hitsAnnotation(annotation, point, tolerance)) {
       return annotation;
     }
@@ -467,8 +655,9 @@ export function isMeaningful(annotation: Annotation): boolean {
     case "text":
       return annotation.text.trim().length > 0;
     case "note":
-      return true;
     case "textEdit":
+    case "image":
+    case "equation":
       return true;
   }
 }
@@ -502,9 +691,10 @@ export interface DetectedFont {
   italic: boolean;
 }
 
-const MONO_NAME = /courier|mono|consol|menlo|inconsolata|lucida ?console|andale|cousine/i;
+const MONO_NAME =
+  /courier|mono|nimbus ?mon|consol|menlo|inconsolata|lucida ?console|andale|cousine/i;
 const SERIF_NAME =
-  /times|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|caladea|tinos|gelasio|cormorant|libre ?baskerville|serif/i;
+  /times|nimbus ?rom|georgia|garamond|cambria|palatino|book ?antiqua|minion|baskerville|caslon|didot|bodoni|merriweather|playfair|lora|crimson|charter|century ?schoolbook|constantia|perpetua|rockwell|lucida ?bright|caladea|tinos|gelasio|cormorant|libre ?baskerville|serif/i;
 
 /** Common sans-serif fonts, including the open fonts LibreOffice uses in place of Office ones. */
 const SANS_NAME =
@@ -530,7 +720,9 @@ export function detectFont(
   else family = fontFamilyFromCss(cssFamily);
   return {
     family,
-    bold: Boolean(flags.bold || flags.black) || /bold|black|heavy|semibold|demi/i.test(clean),
-    italic: Boolean(flags.italic) || /italic|oblique/i.test(clean),
+    bold:
+      Boolean(flags.bold || flags.black) ||
+      /bold|black|heavy|semibold|demi|-medi(ital)?$/i.test(clean),
+    italic: Boolean(flags.italic) || /italic|oblique|-(regu|medi)ital$/i.test(clean),
   };
 }
