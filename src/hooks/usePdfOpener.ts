@@ -1,11 +1,12 @@
 import { useCallback, useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  getLaunchPdfPaths,
   isDesktop,
   pickPdfPaths,
   readBrowserFile,
   readPdfPath,
+  takeOpenedPdfs,
 } from "../lib/platform";
 import type { OpenedFile } from "../lib/platform";
 import { getDropHandler } from "../lib/dropTarget";
@@ -90,18 +91,26 @@ export function usePdfOpener() {
     }
   }, [openPaths, setError]);
 
-  // Desktop only: native drag-and-drop and files passed on the command line.
+  // Desktop only: native drag-and-drop and PDFs the system asks to open.
   useEffect(() => {
     if (!isDesktop()) return;
 
-    let unlisten: (() => void) | undefined;
+    const unlisten: Array<() => void> = [];
     let cancelled = false;
+    const keep = (stopListening: () => void) => {
+      if (cancelled) stopListening();
+      else unlisten.push(stopListening);
+    };
 
-    void getLaunchPdfPaths()
-      .then((paths) => {
-        if (!cancelled) void openPaths(paths);
-      })
-      .catch((error: unknown) => setError(errorMessage(error)));
+    const openWaiting = () =>
+      takeOpenedPdfs()
+        .then(openPaths)
+        .catch((error: unknown) => setError(errorMessage(error)));
+    // Listen first, so nothing is missed between the two.
+    void listen("pdfs-opened", () => void openWaiting())
+      .then(keep)
+      .catch((error: unknown) => setError(errorMessage(error)))
+      .then(() => (cancelled ? undefined : openWaiting()));
 
     void getCurrentWindow()
       .onDragDropEvent((event) => {
@@ -110,14 +119,11 @@ export function usePdfOpener() {
         if (handler) handler(event.payload.paths);
         else void openPaths(event.payload.paths);
       })
-      .then((stopListening) => {
-        if (cancelled) stopListening();
-        else unlisten = stopListening;
-      });
+      .then(keep);
 
     return () => {
       cancelled = true;
-      unlisten?.();
+      unlisten.forEach((stopListening) => stopListening());
     };
   }, [openPaths, setError]);
 

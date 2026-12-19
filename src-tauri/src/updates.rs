@@ -247,9 +247,14 @@ fn install_protected(bytes: &[u8], bundle: &Path) -> Result<(), String> {
 end run"#;
 
     let folder = crate::office::scratch_folder("update").map_err(|error| error.to_string())?;
+    // Versions up to 0.12 left a separate uninstaller next to the app.
+    let script = format!(
+        "{REPLACE_APP}\nset -- \"$(/usr/bin/dirname \"$2\")\"\n{}",
+        crate::uninstall::REMOVE_OLD_UNINSTALLER
+    );
     let result = unpack_app(bytes, &folder).and_then(|app| {
         let output = Command::new("/usr/bin/osascript")
-            .args(["-e", AS_ADMINISTRATOR, REPLACE_APP])
+            .args(["-e", AS_ADMINISTRATOR, script.as_str()])
             .arg(&app)
             .arg(bundle)
             .arg("root:wheel")

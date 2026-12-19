@@ -36,6 +36,12 @@ Click the logo at the top left to go to the start screen. Your PDFs stay open; c
 
 **Opening PDFs.** Click **Open PDF**, or drag one or more PDF files onto the window. Each file opens in its own tab at the top.
 
+**Opening PDFs from your computer.** PDF Studio is listed when you right-click a PDF and choose **Open with**. To always open PDFs with it:
+
+- **Windows:** right-click a PDF, choose **Open with → Choose another app**, pick PDF Studio and click **Always**.
+- **Mac:** click a PDF in Finder and press ⌘ I. Pick PDF Studio under **Open with**, then click **Change All…**.
+- **Ubuntu:** right-click a PDF, choose **Open With…**, pick PDF Studio and turn on **Always use for this file type**. (The `.AppImage` is not listed there.)
+
 A dot on a tab means the document has unsaved changes. Click the **×** on a tab to close it; PDF Studio asks before closing anything you haven't saved.
 
 **Password-protected PDFs.** PDF Studio asks for the password when you open them. You can read and search them; **Edit** and **Organize** are not available for them.
@@ -59,7 +65,18 @@ When a PDF is open, the toolbar has three modes on the left: **View**, **Edit** 
 | See two pages side by side | Click the **book** button at the bottom right of the page. Click it again for one page at a time. |
 | Fill the screen with the PDF | Click the **full screen** button at the bottom right, or press Ctrl/⌘ + Shift + F. Use the arrow keys, Page Up/Down or Space to turn the pages, and Esc to leave. It also works together with the book view. |
 | Hide the toolbar | Click the small arrow at its right end. The handle at the top of the page brings it back. |
+| Look up a word | Select a word or phrase and click the small book button above it. See [Dictionary](#dictionary). |
 | Copy text | Select it with the mouse and press Ctrl/⌘ + C. |
+
+### Dictionary
+
+Select a word or a phrase in a PDF and click the book button that appears above it. A small window shows the meaning. **BN** and **EN** at its top switch between Bangla and English; PDF Studio remembers your choice. It works for English and Bangla words, without internet.
+
+- Forms of a word lead to the word itself: for *went* you also see *go*.
+- Phrases such as *take into account* have their own meaning. For a longer selection, every word and known phrase in it gets one line.
+- A meaning marked with **≈** was translated by a computer and can be less exact or wrong. This is so for many less common words, in both languages.
+- For a Bangla word, **BN** shows its meaning or similar words in Bangla. When there are none, you see the English meaning.
+- Names often have no entry. Scanned pages have no text to select.
 
 ---
 
@@ -235,18 +252,18 @@ The new PDFs open in PDF Studio, so you can check them and save them where you l
 
 ### From PDF
 
-Use the PDF you have open, or choose another one, and pick a format. To convert only some pages, type them in **Pages**, for example `1-5, 8`.
+Use the PDF you have open, or choose another one, and pick a format. Under **Pages**, keep **All**, or choose **Custom** and type the pages, for example `1-5, 8`.
 
 | Format | Gives you | Options |
 |---|---|---|
 | **Word** or **OpenDocument** | An editable .docx or .odt | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
 | **PowerPoint** | A .pptx with one slide per page | |
-| **PNG** or **JPG images** | One picture per page | **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. |
+| **Images** | One picture per page: PNG, JPG, WebP, TIFF, BMP or GIF | **Automatic** looks at the PDF and picks JPG for photos and scans, and PNG for text and drawings. **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. WebP is not available on Macs. |
 | **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file | |
 
 Formulas on a line of their own, charts and drawings become pictures in an editable Word file, so they look as they did.
 
-The text of scanned pages is read on your computer, in Bangla and English, so they can be converted too. A long book takes a while; convert some **Pages** first to see the result.
+The text of scanned pages is read on your computer, in Bangla and English, so they can be converted too. A long book takes a while; convert a few **Custom** pages first to see the result.
 
 ---
 
@@ -283,7 +300,9 @@ PDF Studio asks about unsaved changes before it restarts for an update. A Mac, a
 
 ## Uninstalling
 
-**On a Mac,** open **Uninstall PDF Studio** in Applications, or use **?** → **Preferences** → **Uninstall…**. Choose whether to keep your settings. The app and the LibreOffice that came with it are removed; your PDFs, and a LibreOffice you installed yourself, are not touched.
+**On a Mac,** move **PDF Studio** from Applications to the Trash. Your PDFs are not touched. The LibreOffice that came with the full installation (about 800 MB) stays in `/Library/Application Support/PDF Studio`; to remove it too, choose **Go → Go to Folder…** in Finder, enter `/Library/Application Support` and move the **PDF Studio** folder to the Trash.
+
+Versions up to 0.12 came with a separate app named **Uninstall PDF Studio**. It is removed when you update; your Mac may ask for your password once for that.
 
 **On Windows,** use **?** → **Preferences** → **Uninstall…**, or Windows **Settings → Apps**. Tick **Delete the application data** to also remove your settings and the LibreOffice that PDF Studio downloaded.
 

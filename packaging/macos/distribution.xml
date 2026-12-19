@@ -16,7 +16,7 @@
     <line choice="converter"/>
   </choices-outline>
   <choice id="app" title="PDF Studio" enabled="false" selected="true"
-    description="Read, mark up, organize and create PDFs. Includes an uninstaller. Always installed.">
+    description="Read, mark up, organize and create PDFs. Always installed.">
     <pkg-ref id="com.pdfstudio.desktop.app"/>
   </choice>
   <choice id="converter" title="Document converter (LibreOffice)" start_selected="true"

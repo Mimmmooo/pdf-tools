@@ -91,3 +91,16 @@ export function banglaInTypingOrder(text: string): string {
   }
   return result === text ? text : result.normalize("NFC");
 }
+
+/**
+ * A Bangla word read as if every ি, ে and ৈ was drawn before its letters. For words where nothing
+ * shows that they are out of order: "প্রেত্যক" may be প্রত্যেক.
+ */
+export function banglaFromDrawingOrder(word: string): string {
+  return word
+    .replace(
+      /([\u09bf\u09c7\u09c8])((?:[\u0995-\u09b9\u09dc-\u09df]\u09bc?\u09cd)*[\u0995-\u09b9\u09dc-\u09df]\u09bc?)/g,
+      "$2$1",
+    )
+    .normalize("NFC");
+}

@@ -9,9 +9,11 @@ import {
 } from "../../lib/convert/convert";
 import type { OutputFile, WordLayout } from "../../lib/convert/convert";
 import { baseName, extensionOf, inputKind } from "../../lib/convert/formats";
-import type { FromPdfFormat } from "../../lib/convert/formats";
+import { PAGE_IMAGE_FORMATS } from "../../lib/convert/formats";
+import type { PageImageFormat } from "../../lib/convert/formats";
 import { DEFAULT_IMAGE_OPTIONS, PAGE_SIZES } from "../../lib/convert/imagesToPdf";
 import type { ImagePageOptions, Orientation, PageSizeName } from "../../lib/convert/imagesToPdf";
+import { canWriteWebp, suggestImageFormat } from "../../lib/convert/pdfExport";
 import { setDropHandler } from "../../lib/dropTarget";
 import { runPdfOperation } from "../../lib/pdfOperationsClient";
 import {
@@ -34,8 +36,8 @@ import {
   useConverterStore,
 } from "../../store/converterStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
-import { FROM_PDF_TARGETS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
-import type { FromPdfTarget, SourceId, ToPdfTool } from "./convertTools";
+import { FROM_PDF_TARGETS, IMAGE_FORMATS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
+import type { FromPdfId, FromPdfTarget, SourceId, ToPdfTool } from "./convertTools";
 import { DropArea, StatusLine } from "./shared";
 import ConverterNote from "./ConverterNote";
 import { message, useTask } from "./useTask";
@@ -54,7 +56,7 @@ type Direction = "from" | "to";
 export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: ConvertPageProps) {
   const [direction, setDirection] = useState<Direction>(activeDocument ? "from" : "to");
   const [sourceId, setSourceId] = useState<SourceId>("word");
-  const [format, setFormat] = useState<FromPdfFormat>("docx");
+  const [format, setFormat] = useState<FromPdfId>("docx");
   const officeReady = useConverterStore(selectConverterReady);
   const officeMissing = useConverterStore(selectConverterMissing);
 
@@ -454,10 +456,14 @@ function FromPdfWorkspace({
 }: FromPdfWorkspaceProps) {
   const task = useTask();
   const [source, setSource] = useState<OpenedFile | null>(null);
-  const format = target.id;
+  const [imageFormat, setImageFormat] = useState<PageImageFormat | "auto">("auto");
+  /** The format that suits the PDF, for "auto"; null while looking. */
+  const [suggested, setSuggested] = useState<"png" | "jpg" | null>(null);
+  const [webp] = useState(canWriteWebp);
   const [layout, setLayout] = useState<WordLayout>("flow");
   const [dpi, setDpi] = useState(150);
-  /** Pages to convert, such as "1-5, 8"; all when empty. */
+  const [somePages, setSomePages] = useState(false);
+  /** The pages to convert, such as "1-5, 8", with `somePages`. */
   const [selection, setSelection] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -478,6 +484,24 @@ function FromPdfWorkspace({
     return () => setDropHandler(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const isImages = target.id === "images";
+  const currentBytes = current?.bytes;
+  useEffect(() => {
+    setSuggested(null);
+    if (!isImages || !currentBytes) return;
+    let cancelled = false;
+    suggestImageFormat(currentBytes).then(
+      (format) => {
+        if (!cancelled) setSuggested(format);
+      },
+      // Converting will say what is wrong with the PDF.
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [isImages, currentBytes]);
 
   const choose = async () => {
     if (!isDesktop()) {
@@ -531,7 +555,13 @@ function FromPdfWorkspace({
           await loadAnnotationFonts(activeDocument.annotations),
         );
       }
-      if (selection.trim()) bytes = await runPdfOperation("selectPages", bytes, selection);
+      if (somePages) bytes = await runPdfOperation("selectPages", bytes, selection);
+      const format =
+        target.id !== "images"
+          ? target.id
+          : imageFormat === "auto"
+            ? (suggested ?? (await suggestImageFormat(bytes)))
+            : imageFormat;
       const outputs = await convertFromPdf(
         bytes,
         current.name,
@@ -542,11 +572,10 @@ function FromPdfWorkspace({
       return saveOutputs(outputs);
     });
 
-  const needsOffice = OFFICE_FORMATS.has(format) && !officeReady;
+  const needsOffice = OFFICE_FORMATS.has(target.id) && !officeReady;
   const basic = needsOffice && target.basic !== undefined;
   const locked = needsOffice && officeMissing && !target.basic;
-  const isWord = format === "docx" || format === "odt";
-  const isImages = format === "png" || format === "jpg";
+  const isWord = target.id === "docx" || target.id === "odt";
 
   return (
     <div className="tool-body">
@@ -587,17 +616,60 @@ function FromPdfWorkspace({
 
       {current && !locked && (
         <div className="tool-options">
-          <label>
-            Pages
-            <input
-              className="pages-input"
-              type="text"
-              placeholder="All, or 1-5, 8"
-              value={selection}
-              disabled={task.busy}
-              onChange={(event) => setSelection(event.target.value)}
-            />
-          </label>
+          <div className="tool-option">
+            <span>Pages</span>
+            <div className="pages-choice">
+              <div className="segmented" role="radiogroup" aria-label="Pages">
+                <button
+                  role="radio"
+                  aria-checked={!somePages}
+                  disabled={task.busy}
+                  onClick={() => setSomePages(false)}
+                >
+                  All
+                </button>
+                <button
+                  role="radio"
+                  aria-checked={somePages}
+                  disabled={task.busy}
+                  onClick={() => setSomePages(true)}
+                >
+                  Custom
+                </button>
+              </div>
+              {somePages && (
+                <input
+                  className="pages-input"
+                  type="text"
+                  aria-label="Page numbers"
+                  placeholder="For example 1-5, 8"
+                  autoFocus
+                  value={selection}
+                  disabled={task.busy}
+                  onChange={(event) => setSelection(event.target.value)}
+                />
+              )}
+            </div>
+          </div>
+          {isImages && (
+            <label>
+              Format
+              <select
+                value={imageFormat}
+                disabled={task.busy}
+                onChange={(event) => setImageFormat(event.target.value as PageImageFormat | "auto")}
+              >
+                <option value="auto">
+                  {suggested ? `Automatic (${IMAGE_FORMATS[suggested].label})` : "Automatic"}
+                </option>
+                {PAGE_IMAGE_FORMATS.filter((id) => id !== "webp" || webp).map((id) => (
+                  <option key={id} value={id}>
+                    {IMAGE_FORMATS[id].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {isWord && !basic && (
             <div className="segmented" role="radiogroup" aria-label="Layout">
               <button
@@ -634,6 +706,13 @@ function FromPdfWorkspace({
               ))}
             </div>
           )}
+          {isImages && (
+            <p className="tool-hint">
+              {imageFormat === "auto"
+                ? "Picks JPG for photos and scans, and PNG for text and drawings."
+                : IMAGE_FORMATS[imageFormat].hint}
+            </p>
+          )}
           {isWord && !basic && (
             <p className="tool-hint">
               {layout === "flow"
@@ -649,7 +728,7 @@ function FromPdfWorkspace({
       <div className="tool-actions">
         <button
           className="primary-button"
-          disabled={task.busy || !current || locked}
+          disabled={task.busy || !current || locked || (somePages && !selection.trim())}
           onClick={() => void convert()}
         >
           {task.busy ? "Converting…" : "Convert"}

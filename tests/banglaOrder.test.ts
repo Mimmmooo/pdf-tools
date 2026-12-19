@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { banglaInTypingOrder } from "../src/lib/scripts";
+import { banglaFromDrawingOrder, banglaInTypingOrder } from "../src/lib/scripts";
 
 describe("Bangla read in drawing order", () => {
   it("puts vowel signs drawn first after their letters", () => {
@@ -26,5 +26,10 @@ describe("Bangla read in drawing order", () => {
     ]) {
       expect(banglaInTypingOrder(text)).toBe(text);
     }
+  });
+
+  it("can read a word as drawn when nothing shows that it is", () => {
+    expect(banglaFromDrawingOrder("প্রেত্যক")).toBe("প্রত্যেক");
+    expect(banglaFromDrawingOrder("প্রিতিদন")).toBe("প্রতিদিন");
   });
 });

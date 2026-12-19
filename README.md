@@ -23,6 +23,7 @@
 | | |
 |---|---|
 | **Read** | Tabs, search, thumbnails, book view, full screen and dark mode |
+| **Look up** | Select a word or phrase to see its meaning in Bangla or English, offline |
 | **Edit** | Highlight, draw, insert pictures, equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
 | **Fonts** | 49 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
@@ -82,7 +83,7 @@ For the AppImage, run `chmod +x PDF.Studio_*.AppImage` once, then open the file.
 | System | How |
 |---|---|
 | Windows | **?** → **Preferences** → **Uninstall…**, or Windows **Settings → Apps** |
-| Mac | Open **Uninstall PDF Studio** in Applications |
+| Mac | Move **PDF Studio** from Applications to the Trash |
 | Ubuntu | `sudo apt remove pdf-studio` |
 | AppImage | Delete the file |
 
@@ -128,4 +129,4 @@ Building installers, releases and CI are covered in [docs/DEVELOPMENT.md](docs/D
 
 Made by [Selina Akter Mim](https://github.com/Mimmmooo) and [Hasibur Rahman Ayon](https://github.com/hasiiib). Send suggestions to [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com). If you like PDF Studio, a star helps other people find it.
 
-Free and open source under the [MIT License](LICENSE). It builds on [other open-source projects](THIRD_PARTY_NOTICES.md), including LibreOffice, pdf.js and pdf-lib.
+Free and open source under the [MIT License](LICENSE). It builds on [other open-source projects](THIRD_PARTY_NOTICES.md), including LibreOffice, pdf.js and pdf-lib. The built-in dictionary comes from Open English WordNet and Wiktionary and is under [CC BY-SA 4.0](THIRD_PARTY_NOTICES.md#dictionary).
