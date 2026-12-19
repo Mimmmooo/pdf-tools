@@ -29,6 +29,8 @@ export async function loadPdf(bytes: Uint8Array, password?: string): Promise<Loa
     data: bytes.slice(),
     password,
     isEvalSupported: false,
+    // Keeps the font files, so edited text can be written in the PDF's own fonts.
+    fontExtraProperties: true,
   });
   try {
     const pdf = await task.promise;

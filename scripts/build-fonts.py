@@ -12,7 +12,8 @@ because PDF files embed one fixed style at a time. The licence of each family is
 to its fonts.
 
 The list: the fonts of the Google Docs font menu, fonts with the same letter widths as the
-Microsoft Office fonts (so Word documents keep their layout), popular fonts, and Bangla fonts.
+Microsoft Office fonts (so Word documents keep their layout), popular fonts, a font for mathematics,
+and Bangla fonts.
 """
 
 import shutil
@@ -193,6 +194,8 @@ FAMILIES = {
     "Noto Sans Mono": variable(
         "ofl/notosansmono", "NotoSansMono[wdth,wght].ttf", axes={"wdth": 100}, styles=("R", "B")
     ),
+    # Mathematics: operators, arrows, sets and the slanted letters of formulas.
+    "Noto Sans Math": static("ofl/notosansmath", R="NotoSansMath-Regular.ttf"),
     # Bangla.
     # Noto Sans Bengali 2.001, the last version with whole shapes for joined letters: the
     # newer one in google/fonts places marks in a way the PDF writer (fontkit) gets wrong.

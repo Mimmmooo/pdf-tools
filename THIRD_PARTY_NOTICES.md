@@ -10,6 +10,9 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 | [pdf.js](https://github.com/mozilla/pdf.js) (`pdfjs-dist`) | Showing PDF pages, text and search | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | Editing pages, annotations, stamps and new PDFs | MIT |
 | [JSZip](https://github.com/Stuk/jszip) | Page colour of Word files made from PDFs, and the basic Word and Excel conversions | MIT (dual-licensed MIT or GPL-3.0; used under MIT) |
+| [Tesseract.js](https://github.com/naptha/tesseract.js) and [Tesseract](https://github.com/tesseract-ocr/tesseract) | Reading the text of scanned pages | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) | The Bangla and English data for reading scanned pages | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [MathJax](https://github.com/mathjax/MathJax-src) (`mathjax-full`) | Drawing equations | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Tauri](https://tauri.app/) and its dialog, log and updater plugins | The desktop app window, file dialogs, logging and app updates | MIT or Apache-2.0 |
 | [React](https://react.dev/) and React DOM | The interface | MIT |
 | [Radix UI](https://www.radix-ui.com/) primitives | Dialogs, menus and tooltips | MIT |
@@ -30,7 +33,7 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 
 ### Fonts
 
-PDF Studio includes 48 open-source font families (in the `fonts` folder of the app), from [Google Fonts](https://github.com/google/fonts) and, for Noto Sans Bengali, the [Noto project](https://notofonts.github.io/). All are under the [SIL Open Font License 1.1](https://openfontlicense.org/); each family's licence file is next to its fonts. They were converted to fixed styles (Regular, Bold, Italic, Bold Italic) and their hinting was removed; `scripts/build-fonts.py` makes them from the original files.
+PDF Studio includes 49 open-source font families (in the `fonts` folder of the app), from [Google Fonts](https://github.com/google/fonts) and, for Noto Sans Bengali, the [Noto project](https://notofonts.github.io/). All are under the [SIL Open Font License 1.1](https://openfontlicense.org/); each family's licence file is next to its fonts. They were converted to fixed styles (Regular, Bold, Italic, Bold Italic) and their hinting was removed; `scripts/build-fonts.py` makes them from the original files.
 
 When you use a font, the letters you use are embedded into the PDF you save, as any app does when it prints to PDF. The same goes for fonts installed on your computer.
 

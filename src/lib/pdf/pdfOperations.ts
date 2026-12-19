@@ -83,6 +83,11 @@ export function extractPages(bytes: Uint8Array, pageNumbers: number[]): Promise<
   );
 }
 
+/** A new PDF with the pages of a selection such as "1, 3-5", in that order. */
+export async function selectPages(bytes: Uint8Array, selection: string): Promise<Uint8Array> {
+  return extractPages(bytes, parsePageRanges(selection, await getPageCount(bytes)));
+}
+
 /** One PDF per page-range selection such as "1-3" or "4, 6-8". */
 export async function splitByRanges(
   bytes: Uint8Array,

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { fontFileKey, textFormat } from "./annotations";
 import type { Annotation, FontFamily, FontFiles, TextFormatting } from "./annotations";
+import { documentFontBytes, isDocumentFont } from "./documentFonts";
 import { isDesktop } from "./platform";
 import { fallbackFamilies } from "./scripts";
 
@@ -117,10 +118,12 @@ export async function ensureWebFont(family: string, bold = false, italic = false
 /** Load the fonts text in this format needs on the page, including its Bangla and Unicode fonts. */
 export function ensureWebFontsFor(
   text: string,
-  format: Pick<TextFormatting, "fontFace" | "bold" | "italic"> & { font: FontFamily },
+  format: Pick<TextFormatting, "fontFace" | "fallbackFace" | "bold" | "italic"> & {
+    font: FontFamily;
+  },
 ): Promise<unknown> {
   const families = [
-    ...(format.fontFace ? [format.fontFace] : []),
+    ...[format.fontFace, format.fallbackFace].filter((face): face is string => Boolean(face)),
     ...fallbackFamilies(text, format.font),
   ];
   return Promise.all(
@@ -161,6 +164,28 @@ const ALIASES: Record<string, string> = {
   timesroman: "times",
   timesnewromanps: "timesnewroman",
   arialmt: "arial",
+  helvetica: "arial",
+  helveticaneue: "arial",
+  times: "timesnewroman",
+  courier: "couriernew",
+  // The fonts of LaTeX documents.
+  nimbusromno9l: "timesnewroman",
+  nimbussanl: "arial",
+  nimbusmonl: "couriernew",
+  texgyretermes: "timesnewroman",
+  texgyreheros: "arial",
+  texgyrecursor: "couriernew",
+};
+
+/** Fonts that come with the app and have the same letter widths as common ones. */
+const SAME_WIDTHS: Record<string, string> = {
+  arial: "arimo",
+  timesnewroman: "tinos",
+  couriernew: "cousine",
+  calibri: "carlito",
+  cambria: "caladea",
+  georgia: "gelasio",
+  comicsansms: "comicneue",
 };
 
 /**
@@ -179,7 +204,9 @@ export function matchInstalledFamily(
   base = ALIASES[base] ?? base;
   const stripped = base.replace(/(ps)?mt$/, "").replace(/ps$/, "");
   const families = fontFamilies(list);
-  for (const candidate of [base, ALIASES[stripped] ?? stripped]) {
+  const names = [base, ALIASES[stripped] ?? stripped];
+  for (const candidate of [...names, ...names.map((name) => SAME_WIDTHS[name])]) {
+    if (!candidate) continue;
     const found = families.find((family) => squash(family) === candidate);
     if (found) return found;
   }
@@ -204,7 +231,7 @@ export async function loadAnnotationFonts(annotations: Annotation[]): Promise<Fo
 /** Text to be written and the font settings it is written with. */
 export interface TextPiece {
   text: string;
-  format: Pick<TextFormatting, "font" | "fontFace" | "bold" | "italic">;
+  format: Pick<TextFormatting, "font" | "fontFace" | "fallbackFace" | "bold" | "italic">;
 }
 
 /**
@@ -219,15 +246,22 @@ export async function loadTextFonts(pieces: TextPiece[]): Promise<FontFiles> {
     const bold = format.bold ?? false;
     const italic = format.italic ?? false;
     if (format.fontFace) want(format.fontFace, bold, italic);
+    if (format.fallbackFace) want(format.fallbackFace, bold, italic);
     // Bangla and other letters the chosen font may lack are written in the bundled fonts.
     for (const family of fallbackFamilies(text, format.font ?? "sans")) {
       want(family, bold, italic);
     }
   }
-  if (wanted.size === 0 || !isDesktop()) return {};
-  const list = await loadSystemFonts();
   const files: FontFiles = {};
+  for (const [key, { face }] of wanted) {
+    const bytes = documentFontBytes(face);
+    // "OTTO": PostScript outlines, see below.
+    if (bytes) files[key] = { bytes, subset: bytes[0] !== 0x4f };
+  }
+  if (wanted.size === 0 || !isDesktop()) return files;
+  const list = await loadSystemFonts();
   for (const [key, { face, bold, italic }] of wanted) {
+    if (isDocumentFont(face)) continue;
     const found = pickFace(list, face, bold, italic);
     if (!found) continue;
     try {

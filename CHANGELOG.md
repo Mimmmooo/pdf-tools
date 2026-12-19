@@ -4,6 +4,28 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.12.0 (2026-12-19)
+
+- **Insert** in Edit mode: pictures, equations, text boxes, notes and shapes, placed in the middle
+  of the page you are looking at.
+- Equations: type one or build it from fractions, roots, sums, integrals, matrices and more, with
+  a live preview. Double-click an equation to change it. The **Ω** button adds mathematical signs
+  and Greek letters to any text.
+- Selected items have handles to resize them and a **×** to remove them, so the delete button in
+  the toolbar is gone. The Delete key still works.
+- Scanned pages, and pages whose letters are only drawn shapes (many Bangla books), are now read
+  on your computer, in Bangla and English. Their text can be clicked and replaced in **Edit**, and
+  it comes along when you convert them to Word or text instead of leaving blank pages.
+- Replaced text keeps the PDF's own font, also when that font is not installed on your computer.
+- Moving replaced text no longer brings the old text back at its first place.
+- PDF to Word: tables drawn with lines keep their rows, columns, merged cells and colours, and
+  formulas, charts and drawings are kept as pictures. Sideways pages keep their text.
+- Tables also come along to OpenDocument, text, Markdown and web pages.
+- Bangla text from PDFs has its spaces in the right places.
+- The Convert screen has the look of the rest of the app: choose **From PDF** or **To PDF**, then
+  a format. You can convert only some pages of a PDF.
+- 49 built-in font families: Noto Sans Math is new.
+
 ## 0.11.0 (2026-12-18)
 
 - 48 font families come with the app, so they work on every computer without installing

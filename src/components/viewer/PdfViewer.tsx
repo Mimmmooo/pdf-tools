@@ -1,18 +1,27 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent } from "react";
 import { ChevronDown } from "lucide-react";
 import { useDocumentActions } from "../../hooks/useDocumentActions";
 import { viewerCovered } from "../../lib/viewerCovered";
 import { useFullscreen } from "../../hooks/useFullscreen";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
-import {
-  createAnnotationId,
-  mergeLineBoxes,
-  normalizeBox,
-  textFormat,
+import { createAnnotationId, boxAround, mergeLineBoxes, normalizeBox } from "../../lib/annotations";
+import type {
+  Annotation,
+  Box,
+  EquationAnnotation,
+  MarkupAnnotation,
+  Point,
 } from "../../lib/annotations";
-import { textWidth } from "../../lib/measureText";
-import type { Annotation, Box, MarkupAnnotation } from "../../lib/annotations";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
 import { bookOffsets, visiblePageRange } from "../../lib/pageWindow";
 import { selectedTextRects } from "../../lib/textSelection";
@@ -27,6 +36,7 @@ import {
   zoomFromWheel,
 } from "../../lib/zoom";
 import type { PdfDocumentEntry } from "../../store/documentStore";
+import { withTextWidth } from "../../lib/measureText";
 import AnnotationLayer from "../editor/AnnotationLayer";
 import type { StyleChange } from "../editor/AnnotationLayer";
 import EditToolbar from "../editor/EditToolbar";
@@ -50,9 +60,20 @@ import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
 import ViewDock from "./ViewDock";
 import { isEncryptedPdf } from "../../lib/pdf/encryption";
+import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
+import { pictureSize, readPicture } from "../../lib/insertPicture";
+import { logError } from "../../lib/log";
+import type { Equation } from "../../lib/math/equation";
+import { isDesktop, pickFilePaths, readAnyBrowserFile, readDocumentPath } from "../../lib/platform";
+import { useDocumentStore } from "../../store/documentStore";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
+
+const EquationDialog = lazy(() => import("../editor/EquationDialog"));
+
+/** Font size of a new equation, in points. */
+const EQUATION_SIZE = 18;
 
 /** Kept until the app quits, also when switching tabs. */
 const BARS_HIDDEN_KEY = "pdf-studio.bars-hidden";
@@ -61,6 +82,13 @@ const BARS_HIDDEN_KEY = "pdf-studio.bars-hidden";
 const RENDER_MARGIN = 1500;
 
 const NO_ANNOTATIONS: Annotation[] = [];
+
+type TextItem = Extract<Annotation, { kind: "text" | "textEdit" }>;
+
+const shapeStyle = (annotation: Annotation): Partial<ToolStyle> => ({
+  color: annotation.color,
+  ...("width" in annotation && annotation.width ? { width: annotation.width } : {}),
+});
 
 interface PdfViewerProps {
   document: PdfDocumentEntry;
@@ -535,7 +563,13 @@ function LoadedViewer({
   );
   const removeAnnotation = useCallback(
     (id: string) => {
-      updateAnnotations((list) => list.filter((item) => item.id !== id));
+      updateAnnotations((list) =>
+        list.flatMap((item) => {
+          if (item.id !== id) return [item];
+          // Removing replaced text takes it off the page; the original does not come back.
+          return item.kind === "textEdit" ? [{ ...item, text: "" }] : [];
+        }),
+      );
       setSelectedId((current) => (current === id ? null : current));
     },
     [updateAnnotations],
@@ -549,11 +583,21 @@ function LoadedViewer({
     (annotation) =>
       annotation.id === selectedId &&
       (annotation.kind === "text" || annotation.kind === "textEdit"),
-  ) as Extract<Annotation, { kind: "text" | "textEdit" }> | undefined;
+  ) as TextItem | undefined;
+  /** A selected drawing or equation, whose colour can be changed. */
+  const selectedShape = doc.annotations.find(
+    (annotation) =>
+      annotation.id === selectedId && !["text", "textEdit", "image"].includes(annotation.kind),
+  );
   /** The toolbar shows the formatting of the text being typed or selected. */
   const toolbarStyle: ToolStyle = {
     ...toolStyles[tool],
-    ...(editingStyle ?? (selectedText ? styleFromText(selectedText) : {})),
+    ...(editingStyle ??
+      (selectedText
+        ? styleFromText(selectedText)
+        : selectedShape
+          ? shapeStyle(selectedShape)
+          : {})),
   };
   const showTextFormat = TEXT_TOOLS.has(tool) || Boolean(selectedText) || Boolean(editingStyle);
 
@@ -561,11 +605,16 @@ function LoadedViewer({
     // New text being typed picks the change up from here.
     setStyleChange((previous) => ({ seq: (previous?.seq ?? 0) + 1, change }));
     if (selectedText) {
-      const next = { ...selectedText, ...textChanges(selectedText, change) };
-      if (next.kind === "text") {
-        next.width = textWidth(next.text, next.fontSize, textFormat(next));
-      }
-      changeAnnotation(next as Annotation);
+      changeAnnotation(
+        withTextWidth({ ...selectedText, ...textChanges(selectedText, change) } as TextItem),
+      );
+    } else if (selectedShape) {
+      changeAnnotation({
+        ...selectedShape,
+        ...(change.color && { color: change.color }),
+        ...(change.width && "width" in selectedShape && { width: change.width }),
+      });
+      if (tool === "select") return;
     }
     // Replaced text keeps each original's style, so only other tools remember a change.
     if (tool !== "editText" && !(selectedText && tool === "select")) {
@@ -580,11 +629,125 @@ function LoadedViewer({
       return;
     }
     if (!selectedText) return;
-    const next = { ...selectedText, text: applyTextCase(selectedText.text, textCase) };
-    if (next.kind === "text") {
-      next.width = textWidth(next.text, next.fontSize, textFormat(next));
+    changeAnnotation(
+      withTextWidth({ ...selectedText, text: applyTextCase(selectedText.text, textCase) }),
+    );
+  };
+
+  /** Put a sign at the cursor, or at the end of the selected text. */
+  const insertSymbol = (symbol: string) => {
+    if (editingStyle) {
+      setStyleChange((previous) => ({
+        seq: (previous?.seq ?? 0) + 1,
+        change: {},
+        insert: symbol,
+      }));
+    } else if (selectedText) {
+      changeAnnotation(withTextWidth({ ...selectedText, text: selectedText.text + symbol }));
     }
-    changeAnnotation(next as Annotation);
+  };
+
+  /** The middle of the part of the current page that is in view, for new items. */
+  const insertionPlace = async () => {
+    const page = await pdf.getPage(currentPage);
+    const container = scrollRef.current?.getBoundingClientRect();
+    const element = pageElements.current.get(currentPage)?.getBoundingClientRect();
+    const viewport = viewports.current.get(currentPage);
+    const [x1, y1, x2, y2] = page.view;
+    let center: Point = [(x1 + x2) / 2, (y1 + y2) / 2];
+    if (container && element && viewport) {
+      const left = Math.max(container.left, element.left);
+      const right = Math.min(container.right, element.right);
+      const top = Math.max(container.top, element.top);
+      const bottom = Math.min(container.bottom, element.bottom);
+      if (right > left && bottom > top) {
+        center = viewport.convertToPdfPoint(
+          (left + right) / 2 - element.left,
+          (top + bottom) / 2 - element.top,
+        ) as Point;
+      }
+    }
+    const { width, height } = page.getViewport({ scale: 1 });
+    return { page: currentPage, center, turn: page.rotate, width, height };
+  };
+  /** Add an item and select it, ready to be moved and resized. */
+  const placeItem = (annotation: Annotation) => {
+    addAnnotation(annotation);
+    setTool("select");
+    setSelectedId(annotation.id);
+  };
+
+  const pictureInput = useRef<HTMLInputElement>(null);
+  const insertPicture = async (load: () => Promise<{ bytes: Uint8Array } | null>) => {
+    try {
+      const file = await load();
+      if (!file) return;
+      const picture = await readPicture(file.bytes);
+      const place = await insertionPlace();
+      const [width, height] = pictureSize(picture, place);
+      placeItem({
+        id: createAnnotationId(),
+        page: place.page,
+        kind: "image",
+        color: "#000000",
+        src: picture.src,
+        box: boxAround(place.center, width, height, place.turn),
+        turn: place.turn,
+      });
+    } catch (error) {
+      logError("The picture could not be added:", error);
+      useDocumentStore
+        .getState()
+        .setError(error instanceof Error ? error.message : "The picture could not be added.");
+    }
+  };
+  const choosePicture = () => {
+    if (!isDesktop()) {
+      pictureInput.current?.click();
+      return;
+    }
+    void insertPicture(async () => {
+      const [path] = await pickFilePaths(
+        [{ name: "Pictures", extensions: IMAGE_EXTENSIONS }],
+        false,
+      );
+      return path ? readDocumentPath(path) : null;
+    });
+  };
+
+  /** The equation window: for a new equation, or to change one on the page. */
+  const [equation, setEquation] = useState<EquationAnnotation | "new" | null>(null);
+  const finishEquation = async (tex: string, drawing: Equation) => {
+    const target = equation;
+    setEquation(null);
+    if (!target) return;
+    const place = target === "new" ? await insertionPlace() : null;
+    const turn = place ? place.turn : ((target as EquationAnnotation).turn ?? 0);
+    const size = drawing.size;
+    if (place) {
+      const scale = Math.min(EQUATION_SIZE / 1000, (place.width * 0.85) / size[0]);
+      placeItem({
+        id: createAnnotationId(),
+        page: place.page,
+        kind: "equation",
+        color: "#111111",
+        tex,
+        ...drawing,
+        box: boxAround(place.center, size[0] * scale, size[1] * scale, turn),
+        turn,
+      });
+      return;
+    }
+    // A changed equation keeps its letter size and its middle.
+    const old = target as EquationAnnotation;
+    const [x1, y1, x2, y2] = old.box;
+    const scale = (turn % 180 === 0 ? x2 - x1 : y2 - y1) / old.size[0];
+    changeAnnotation({
+      ...old,
+      tex,
+      ...drawing,
+      box: boxAround([(x1 + x2) / 2, (y1 + y2) / 2], size[0] * scale, size[1] * scale, turn),
+    });
   };
 
   // Page operations work on the PDF itself, so pending annotations are written in first.
@@ -687,6 +850,7 @@ function LoadedViewer({
             onAdd={addAnnotation}
             onChange={changeAnnotation}
             onRemove={removeAnnotation}
+            onOpen={(item) => item.kind === "equation" && setEquation(item)}
             registerViewport={registerViewport}
             styleChange={styleChange}
             onEditingStyle={setEditingStyle}
@@ -846,13 +1010,41 @@ function LoadedViewer({
               style={toolbarStyle}
               showTextFormat={showTextFormat}
               canAlign={selectedText ? selectedText.kind === "text" : tool === "text"}
-              hasSelection={selectedId !== null}
+              selectedShape={
+                selectedShape && tool === "select"
+                  ? "width" in selectedShape
+                    ? "stroke"
+                    : "color"
+                  : null
+              }
               onToolChange={changeTool}
               onStyleChange={changeToolStyle}
               onTextCase={changeTextCase}
-              onDeleteSelection={() => selectedId && removeAnnotation(selectedId)}
+              onInsertSymbol={editingStyle || selectedText ? insertSymbol : undefined}
+              onInsertPicture={choosePicture}
+              onInsertEquation={() => setEquation("new")}
               onHide={toggleBars}
             />
+          )}
+          <input
+            ref={pictureInput}
+            type="file"
+            hidden
+            accept="image/*"
+            onChange={(event) => {
+              const [file] = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              if (file) void insertPicture(() => readAnyBrowserFile(file));
+            }}
+          />
+          {equation && (
+            <Suspense fallback={null}>
+              <EquationDialog
+                tex={equation === "new" ? "" : equation.tex}
+                onClose={() => setEquation(null)}
+                onDone={(tex, drawing) => void finishEquation(tex, drawing)}
+              />
+            </Suspense>
           )}
           <div className="viewer-body">
             {sidebar && !fullscreen && (

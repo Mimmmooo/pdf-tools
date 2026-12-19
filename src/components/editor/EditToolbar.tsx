@@ -20,7 +20,6 @@ import {
   StickyNote,
   Strikethrough,
   TextCursorInput,
-  Trash2,
   Type,
   Underline,
 } from "lucide-react";
@@ -37,6 +36,9 @@ import {
   TOOL_HINTS,
 } from "./tools";
 import type { EditTool, TextCase, ToolStyle } from "./tools";
+import InsertMenu from "./InsertMenu";
+import SymbolPicker from "./SymbolPicker";
+import { fontLabel } from "../../lib/documentFonts";
 import { detectFont } from "../../lib/annotations";
 import { ensureWebFont, useSystemFontFamilies } from "../../lib/systemFonts";
 
@@ -62,12 +64,16 @@ interface EditToolbarProps {
   showTextFormat?: boolean;
   /** Alignment applies to added text boxes, not to replaced lines. */
   canAlign?: boolean;
-  hasSelection: boolean;
+  /** A selected drawing whose colour (and line width) can be changed. */
+  selectedShape?: "color" | "stroke" | null;
   onToolChange: (tool: EditTool) => void;
   onStyleChange: (style: Partial<ToolStyle>) => void;
   /** Change the letter case of the selected text or the text being typed. */
   onTextCase?: (textCase: TextCase) => void;
-  onDeleteSelection: () => void;
+  /** Put a sign into the text being typed or selected; undefined while there is none. */
+  onInsertSymbol?: (symbol: string) => void;
+  onInsertPicture: () => void;
+  onInsertEquation: () => void;
   /** Hides the ribbon and the toolbar above it. */
   onHide: () => void;
 }
@@ -89,13 +95,12 @@ function FontPicker({
   const menu = useSystemFontFamilies();
   const current = style.fontFace;
   const known = current && [...menu.bangla, ...menu.other].includes(current);
-  const other = current && !known ? [current, ...menu.other] : menu.other;
   const group = (label: string, families: string[]) =>
     families.length > 0 && (
       <optgroup label={`${label} (${families.length})`}>
         {families.map((family) => (
           <option key={family} value={`face:${family}`}>
-            {family}
+            {fontLabel(family)}
           </option>
         ))}
       </optgroup>
@@ -126,8 +131,13 @@ function FontPicker({
             </option>
           ))}
         </optgroup>
+        {current && !known && (
+          <optgroup label="Font of this text">
+            <option value={`face:${current}`}>{fontLabel(current)}</option>
+          </optgroup>
+        )}
         {group("Bangla fonts", menu.bangla)}
-        {group("Fonts", other)}
+        {group("Fonts", menu.other)}
       </select>
     </label>
   );
@@ -139,9 +149,11 @@ function TextFormatControls({
   canAlign,
   onStyleChange,
   onTextCase,
+  onInsertSymbol,
 }: {
   style: ToolStyle;
   canAlign: boolean;
+  onInsertSymbol?: (symbol: string) => void;
   onStyleChange: (style: Partial<ToolStyle>) => void;
   onTextCase?: (textCase: TextCase) => void;
 }) {
@@ -278,6 +290,11 @@ function TextFormatControls({
         </label>
       )}
 
+      <SymbolPicker
+        ready={Boolean(onInsertSymbol)}
+        onInsert={(symbol) => onInsertSymbol?.(symbol)}
+      />
+
       <span className="format-divider" />
       <div className="color-group" role="radiogroup" aria-label="Text colour">
         {SWATCHES.map((color) => (
@@ -338,14 +355,17 @@ export default function EditToolbar({
   style,
   showTextFormat = false,
   canAlign = false,
-  hasSelection,
+  selectedShape = null,
   onToolChange,
   onStyleChange,
   onTextCase,
-  onDeleteSelection,
+  onInsertSymbol,
+  onInsertPicture,
+  onInsertEquation,
   onHide,
 }: EditToolbarProps) {
-  const showColor = tool !== "select" && tool !== "editText" && !showTextFormat;
+  const showColor =
+    Boolean(selectedShape) || (tool !== "select" && tool !== "editText" && !showTextFormat);
   const toggle = (
     <button
       className="tool-button ribbon-toggle"
@@ -358,6 +378,7 @@ export default function EditToolbar({
 
   return (
     <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
+      <InsertMenu onPicture={onInsertPicture} onEquation={onInsertEquation} onTool={onToolChange} />
       <div className="toolbar-group edit-tools">
         {TOOLS.map(({ tool: value, label, icon: Icon }) => (
           <button
@@ -395,7 +416,7 @@ export default function EditToolbar({
         </div>
       )}
 
-      {STROKE_TOOLS.has(tool) && (
+      {(STROKE_TOOLS.has(tool) || selectedShape === "stroke") && (
         <label className="edit-select">
           Width
           <select
@@ -417,18 +438,8 @@ export default function EditToolbar({
           canAlign={canAlign}
           onStyleChange={onStyleChange}
           onTextCase={onTextCase}
+          onInsertSymbol={onInsertSymbol}
         />
-      )}
-
-      {hasSelection && (
-        <button
-          className="tool-button"
-          aria-label="Delete selected item"
-          data-shortcut="Delete"
-          onClick={onDeleteSelection}
-        >
-          <Trash2 size={17} />
-        </button>
       )}
 
       <p className="edit-hint">{TOOL_HINTS[tool]}</p>

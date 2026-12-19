@@ -20,12 +20,15 @@ src/
   lib/                     Logic without UI, unit-tested in tests/
     pdf/                   Writing PDFs with pdf-lib (page edits, annotations, new PDFs)
     convert/               Conversions to and from PDF (Word layout, text, images)
+    ocr/                   Reading the text of scanned pages (Tesseract, in Web Workers)
+    math/                  Equations: LaTeX to the outlines that are drawn and saved
     create/                The "Write a document" HTML
     annotations.ts         Edit-mode annotation model and geometry
     textSearch.ts          Search index, matches and highlight boxes
     pageColors.ts          Background/text colour sampling for replaced text
     platform.ts            Desktop (Tauri) and browser file access
   workers/                 Web Worker that runs PDF operations off the main thread
+public/ocr/                Bangla and English data for reading scanned pages (tessdata_fast)
 src-tauri/                 Rust: file access, atomic saves, LibreOffice conversions
 tests/                     Vitest unit tests
 scripts/                   Release, LibreOffice and install scripts
@@ -45,6 +48,10 @@ npm run format:check
 ```
 
 In the browser-only mode, Office conversions and writing documents to PDF are unavailable, because they need the desktop app.
+
+## Reading scanned pages
+
+`needsRecognition` in `src/lib/ocr/ocr.ts` decides from a page's text, fonts and drawings whether its letters are only pictures or shapes. Those pages are drawn at 250 dpi and read with Tesseract, first with the Bangla data alone and, where the result is doubtful, again with Bangla and English. Everything is loaded from the app itself; the content security policy allows WebAssembly for it.
 
 ## The document converter
 

@@ -1,6 +1,6 @@
 import { applyAnnotations } from "./pdf/pdfAnnotations";
 import { createBlankPdf, insertBlankPages, stampPages } from "./pdf/pdfCreate";
-import { appendPdfs, rearrangePages, splitByRanges } from "./pdf/pdfOperations";
+import { appendPdfs, rearrangePages, selectPages, splitByRanges } from "./pdf/pdfOperations";
 
 /** Operations that may run in the background worker. */
 export const operations = {
@@ -9,6 +9,7 @@ export const operations = {
   createBlankPdf,
   insertBlankPages,
   rearrangePages,
+  selectPages,
   splitByRanges,
   stampPages,
 };

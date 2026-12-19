@@ -45,10 +45,37 @@ function zip(files: Record<string, string>): Promise<Uint8Array> {
   return archive.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
-/** A Word document with headings and paragraphs. */
+const DOCX_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+
+/** Width of the writing area in twentieths of a point. */
+const DOCX_WIDTH = 9026;
+
+function tableDocx(rows: string[][]): string {
+  const columns = Math.max(...rows.map((row) => row.length));
+  const width = Math.floor(DOCX_WIDTH / columns);
+  const borders = ["top", "left", "bottom", "right", "insideH", "insideV"]
+    .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`)
+    .join("");
+  const grid = `<w:gridCol w:w="${width}"/>`.repeat(columns);
+  const body = rows
+    .map(
+      (row) =>
+        `<w:tr>${Array.from(
+          { length: columns },
+          (_, column) =>
+            `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:t xml:space="preserve">${escapeXml(row[column] ?? "")}</w:t></w:r></w:p></w:tc>`,
+        ).join("")}</w:tr>`,
+    )
+    .join("");
+  // Word needs a paragraph after a table.
+  return `<w:tbl><w:tblPr><w:tblW w:w="${width * columns}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${body}</w:tbl><w:p/>`;
+}
+
+/** A Word document with headings, paragraphs and tables. */
 export function blocksToDocx(blocks: TextBlock[]): Promise<Uint8Array> {
   const body = blocks
-    .map(({ text, level, newPage }) => {
+    .map(({ text, level, newPage, rows }) => {
+      if (rows) return `${newPage ? DOCX_BREAK : ""}${tableDocx(rows)}`;
       const style = level > 0 ? `<w:pStyle w:val="Heading${level}"/>` : "";
       const pageBreak = newPage ? "<w:pageBreakBefore/>" : "";
       return `<w:p><w:pPr>${style}${pageBreak}</w:pPr><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
@@ -75,15 +102,34 @@ export function blocksToDocx(blocks: TextBlock[]): Promise<Uint8Array> {
 const ODF = {
   office: "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
   style: "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+  table: "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
   text: "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
   fo: "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",
   manifest: "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0",
 };
 
-/** An OpenDocument text (.odt) with headings and paragraphs. */
+function tableOdt(rows: string[][]): string {
+  const columns = Math.max(...rows.map((row) => row.length));
+  const body = rows
+    .map(
+      (row) =>
+        `<table:table-row>${Array.from(
+          { length: columns },
+          (_, column) =>
+            `<table:table-cell table:style-name="Cell" office:value-type="string"><text:p>${escapeXml(row[column] ?? "")}</text:p></table:table-cell>`,
+        ).join("")}</table:table-row>`,
+    )
+    .join("");
+  return `<table:table><table:table-column table:number-columns-repeated="${columns}"/>${body}</table:table><text:p text:style-name="Body"/>`;
+}
+
+/** An OpenDocument text (.odt) with headings, paragraphs and tables. */
 export function blocksToOdt(blocks: TextBlock[]): Promise<Uint8Array> {
   const body = blocks
-    .map(({ text, level, newPage }) => {
+    .map(({ text, level, newPage, rows }) => {
+      if (rows) {
+        return `${newPage ? '<text:p text:style-name="Body_Break"/>' : ""}${tableOdt(rows)}`;
+      }
       const content = escapeXml(text);
       if (level > 0) {
         const style = newPage ? `Heading_${level}_Break` : `Heading_${level}`;
@@ -113,7 +159,7 @@ export function blocksToOdt(blocks: TextBlock[]): Promise<Uint8Array> {
   );
   archive.file(
     "content.xml",
-    `${XML}<office:document-content xmlns:office="${ODF.office}" xmlns:style="${ODF.style}" xmlns:text="${ODF.text}" xmlns:fo="${ODF.fo}" office:version="1.2"><office:automatic-styles>${breaks}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`,
+    `${XML}<office:document-content xmlns:table="${ODF.table}" xmlns:office="${ODF.office}" xmlns:style="${ODF.style}" xmlns:text="${ODF.text}" xmlns:fo="${ODF.fo}" office:version="1.2"><office:automatic-styles>${breaks}<style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" fo:border="0.5pt solid #000000"/></style:style></office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`,
   );
   return archive.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }

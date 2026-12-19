@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, FileText, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, FileText, X } from "lucide-react";
 import {
   basicDocumentToPdf,
   convertFromPdf,
@@ -33,7 +34,7 @@ import {
   useConverterStore,
 } from "../../store/converterStore";
 import type { PdfDocumentEntry } from "../../store/documentStore";
-import { FROM_PDF_TARGETS, OFFICE_FORMATS, SOURCES, TO_PDF_TOOLS } from "./convertTools";
+import { FROM_PDF_TARGETS, OFFICE_FORMATS, TO_PDF_TOOLS } from "./convertTools";
 import type { FromPdfTarget, SourceId, ToPdfTool } from "./convertTools";
 import { DropArea, StatusLine } from "./shared";
 import ConverterNote from "./ConverterNote";
@@ -47,16 +48,19 @@ interface ConvertPageProps {
   onBack: () => void;
 }
 
-/** The Convert screen: pick what to convert from and to, then the files. */
+type Direction = "from" | "to";
+
+/** The Convert screen: pick a format, then the files. */
 export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: ConvertPageProps) {
-  const [sourceId, setSourceId] = useState<SourceId>(activeDocument ? "pdf" : "word");
+  const [direction, setDirection] = useState<Direction>(activeDocument ? "from" : "to");
+  const [sourceId, setSourceId] = useState<SourceId>("word");
   const [format, setFormat] = useState<FromPdfFormat>("docx");
   const officeReady = useConverterStore(selectConverterReady);
   const officeMissing = useConverterStore(selectConverterMissing);
 
-  const toPdfTool = TO_PDF_TOOLS.find((tool) => tool.id === sourceId);
+  const tool = TO_PDF_TOOLS.find((item) => item.id === sourceId) ?? TO_PDF_TOOLS[0];
   const target = FROM_PDF_TARGETS.find((item) => item.id === format) ?? FROM_PDF_TARGETS[0];
-  const current = toPdfTool ?? target;
+  const fromPdf = direction === "from";
 
   return (
     <section className="convert-page">
@@ -65,71 +69,100 @@ export default function ConvertPage({ activeDocument, onOpenPdfs, onBack }: Conv
           <ArrowLeft size={18} />
         </button>
         <h1>Convert</h1>
+        <p>Turn a PDF into a document you can edit, or turn other files into a PDF.</p>
       </div>
 
-      <div className="convert-bar">
-        <label className="convert-pick">
-          <span>From</span>
-          <select
-            aria-label="Convert from"
-            value={sourceId}
-            onChange={(event) => setSourceId(event.target.value as SourceId)}
-          >
-            {SOURCES.map((source) => (
-              <option key={source.id} value={source.id}>
-                {source.label}
-              </option>
+      <div className="segmented convert-direction" role="radiogroup" aria-label="Direction">
+        <button role="radio" aria-checked={fromPdf} onClick={() => setDirection("from")}>
+          From PDF
+        </button>
+        <button role="radio" aria-checked={!fromPdf} onClick={() => setDirection("to")}>
+          To PDF
+        </button>
+      </div>
+
+      <div
+        className="format-grid"
+        key={direction}
+        role="radiogroup"
+        aria-label={fromPdf ? "Convert the PDF to" : "Files to convert to PDF"}
+      >
+        {fromPdf
+          ? FROM_PDF_TARGETS.map((item) => (
+              <FormatTile
+                key={item.id}
+                icon={item.icon}
+                label={item.label}
+                detail={item.extension}
+                chosen={item.id === target.id}
+                onChoose={() => setFormat(item.id)}
+              />
+            ))
+          : TO_PDF_TOOLS.map((item) => (
+              <FormatTile
+                key={item.id}
+                icon={item.icon}
+                label={item.label}
+                detail={item.extensions
+                  .slice(0, 3)
+                  .map((extension) => `.${extension}`)
+                  .join(" ")}
+                chosen={item.id === tool.id}
+                onChoose={() => setSourceId(item.id)}
+              />
             ))}
-          </select>
-        </label>
-        <ArrowRight className="convert-arrow" size={18} aria-hidden="true" />
-        <label className="convert-pick">
-          <span>To</span>
-          {toPdfTool ? (
-            <select aria-label="Convert to" value="pdf" disabled>
-              <option value="pdf">PDF</option>
-            </select>
-          ) : (
-            <select
-              aria-label="Convert to"
-              value={format}
-              onChange={(event) => setFormat(event.target.value as FromPdfFormat)}
-            >
-              {FROM_PDF_TARGETS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </label>
       </div>
-      <p className="convert-description">{current.description}</p>
 
-      <div className="tool-workspace">
-        {toPdfTool ? (
-          toPdfTool.office && officeMissing && !toPdfTool.basic ? (
-            <ConverterNote task={toPdfTool.title}>
-              {`${toPdfTool.title} needs LibreOffice, which is not installed.`}
-            </ConverterNote>
-          ) : (
-            <ToPdfWorkspace
-              key={toPdfTool.id}
-              tool={toPdfTool}
-              officeReady={officeReady}
-              onOpenPdfs={onOpenPdfs}
-            />
-          )
-        ) : (
+      <div className="tool-workspace convert-panel">
+        <header>
+          <h2>{fromPdf ? target.title : tool.title}</h2>
+          <p>{fromPdf ? target.description : tool.description}</p>
+        </header>
+        {fromPdf ? (
           <FromPdfWorkspace
             target={target}
             officeReady={officeReady}
             officeMissing={officeMissing}
             activeDocument={activeDocument}
           />
+        ) : tool.office && officeMissing && !tool.basic ? (
+          <ConverterNote task={tool.title}>
+            {`${tool.title} needs LibreOffice, which is not installed.`}
+          </ConverterNote>
+        ) : (
+          <ToPdfWorkspace
+            key={tool.id}
+            tool={tool}
+            officeReady={officeReady}
+            onOpenPdfs={onOpenPdfs}
+          />
         )}
       </div>
     </section>
+  );
+}
+
+function FormatTile({
+  icon: Icon,
+  label,
+  detail,
+  chosen,
+  onChoose,
+}: {
+  icon: LucideIcon;
+  label: string;
+  detail: string;
+  chosen: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <button className="format-tile" role="radio" aria-checked={chosen} onClick={onChoose}>
+      <span className="tool-icon" aria-hidden="true">
+        <Icon size={19} />
+      </span>
+      <strong>{label}</strong>
+      <span className="format-detail">{detail}</span>
+    </button>
   );
 }
 
@@ -424,6 +457,8 @@ function FromPdfWorkspace({
   const format = target.id;
   const [layout, setLayout] = useState<WordLayout>("flow");
   const [dpi, setDpi] = useState(150);
+  /** Pages to convert, such as "1-5, 8"; all when empty. */
+  const [selection, setSelection] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const usingOpenDocument = !source && activeDocument !== null;
@@ -496,6 +531,7 @@ function FromPdfWorkspace({
           await loadAnnotationFonts(activeDocument.annotations),
         );
       }
+      if (selection.trim()) bytes = await runPdfOperation("selectPages", bytes, selection);
       const outputs = await convertFromPdf(
         bytes,
         current.name,
@@ -549,9 +585,20 @@ function FromPdfWorkspace({
         />
       )}
 
-      {!basic && (isWord || isImages) && (
+      {current && !locked && (
         <div className="tool-options">
-          {isWord && (
+          <label>
+            Pages
+            <input
+              className="pages-input"
+              type="text"
+              placeholder="All, or 1-5, 8"
+              value={selection}
+              disabled={task.busy}
+              onChange={(event) => setSelection(event.target.value)}
+            />
+          </label>
+          {isWord && !basic && (
             <div className="segmented" role="radiogroup" aria-label="Layout">
               <button
                 role="radio"
@@ -587,7 +634,7 @@ function FromPdfWorkspace({
               ))}
             </div>
           )}
-          {isWord && (
+          {isWord && !basic && (
             <p className="tool-hint">
               {layout === "flow"
                 ? "Paragraphs, headings, lists, tables and pictures you can edit like any document."

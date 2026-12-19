@@ -1,39 +1,27 @@
 import { loadPdf, pdfjsLib } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
 import { ActualTextReader } from "./actualText";
+import { measureInk } from "../measureText";
+import { needsRecognition, recognizePage } from "../ocr/ocr";
+import { withFittedSizes } from "../ocr/ocrLines";
+import { BENGALI } from "../scripts";
+import { ensureWebFontsFor } from "../systemFonts";
+import { joinBanglaPieces, drawnText } from "./banglaPieces";
+import {
+  findDrawings,
+  findFormulas,
+  flattenFractions,
+  isMathFont,
+  levelledBaseline,
+  withoutAreas,
+} from "./pageFigures";
+import { IDENTITY, apply, multiply, operationColor, readShapes, shownMatrix } from "./pageShapes";
+import type { Matrix } from "./pageShapes";
 import { readTextContent } from "./pdfExport";
+import { eachPage } from "./readPages";
+import { findGrids } from "./ruledTables";
 import { cleanFontName, isBoldName, isItalicName, markDecorations } from "./wordLayout";
 import type { PageContent, PageFill, PageImage, StyledPiece } from "./wordLayout";
-
-type Matrix = [number, number, number, number, number, number];
-
-const multiply = (m: Matrix, n: Matrix): Matrix => [
-  m[0] * n[0] + m[2] * n[1],
-  m[1] * n[0] + m[3] * n[1],
-  m[0] * n[2] + m[2] * n[3],
-  m[1] * n[2] + m[3] * n[3],
-  m[0] * n[4] + m[2] * n[5] + m[4],
-  m[1] * n[4] + m[3] * n[5] + m[5],
-];
-
-const apply = (m: Matrix, x: number, y: number): [number, number] => [
-  m[0] * x + m[2] * y + m[4],
-  m[1] * x + m[3] * y + m[5],
-];
-
-const hex = (value: number) =>
-  Math.max(0, Math.min(255, Math.round(value)))
-    .toString(16)
-    .padStart(2, "0");
-
-/** The fill colour argument of a pdf.js colour operation as #rrggbb. */
-function fillColor(args: unknown[]): string | undefined {
-  if (typeof args[0] === "string" && /^#[0-9a-f]{6}$/i.test(args[0])) return args[0].toLowerCase();
-  if (args.length >= 3 && args.slice(0, 3).every((value) => typeof value === "number")) {
-    return `#${hex(args[0] as number)}${hex(args[1] as number)}${hex(args[2] as number)}`;
-  }
-  return undefined;
-}
 
 /**
  * The colour of each drawn character, in drawing order. Text content does not include colour,
@@ -48,7 +36,7 @@ function characterColours(fnArray: number[], argsArray: unknown[][]): Array<[str
     const args = argsArray[index] ?? [];
     if (fn === OPS.save) stack.push(colour);
     else if (fn === OPS.restore) colour = stack.pop() ?? colour;
-    else if (fn === OPS.setFillRGBColor) colour = fillColor(args) ?? colour;
+    else if (fn === OPS.setFillRGBColor) colour = operationColor(args) ?? colour;
     else if (fn === OPS.showText || fn === OPS.showSpacedText) {
       const glyphs = (args[0] ?? []) as unknown[];
       for (const glyph of glyphs) {
@@ -87,10 +75,10 @@ interface Box {
 }
 
 /** Where the page's pictures are drawn, in PDF units, from its drawing operations. */
-function imageBoxes(fnArray: number[], argsArray: unknown[][]): Box[] {
+function imageBoxes(fnArray: number[], argsArray: unknown[][], base: Matrix): Box[] {
   const OPS = pdfjsLib.OPS;
   const stack: Matrix[] = [];
-  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let ctm = base;
   const boxes: Box[] = [];
   fnArray.forEach((fn, index) => {
     const args = argsArray[index] ?? [];
@@ -141,10 +129,12 @@ export function fillBoxes(
   argsArray: unknown[][],
   /** Collects thin horizontal bars and lines (underlines, strikethroughs) when given. */
   rules?: PageFill[],
+  /** From the page's own units to where things are shown. */
+  base: Matrix = IDENTITY,
 ): PageFill[] {
   const OPS = pdfjsLib.OPS;
   const stack: Array<{ ctm: Matrix; color: string }> = [];
-  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  let ctm = base;
   let color = "#000000";
   let pending: Box[] = [];
   /** A straight horizontal line in the current path, for strokes. */
@@ -201,7 +191,7 @@ export function fillBoxes(
         break;
       }
       case OPS.setFillRGBColor:
-        color = fillColor(args) ?? color;
+        color = operationColor(args) ?? color;
         break;
       case OPS.constructPath: {
         const ops = args[0];
@@ -289,10 +279,14 @@ export function fillBoxes(
   return fills;
 }
 
-/** Crop the pictures out of a rendering of the page. */
-async function cropImages(page: PDFPageProxy, boxes: Box[]): Promise<PageImage[]> {
+/** Crop pictures out of a rendering of the page. Formulas and drawings are kept sharper. */
+async function cropImages(
+  page: PDFPageProxy,
+  boxes: Box[],
+  type: "image/jpeg" | "image/png" = "image/jpeg",
+): Promise<PageImage[]> {
   if (boxes.length === 0) return [];
-  const scale = 2;
+  const scale = type === "image/png" ? 3 : 2;
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width);
@@ -305,18 +299,16 @@ async function cropImages(page: PDFPageProxy, boxes: Box[]): Promise<PageImage[]
 
   const images: PageImage[] = [];
   for (const box of boxes) {
-    const [ax, ay] = viewport.convertToViewportPoint(box.x, box.y);
-    const [bx, by] = viewport.convertToViewportPoint(box.x + box.width, box.y + box.height);
-    const left = Math.max(0, Math.floor(Math.min(ax, bx)));
-    const top = Math.max(0, Math.floor(Math.min(ay, by)));
-    const width = Math.min(canvas.width - left, Math.ceil(Math.abs(bx - ax)));
-    const height = Math.min(canvas.height - top, Math.ceil(Math.abs(by - ay)));
+    const left = Math.max(0, Math.floor(box.x * scale));
+    const top = Math.max(0, Math.floor(viewport.height - (box.y + box.height) * scale));
+    const width = Math.min(canvas.width - left, Math.ceil(box.width * scale));
+    const height = Math.min(canvas.height - top, Math.ceil(box.height * scale));
     if (width < 4 || height < 4) continue;
     const crop = document.createElement("canvas");
     crop.width = width;
     crop.height = height;
     crop.getContext("2d")?.drawImage(canvas, left, top, width, height, 0, 0, width, height);
-    images.push({ src: crop.toDataURL("image/jpeg", 0.9), ...box });
+    images.push({ src: crop.toDataURL(type, 0.9), ...box });
     crop.width = 0;
   }
   canvas.width = 0;
@@ -329,7 +321,139 @@ interface FontInfo {
   italic?: boolean;
 }
 
-/** Read text with fonts and styles, and pictures, from every page. */
+/** Text read from the page's picture, for pages whose letters are only shapes. */
+async function recognizedContent(page: PDFPageProxy): Promise<PageContent> {
+  const { width, height } = page.getViewport({ scale: 1 });
+  const { lines, pictures } = await recognizePage(page);
+  await Promise.all([
+    ensureWebFontsFor("ক", { font: "serif" }),
+    ensureWebFontsFor("a", { font: "serif" }),
+  ]);
+  const pieces = withFittedSizes(lines, (text) => measureInk(text, "serif")).map(
+    (line): StyledPiece => ({
+      text: line.text,
+      x: line.x,
+      y: line.baseline,
+      width: line.width,
+      size: line.size,
+      // The Bangla font of Windows and Office; other systems use their own for it.
+      font: BENGALI.test(line.text) ? "Nirmala UI" : "Times New Roman",
+      bold: false,
+      italic: false,
+      color: line.color && !isNearBlack(line.color) ? line.color : "#000000",
+    }),
+  );
+  const boxes = pictures
+    .map(([x1, y1, x2, y2]) => ({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }))
+    .filter((box) => box.width * box.height < width * height * 0.85 || pieces.length === 0);
+  return { width, height, pieces, images: await cropImages(page, boxes) };
+}
+
+const isNearBlack = (color: string) =>
+  [1, 3, 5].every((at) => Number.parseInt(color.slice(at, at + 2), 16) < 72);
+
+async function readPage(
+  page: PDFPageProxy,
+  index: number,
+  actualTexts: ActualTextReader,
+): Promise<PageContent> {
+  const view = page.getViewport({ scale: 1 });
+  // Work with the page as it is shown: pages may be saved sideways or not start at 0, 0.
+  const base = shownMatrix(view.transform, view.height);
+  // Building the drawing operations also loads the page's fonts, which hold their names.
+  const operators = await page.getOperatorList();
+  const argsArray = operators.argsArray as unknown[][];
+  const content = await readTextContent(page, index, actualTexts);
+
+  const fontNames = new Set<string>();
+  let pieces: StyledPiece[] = [];
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str) continue;
+    let font: FontInfo | undefined;
+    try {
+      if (page.commonObjs.has(item.fontName)) {
+        font = page.commonObjs.get(item.fontName) as FontInfo;
+      }
+    } catch {
+      font = undefined;
+    }
+    if (font?.name) fontNames.add(font.name);
+    const [a, b, c, d, e, f] = multiply(base, item.transform as Matrix);
+    // Text that still runs up or down the page cannot flow in a paragraph; it is left out.
+    if (Math.abs(b) > Math.abs(a) * 0.05 || Math.abs(c) > Math.abs(d) * 0.4 || a <= 0) continue;
+    const family = content.styles[item.fontName]?.fontFamily ?? "sans-serif";
+    const generic = /mono/i.test(family) ? "mono" : /sans/i.test(family) ? "sans" : "serif";
+    pieces.push({
+      text: item.str,
+      x: e,
+      y: levelledBaseline(item.str, font?.name, f, Math.abs(d)),
+      width: item.width,
+      size: Math.round(Math.abs(d) * 2) / 2 || 11,
+      font: cleanFontName(font?.name, generic),
+      bold: Boolean(font?.bold) || isBoldName(font?.name),
+      italic: Boolean(font?.italic) || isItalicName(font?.name),
+      ...(isMathFont(font?.name) && { math: true }),
+    });
+  }
+  const text = pieces.map((piece) => piece.text).join("");
+  if (await needsRecognition(page, text, [...fontNames])) {
+    const recognized = await recognizedContent(page);
+    if (recognized.pieces.length > 0 || pieces.length === 0) return recognized;
+  }
+
+  colourText(pieces, characterColours(operators.fnArray, argsArray));
+  const { segments, shapes } = readShapes(operators.fnArray, argsArray, base);
+  pieces = joinBanglaPieces(
+    pieces,
+    drawnText(operators.fnArray, argsArray, base),
+    (a, b) => a.font === b.font && a.bold === b.bold && a.italic === b.italic,
+    { lines: segments },
+  );
+
+  const pageArea = view.width * view.height;
+  const pictures = imageBoxes(operators.fnArray, argsArray, base).filter(
+    (box) =>
+      box.width >= 16 &&
+      box.height >= 16 &&
+      // A picture that covers the page behind text is a background; keep it only for
+      // pages that are just a picture (scans).
+      (pieces.length === 0 || box.width * box.height < pageArea * 0.85),
+  );
+  const rules: PageFill[] = [];
+  const fills = fillBoxes(operators.fnArray, argsArray, rules, base);
+  const { grids } = findGrids(segments, pieces, view);
+  const tables = grids.map(({ xs, ys }) => ({
+    x: xs[0],
+    y: ys.at(-1)!,
+    width: xs.at(-1)! - xs[0],
+    height: ys[0] - ys.at(-1)!,
+  }));
+  // Formulas in tables stay text: a picture would not fit its cell.
+  const outside = withoutAreas(pieces, tables);
+  const drawings = findDrawings(shapes, outside, tables, view);
+  const formulas = findFormulas(withoutAreas(outside, drawings), rules);
+  const areas = [...drawings, ...formulas];
+  const { pieces: kept, bars } = flattenFractions(withoutAreas(pieces, areas), rules);
+  const covered = (box: Box) =>
+    drawings.some(
+      (area) =>
+        box.x >= area.x - 2 &&
+        box.y >= area.y - 2 &&
+        box.x + box.width <= area.x + area.width + 2 &&
+        box.y + box.height <= area.y + area.height + 2,
+    );
+  const images = [
+    ...(await cropImages(
+      page,
+      pictures.filter((box) => !covered(box)),
+    )),
+    ...(await cropImages(page, areas, "image/png")),
+  ];
+  markDecorations(kept, bars);
+  return { width: view.width, height: view.height, pieces: kept, images, fills, segments };
+}
+
+/** Read text with fonts and styles, tables and pictures, from every page. */
 export async function readPagesForWord(
   bytes: Uint8Array,
   onProgress?: (done: number, total: number) => void,
@@ -337,72 +461,11 @@ export async function readPagesForWord(
   const loaded = await loadPdf(bytes);
   const actualTexts = new ActualTextReader(bytes);
   try {
-    const pages: PageContent[] = [];
-    for (let number = 1; number <= loaded.pdf.numPages; number += 1) {
-      const page = await loaded.pdf.getPage(number);
-      const view = page.getViewport({ scale: 1 });
-      // Measure from the page's own corner (some PDFs do not start at 0, 0).
-      const [originX, originY] = page.view;
-      // Building the drawing operations also loads the page's fonts, which hold their names.
-      const operators = await page.getOperatorList();
-      const content = await readTextContent(page, number - 1, actualTexts);
-
-      const pieces: StyledPiece[] = [];
-      for (const item of content.items) {
-        if (!("str" in item) || !item.str) continue;
-        const [a, b, c, d, e, f] = item.transform as number[];
-        // Rotated text cannot flow in a paragraph; it is left out.
-        if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0) continue;
-        let font: FontInfo | undefined;
-        try {
-          if (page.commonObjs.has(item.fontName)) {
-            font = page.commonObjs.get(item.fontName) as FontInfo;
-          }
-        } catch {
-          font = undefined;
-        }
-        const family = content.styles[item.fontName]?.fontFamily ?? "sans-serif";
-        const generic = /mono/i.test(family) ? "mono" : /sans/i.test(family) ? "sans" : "serif";
-        pieces.push({
-          text: item.str,
-          x: e - originX,
-          y: f - originY,
-          width: item.width,
-          size: Math.round(Math.abs(d) * 2) / 2 || 11,
-          font: cleanFontName(font?.name, generic),
-          bold: Boolean(font?.bold) || isBoldName(font?.name),
-          italic: Boolean(font?.italic) || isItalicName(font?.name),
-        });
-      }
-
-      colourText(pieces, characterColours(operators.fnArray, operators.argsArray as unknown[][]));
-
-      const pageArea = view.width * view.height;
-      const boxes = imageBoxes(operators.fnArray, operators.argsArray as unknown[][]).filter(
-        (box) =>
-          box.width >= 16 &&
-          box.height >= 16 &&
-          // A picture that covers the page behind text is a background; keep it only for
-          // pages that are just a picture (scans).
-          (pieces.length === 0 || box.width * box.height < pageArea * 0.85),
-      );
-      const images = await cropImages(page, boxes);
-      const rules: PageFill[] = [];
-      const fills = fillBoxes(operators.fnArray, operators.argsArray as unknown[][], rules);
-      markDecorations(
-        pieces,
-        rules.map((rule) => ({ ...rule, x: rule.x - originX, y: rule.y - originY })),
-      );
-      pages.push({
-        width: view.width,
-        height: view.height,
-        pieces,
-        images: images.map((image) => ({ ...image, x: image.x - originX, y: image.y - originY })),
-        fills: fills.map((fill) => ({ ...fill, x: fill.x - originX, y: fill.y - originY })),
-      });
-      onProgress?.(number, loaded.pdf.numPages);
-    }
-    return pages;
+    return await eachPage(
+      loaded.pdf,
+      (page, index) => readPage(page, index, actualTexts),
+      onProgress,
+    );
   } finally {
     await loaded.destroy();
   }
