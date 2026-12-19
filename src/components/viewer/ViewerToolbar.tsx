@@ -2,22 +2,20 @@ import { useEffect, useState } from "react";
 import {
   ChevronUp,
   Eye,
+  Info,
   LayoutGrid,
   Redo2,
+  Printer,
   SquarePen,
   Save,
   Search,
   Undo2,
   ChevronLeft,
   ChevronRight,
-  MoveHorizontal,
   PanelLeft,
   RotateCcw,
   RotateCw,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
-import { formatZoom } from "../../lib/zoom";
 
 export type ViewerMode = "view" | "edit" | "organize";
 
@@ -39,16 +37,13 @@ interface ViewerToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
+  onPrint: () => void;
+  onDetails: () => void;
   pageNumber: number;
   pageCount: number;
-  zoom: number;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onGoToPage: (pageNumber: number) => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onResetZoom: () => void;
-  onFitWidth: () => void;
   onRotate: (delta: 90 | -90) => void;
   searchOpen: boolean;
   onToggleSearch: () => void;
@@ -69,16 +64,13 @@ export default function ViewerToolbar({
   onUndo,
   onRedo,
   onSave,
+  onPrint,
+  onDetails,
   pageNumber,
   pageCount,
-  zoom,
   sidebarOpen,
   onToggleSidebar,
   onGoToPage,
-  onZoomIn,
-  onZoomOut,
-  onResetZoom,
-  onFitWidth,
   onRotate,
   searchOpen,
   onToggleSearch,
@@ -164,36 +156,6 @@ export default function ViewerToolbar({
           </div>
 
           <div className="toolbar-group">
-            <button
-              className="tool-button"
-              aria-label="Zoom out"
-              data-shortcut="Mod+-"
-              onClick={onZoomOut}
-            >
-              <ZoomOut size={17} />
-            </button>
-            <button
-              className="zoom-label"
-              aria-label="Reset zoom to 100%"
-              data-shortcut="Mod+0"
-              onClick={onResetZoom}
-            >
-              {formatZoom(zoom)}
-            </button>
-            <button
-              className="tool-button"
-              aria-label="Zoom in"
-              data-shortcut="Mod+="
-              onClick={onZoomIn}
-            >
-              <ZoomIn size={17} />
-            </button>
-            <button className="tool-button" aria-label="Fit to width" onClick={onFitWidth}>
-              <MoveHorizontal size={17} />
-            </button>
-          </div>
-
-          <div className="toolbar-group">
             <button className="tool-button" aria-label="Rotate left" onClick={() => onRotate(-90)}>
               <RotateCcw size={17} />
             </button>
@@ -234,6 +196,22 @@ export default function ViewerToolbar({
         >
           <Redo2 size={17} />
         </button>
+        {mode !== "organize" && (
+          <>
+            <button
+              className="tool-button"
+              aria-label="Print"
+              data-shortcut="Mod+P"
+              disabled={busy}
+              onClick={onPrint}
+            >
+              <Printer size={17} />
+            </button>
+            <button className="tool-button" aria-label="Document details" onClick={onDetails}>
+              <Info size={17} />
+            </button>
+          </>
+        )}
         <button
           className={`save-button${dirty ? " is-dirty" : ""}`}
           aria-label={dirty ? "Save as… (unsaved changes)" : "Save a copy"}

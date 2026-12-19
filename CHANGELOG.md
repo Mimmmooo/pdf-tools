@@ -4,6 +4,24 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.14.0 (2026-12-19)
+
+- **Contents:** the sidebar has a second tab with the sections of a book or document. Click one to
+  go there; the section you are reading is marked.
+- Links in a PDF work: to other pages, and to web pages and e-mail addresses. After a jump, a
+  small button takes you back to the page you came from.
+- **Print** (Ctrl/⌘ + P), also with marks you have not saved yet.
+- A PDF opens at the page where you stopped reading, and tabs keep their page.
+- **Document details:** the size, pages, title, author and dates of a PDF.
+- Zoom is now next to the book view and full screen buttons at the bottom right, also in full
+  screen. Click the percentage for more sizes. The buttons hide while the pointer rests.
+- **Editing existing text** changes only the text. The page behind it stays exactly as it was: no
+  more boxes or smudges on tables, coloured cells, pictures and lines close together, also while
+  you type. Saved text keeps the spaces of the PDF's own font, which could turn into small boxes.
+- **Edit** has each tool in one place: everything you add to a page is under **Insert**.
+- Mac: the app icon keeps the colours of your theme when PDF Studio is closed, and in Finder and
+  Launchpad. If you updated from an older version, allow it once under **?** → **Themes**.
+
 ## 0.13.0 (2026-12-19)
 
 - **Dictionary:** select a word or phrase in a PDF and click the small button above it to see what

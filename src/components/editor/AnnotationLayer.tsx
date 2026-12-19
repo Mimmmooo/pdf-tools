@@ -5,6 +5,7 @@ import type { TextRun } from "./textRuns";
 import {
   annotationBounds,
   arrowHead,
+  coverPicture,
   createAnnotationId,
   cssTextStyle,
   fitScale,
@@ -30,16 +31,15 @@ import type {
   ResizeHandle,
   TextAnnotation,
   TextEditAnnotation,
+  TextFormat,
 } from "../../lib/annotations";
 import { X } from "lucide-react";
-import { measureText, textWidth, withTextWidth } from "../../lib/measureText";
-import { inkReach, isPlainBackground, paintOutText, sampleTextColors } from "../../lib/pageColors";
-import type { SampledColors } from "../../lib/pageColors";
+import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/measureText";
+import { coverForLine } from "../../lib/pageBackground";
 import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
 import { logError } from "../../lib/log";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { ActualTextSource } from "../../lib/convert/actualText";
-import { BENGALI } from "../../lib/scripts";
 import type { PageViewport } from "../viewer/PageView";
 import { NoteEditor, NoteIcon, NotePreview } from "./NoteCard";
 import { applyTextCase, MARKUP_TOOLS, styleFromText, textChanges } from "./tools";
@@ -355,88 +355,74 @@ export default function AnnotationLayer({
     [onEditingStyle],
   );
 
-  /** Background and text colour under a box of the page, read from the rendered canvas. */
-  const sampleColors = (box: Box): (SampledColors & { image?: string }) | null => {
-    const layer = layerRef.current;
-    const canvas = layer
-      ?.closest(".pdf-page")
-      ?.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
-    const context = canvas?.getContext("2d", { willReadFrequently: true });
-    if (!layer || !canvas || !context || !layer.clientWidth) return null;
-    const ratio = canvas.width / layer.clientWidth;
-    const view = boxToView(box);
-    const left = Math.max(0, Math.floor(view.left * ratio));
-    const top = Math.max(0, Math.floor(view.top * ratio));
-    const width = Math.min(canvas.width - left, Math.ceil(view.width * ratio));
-    const height = Math.min(canvas.height - top, Math.ceil(view.height * ratio));
-    if (width < 2 || height < 2) return null;
-    try {
-      const pixels = context.getImageData(left, top, width, height);
-      const colors = sampleTextColors(pixels);
-      if (isPlainBackground(pixels, colors.background)) return colors;
-      // A gradient or picture behind the text: cover it with the surroundings, not a flat box.
-      const patch = document.createElement("canvas");
-      patch.width = width;
-      patch.height = height;
-      const patchContext = patch.getContext("2d");
-      if (!patchContext) return colors;
-      patchContext.putImageData(new ImageData(paintOutText(pixels), width, height), 0, 0);
-      return { ...colors, image: patch.toDataURL("image/png") };
-    } catch {
-      return null;
-    }
-  };
-
-  /**
-   * The cover box of a Bangla line, widened to where its letters really end on the rendered
-   * page: PDFs often give such lines less width than their vowel signs and joined letters take.
-   */
-  const coverOfRun = (run: TextRun, background: string): Box => {
-    const box = run.box;
-    if (!BENGALI.test(run.text) || rotation % 360 !== 0) return box;
-    const layer = layerRef.current;
-    const canvas = layer
-      ?.closest(".pdf-page")
-      ?.querySelector<HTMLCanvasElement>("canvas.pdf-page-canvas");
-    const context = canvas?.getContext("2d", { willReadFrequently: true });
-    if (!layer || !canvas || !context || !layer.clientWidth) return box;
-    const ratio = canvas.width / layer.clientWidth;
-    const view = boxToView(box);
-    const pixelsPerPoint = (view.width / (box[2] - box[0])) * ratio;
-    const left = Math.floor((view.left + view.width) * ratio);
-    const top = Math.max(0, Math.floor(view.top * ratio));
-    const width = Math.min(canvas.width - left, Math.ceil(run.fontSize * 1.5 * pixelsPerPoint));
-    const height = Math.min(canvas.height - top, Math.ceil(view.height * ratio));
-    if (width < 2 || height < 2 || !(pixelsPerPoint > 0)) return box;
-    try {
-      const reach = inkReach(
-        context.getImageData(left, top, width, height),
-        background,
-        Math.ceil(run.fontSize * 0.15 * pixelsPerPoint),
-      );
-      return reach ? [box[0], box[1], box[2] + reach / pixelsPerPoint + 1, box[3]] : box;
-    } catch {
-      return box;
-    }
-  };
+  const isReplaced = (run: TextRun) =>
+    annotations.some(
+      (item) =>
+        item.kind === "textEdit" &&
+        insideBox([run.x + run.width / 2, run.baseline + run.fontSize * 0.2], item.cover),
+    );
 
   /** The original line of text at a point, unless it has been replaced already. */
   const runAt = (point: Point) =>
     textRuns
-      ? lastWhere(
-          textRuns,
-          (run) =>
-            insideBox(point, run.box) &&
-            !annotations.some(
-              (item) =>
-                item.kind === "textEdit" &&
-                insideBox([run.x + run.width / 2, run.baseline + run.fontSize * 0.2], item.cover),
-            ),
-        )
+      ? lastWhere(textRuns, (run) => insideBox(point, run.box) && !isReplaced(run))
       : undefined;
+
+  /** The line that was clicked last; its text opens once the page behind it is known. */
+  const opening = useRef<TextRun | null>(null);
+  useEffect(
+    () => () => {
+      opening.current = null;
+    },
+    [page, tool],
+  );
+
+  /** Type in place of a line of the page: the same spot, font, size and colour. */
+  const openRun = async (run: TextRun, base: { id: string; page: number }) => {
+    if (!textRuns || opening.current === run) return;
+    opening.current = run;
+    const behind = await coverForLine(
+      page,
+      run,
+      textRuns,
+      textRuns.filter(isReplaced),
+      scale * (window.devicePixelRatio || 1),
+    );
+    if (opening.current !== run) return;
+    opening.current = null;
+    const background = behind?.background ?? "#ffffff";
+    startEditing(
+      {
+        ...base,
+        color: (behind?.painted ? undefined : run.color) ?? behind?.text ?? "#000000",
+        background,
+        pageColor: background,
+        coverImage: behind?.image,
+        coverParts: behind?.parts,
+        savedCover: behind?.saved,
+        fitWidth: run.width,
+        originalText: run.text,
+        kind: "textEdit",
+        cover: behind?.cover ?? run.box,
+        x: run.x,
+        baseline: run.baseline,
+        fontSize: run.fontSize,
+        font: run.font,
+        // The PDF's own font; else the same font, or its look-alike, on this computer.
+        fontFace: run.face ?? matchInstalledFamily(cachedSystemFonts(), run.fontName),
+        fallbackFace: run.face ? matchInstalledFamily(cachedSystemFonts(), run.fontName) : null,
+        bold: run.bold,
+        italic: run.italic,
+        text: run.text,
+      },
+      true,
+    );
+  };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
+    const wasOpening = opening.current;
+    opening.current = null;
     const point = toPdf(event);
 
     const grip = (event.target as Element).closest<SVGElement>("[data-handle]");
@@ -531,35 +517,8 @@ export default function AnnotationLayer({
         }
         const run = runAt(point);
         if (run) {
-          // Match the page: cover with its background, write in the original's colour and style.
-          const colors = sampleColors(run.box);
-          // A painted cover (picture behind the text) is made for the box as it is.
-          const cover = colors?.image ? run.box : coverOfRun(run, colors?.background ?? "#ffffff");
-          startEditing(
-            {
-              ...base,
-              color: run.color ?? colors?.text ?? "#000000",
-              background: colors?.background ?? "#ffffff",
-              coverImage: colors?.image,
-              fitWidth: run.width,
-              originalText: run.text,
-              kind: "textEdit",
-              cover,
-              x: run.x,
-              baseline: run.baseline,
-              fontSize: run.fontSize,
-              font: run.font,
-              // The PDF's own font; else the same font, or its look-alike, on this computer.
-              fontFace: run.face ?? matchInstalledFamily(cachedSystemFonts(), run.fontName),
-              fallbackFace: run.face
-                ? matchInstalledFamily(cachedSystemFonts(), run.fontName)
-                : null,
-              bold: run.bold,
-              italic: run.italic,
-              text: run.text,
-            },
-            true,
-          );
+          if (run === wasOpening) opening.current = run;
+          else void openRun(run, { id: base.id, page: base.page });
         }
         break;
       }
@@ -656,6 +615,9 @@ export default function AnnotationLayer({
     // The cover over old text stays while its new text is typed, wherever that stands.
     const edited = annotations.find((annotation) => annotation.id === hiddenId);
     if (editing && edited?.kind === "textEdit") list.push({ ...edited, text: "" });
+    else if (editing?.isNew && editing.annotation.kind === "textEdit") {
+      list.push({ ...editing.annotation, text: "" });
+    }
     // The same order as in the saved page: covers, then pictures and formulas, then the rest.
     const layer = (item: Annotation) =>
       item.kind === "textEdit" ? 0 : item.kind === "image" || item.kind === "equation" ? 1 : 2;
@@ -757,17 +719,33 @@ export default function AnnotationLayer({
       case "textEdit": {
         const [x1, y1, x2, y2] = annotation.cover;
         const fill = textFormat(annotation).background ?? "#ffffff";
-        if (annotation.coverImage) {
+        const picture = coverPicture(annotation);
+        if (picture) {
+          const clip = picture.parts && `cover-${annotation.id}`;
           // Shapes are drawn in PDF space (y up), so flip the picture back upright.
           return (
-            <g key={key} transform={`translate(0 ${y1 + y2}) scale(1 -1)`}>
+            <g key={key} clipPath={clip && `url(#${clip})`}>
+              {clip && (
+                <clipPath id={clip}>
+                  {picture.parts!.map(([left, bottom, right, top], index) => (
+                    <rect
+                      key={index}
+                      x={left}
+                      y={bottom}
+                      width={right - left}
+                      height={top - bottom}
+                    />
+                  ))}
+                </clipPath>
+              )}
               <image
-                href={annotation.coverImage}
+                href={picture.image}
                 x={x1}
                 y={y1}
                 width={x2 - x1}
                 height={y2 - y1}
                 preserveAspectRatio="none"
+                transform={`translate(0 ${y1 + y2}) scale(1 -1)`}
               />
             </g>
           );
@@ -897,6 +875,24 @@ export default function AnnotationLayer({
     );
   };
 
+  /** Puts the typing field so that its text stands exactly where it will on the page. */
+  const inPlace = (annotation: TextEditAnnotation, format: TextFormat): CSSProperties => {
+    if (rotation % 360 !== 0) return {};
+    const [x, y] = toView([annotation.x, annotation.baseline]);
+    const stretch = fitScale(
+      annotation.fitWidth,
+      measureText(annotation.originalText ?? annotation.text, annotation.fontSize, format),
+    );
+    const edge = 1;
+    const padding = 3;
+    return {
+      left: x - (edge + padding) * stretch,
+      top: y - edge - baselineDepth(annotation.fontSize, format) * scale,
+      transform: stretch !== 1 ? `scaleX(${stretch})` : undefined,
+      transformOrigin: "0 0",
+    };
+  };
+
   const editorStyle = (): CSSProperties | undefined => {
     if (!editing || !liveEditing) return undefined;
     const { value } = editing;
@@ -920,16 +916,9 @@ export default function AnnotationLayer({
       lineHeight: format.lineHeight,
       letterSpacing: format.letterSpacing ? format.letterSpacing * scale : undefined,
       color: annotation.color,
-      background: format.background ?? undefined,
-      ...(annotation.kind === "textEdit" &&
-      annotation.coverImage &&
-      insideBox([annotation.x, annotation.baseline], annotation.cover)
-        ? {
-            backgroundImage: `url(${annotation.coverImage})`,
-            backgroundSize: `${box.width}px ${box.height}px`,
-            backgroundRepeat: "no-repeat",
-          }
-        : {}),
+      // Over the page's own text the field is see-through: the cover below it hides the old letters.
+      background: annotation.kind === "text" ? (format.background ?? undefined) : undefined,
+      ...(annotation.kind === "textEdit" ? inPlace(annotation, format) : {}),
     };
   };
 

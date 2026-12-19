@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Box } from "../../lib/annotations";
+import type { PdfTarget } from "../../lib/outline";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
+
+import PageLinks from "./PageLinks";
 
 export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
 
@@ -31,6 +34,8 @@ interface PageViewProps {
   renderOverlay?: (page: PDFPageProxy, viewport: PageViewport) => ReactNode;
   /** Search matches on this page (PDF user space); `active` is the one being shown. */
   highlights?: { boxes: Box[]; active: Box[] } | null;
+  /** Makes the links of the page work, and goes to the place in the PDF that one leads to. */
+  onGoTo?: (target: PdfTarget) => void;
 }
 
 /**
@@ -49,6 +54,7 @@ export default function PageView({
   registerElement,
   renderOverlay,
   highlights = null,
+  onGoTo,
 }: PageViewProps) {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
@@ -175,6 +181,9 @@ export default function PageView({
             );
           })}
         </div>
+      )}
+      {visible && page && viewport && onGoTo && (
+        <PageLinks pdf={pdf} page={page} viewport={viewport} onGoTo={onGoTo} />
       )}
       {visible && page && viewport && renderOverlay?.(page, viewport)}
       {failed && <span className="pdf-page-error">This page could not be displayed.</span>}

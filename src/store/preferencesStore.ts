@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearPositions } from "../lib/readingPositions";
 import { loadRecent, storeRecent, withRecent } from "../lib/recentFiles";
 import { DEFAULT_PREFERENCES, parsePreferences } from "../lib/preferences";
 import type { Preferences } from "../lib/preferences";
@@ -74,7 +75,10 @@ export const usePreferencesStore = create<PreferencesState>()((set) => {
 
     update: (changes) => {
       change(() => changes);
-      if (changes.rememberRecent === false) changeRecent(() => []);
+      if (changes.rememberRecent === false) {
+        changeRecent(() => []);
+        clearPositions();
+      }
     },
 
     selectTheme: (id) => change((current) => selection(id, current.customThemes)),
@@ -123,6 +127,9 @@ export const usePreferencesStore = create<PreferencesState>()((set) => {
         return { recentFiles };
       }),
     removeRecent: (path) => changeRecent((list) => list.filter((entry) => entry !== path)),
-    clearRecent: () => changeRecent(() => []),
+    clearRecent: () => {
+      changeRecent(() => []);
+      clearPositions();
+    },
   };
 });

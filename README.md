@@ -22,7 +22,7 @@
 
 | | |
 |---|---|
-| **Read** | Tabs, search, thumbnails, book view, full screen and dark mode |
+| **Read** | Tabs, contents list, links, search, thumbnails, book view, full screen, printing and dark mode |
 | **Look up** | Select a word or phrase to see its meaning in Bangla or English, offline |
 | **Edit** | Highlight, draw, insert pictures, equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
 | **Fonts** | 49 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |

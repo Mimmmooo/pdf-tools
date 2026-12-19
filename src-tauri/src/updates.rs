@@ -209,11 +209,8 @@ pub async fn install_update(
 fn protected_app() -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
 
-    let executable = std::env::current_exe().ok()?;
-    let bundle = executable
-        .ancestors()
-        .find(|path| path.extension().is_some_and(|extension| extension == "app"))?;
-    (std::fs::metadata(bundle).ok()?.uid() == 0).then(|| bundle.to_path_buf())
+    let bundle = crate::app_icon::bundle::path()?;
+    (std::fs::metadata(&bundle).ok()?.uid() == 0).then_some(bundle)
 }
 
 /// Replaces "$2" with "$1". The old app is put back if the new one cannot be copied.
@@ -249,7 +246,8 @@ end run"#;
     let folder = crate::office::scratch_folder("update").map_err(|error| error.to_string())?;
     // Versions up to 0.12 left a separate uninstaller next to the app.
     let script = format!(
-        "{REPLACE_APP}\nset -- \"$(/usr/bin/dirname \"$2\")\"\n{}",
+        "{REPLACE_APP}\nset -- \"$2\"\n(\n{}\n) || true\nset -- \"$(/usr/bin/dirname \"$1\")\"\n{}",
+        crate::app_icon::bundle::ALLOW_ICON,
         crate::uninstall::REMOVE_OLD_UNINSTALLER
     );
     let result = unpack_app(bytes, &folder).and_then(|app| {

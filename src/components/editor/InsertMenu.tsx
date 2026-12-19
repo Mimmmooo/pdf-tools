@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Circle,
   ImagePlus,
+  Minus,
   MoveUpRight,
   Plus,
   Sigma,
@@ -18,23 +19,31 @@ const ITEMS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
   { tool: "note", label: "Sticky note", icon: StickyNote },
   { tool: "rectangle", label: "Rectangle", icon: Square },
   { tool: "ellipse", label: "Ellipse", icon: Circle },
+  { tool: "line", label: "Line", icon: Minus },
   { tool: "arrow", label: "Arrow", icon: MoveUpRight },
 ];
 
-/** Everything that can be added to a page, in one menu. */
+/**
+ * Everything that can be added to a page, in one menu. These tools are only here, not on the
+ * ribbon too; while one is in use, the button shows it.
+ */
 export default function InsertMenu({
+  tool,
   onPicture,
   onEquation,
   onTool,
 }: {
+  tool: EditTool;
   onPicture: () => void;
   onEquation: () => void;
   onTool: (tool: EditTool) => void;
 }) {
+  const current = ITEMS.find((item) => item.tool === tool);
+  const Icon = current?.icon ?? Plus;
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="insert-button">
-        <Plus size={16} /> Insert <ChevronDown size={14} />
+      <DropdownMenu.Trigger className={`insert-button${current ? " is-active" : ""}`}>
+        <Icon size={16} /> {current?.label ?? "Insert"} <ChevronDown size={14} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
@@ -52,9 +61,14 @@ export default function InsertMenu({
             <Sigma size={16} /> Equation…
           </DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-separator" />
-          {ITEMS.map(({ tool, label, icon: Icon }) => (
-            <DropdownMenu.Item key={tool} className="menu-item" onSelect={() => onTool(tool)}>
-              <Icon size={16} /> {label}
+          {ITEMS.map(({ tool: value, label, icon: ItemIcon }) => (
+            <DropdownMenu.Item
+              key={value}
+              className="menu-item"
+              aria-current={value === tool || undefined}
+              onSelect={() => onTool(value)}
+            >
+              <ItemIcon size={16} /> {label}
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>

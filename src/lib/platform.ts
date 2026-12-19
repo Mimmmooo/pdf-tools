@@ -217,8 +217,10 @@ export const installUpdate = (restart: boolean): Promise<void> =>
 
 export const restartApp = (): Promise<void> => invoke("restart_app");
 
-/** Show a PNG as the app's icon in the Dock or taskbar. */
-/** `standard`: this is the icon the app was installed with. */
+/**
+ * Show a PNG as the app's icon in the Dock or taskbar, and on a Mac also in Finder.
+ * `standard`: this is the icon the app was installed with.
+ */
 export const setAppIcon = (png: Uint8Array, standard: boolean): Promise<void> =>
   invoke("set_app_icon", png, standard ? { headers: { "x-standard-icon": "1" } } : undefined);
 
@@ -231,6 +233,38 @@ export async function setTitleBar(background: string, text: string): Promise<voi
 
 /** Open one of the addresses in links.rs in the browser or mail app. */
 export const openLinkInSystem = (name: string): Promise<void> => invoke("open_link", { name });
+
+/** Open a web page or e-mail address that a PDF links to. */
+export const openWebLinkInSystem = (address: string): Promise<void> =>
+  invoke("open_web_link", { address });
+
+/**
+ * Whether macOS keeps the app from changing its icon in Finder and Launchpad, because the
+ * installer gave the app to the system.
+ */
+export async function iconLocked(): Promise<boolean> {
+  return isDesktop() && invoke<boolean>("icon_locked");
+}
+
+/** Let the app change its own icon. macOS asks for an administrator's password. */
+export const unlockIcon = (): Promise<void> => invoke("unlock_icon");
+
+/** Macs print a PDF itself. Elsewhere the pages are drawn as pictures first (printPdf.ts). */
+export const printsPdfs = (): boolean => isDesktop() && currentSystem() === "macOS";
+
+/** Open the print window of macOS for a PDF. */
+export const printPdfInSystem = (bytes: Uint8Array, password?: string): Promise<void> =>
+  invoke(
+    "print_pdf",
+    bytes,
+    password ? { headers: { "x-pdf-password": encodeURIComponent(password) } } : undefined,
+  );
+
+/** Open the system's print window for what the page shows when printed. */
+export async function printWindow(): Promise<void> {
+  if (isDesktop()) await invoke("print_window");
+  else window.print();
+}
 
 /** Whether this copy of the app can start its own uninstaller. */
 export async function canUninstall(): Promise<boolean> {
