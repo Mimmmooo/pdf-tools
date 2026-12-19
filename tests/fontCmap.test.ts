@@ -28,6 +28,20 @@ describe("fonts taken from a PDF", () => {
     expect(after.hasGlyphForCodePoint(0x42)).toBe(false);
   });
 
+  it("finds the space that pdf.js leaves out of the character map", () => {
+    const font = fontkit.create(FONT as never);
+    const width = (font.glyphForCodePoint(0x20).advanceWidth * 1000) / font.unitsPerEm;
+    // Code 2 is the space, with a width but no code in the file.
+    const map = [undefined, "A", " "];
+    const mapped = fontkit.create(
+      withUnicodeMap(FONT, map, [undefined, 0x2211], [undefined, 700, width])! as never,
+    );
+    expect(mapped.hasGlyphForCodePoint(0x20)).toBe(true);
+    const space = mapped.glyphForCodePoint(0x20);
+    expect(space.path.commands).toHaveLength(0);
+    expect((space.advanceWidth * 1000) / mapped.unitsPerEm).toBeCloseTo(width, 0);
+  });
+
   it("gives up when no letter is known", () => {
     expect(withUnicodeMap(FONT, [], [])).toBeNull();
   });

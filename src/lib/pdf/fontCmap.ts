@@ -130,31 +130,66 @@ function writeTables(version: number, tables: Table[]): Uint8Array {
 }
 
 /**
+ * A glyph that draws nothing and is as wide as the PDF's space (in thousandths of the font size),
+ * or as a usual space when that width is not known. Undefined when the font has none.
+ */
+function blankGlyph(tables: Table[], width: number | undefined): number | undefined {
+  const table = (tag: string) => {
+    const found = tables.find((item) => item.tag === tag);
+    return found && view(found.data);
+  };
+  const [head, hhea, hmtx, loca, maxp] = ["head", "hhea", "hmtx", "loca", "maxp"].map(table);
+  if (!head || !hhea || !hmtx || !loca || !maxp) return undefined;
+  const unit = head.getUint16(18) / 1000;
+  const long = head.getUint16(50) !== 0;
+  const measured = hhea.getUint16(34);
+  const size = long ? 4 : 2;
+  const count = Math.min(maxp.getUint16(4), loca.byteLength / size - 1, hmtx.byteLength / 4);
+  const start = (glyph: number) => (long ? loca.getUint32(glyph * 4) : loca.getUint16(glyph * 2));
+  for (let glyph = 1; glyph < count && glyph < measured; glyph += 1) {
+    if (start(glyph) !== start(glyph + 1)) continue;
+    const advance = hmtx.getUint16(glyph * 4) / unit;
+    if (width ? Math.abs(advance - width) < 2 : advance >= 200 && advance <= 350) return glyph;
+  }
+  return undefined;
+}
+
+/**
  * The font file with a character map made from what the PDF says about its letters: `toUnicode`
  * and `toFontChar` give, for every code used in the PDF, its text and its code in the file.
- * Null when no letter can be mapped.
+ * Null when no letter can be mapped. `widths` are the widths of those codes, for the space: pdf.js
+ * leaves it out of the file's character map because it draws nothing.
  */
 export function withUnicodeMap(
   font: Uint8Array,
   toUnicode: ArrayLike<string | number | undefined>,
   toFontChar: ArrayLike<number | undefined>,
+  widths: ArrayLike<number | undefined> = [],
 ): Uint8Array | null {
   const { version, tables } = readTables(font);
   const cmap = tables.find((table) => table.tag === "cmap");
   if (!cmap) return null;
   const glyphs = readCmap(cmap.data);
   const mapped = new Map<number, number>();
+  let spaceWidth: number | undefined;
   for (const key of Object.keys(toUnicode)) {
     const code = Number(key);
     const value = toUnicode[code];
     const text = typeof value === "number" ? String.fromCodePoint(value) : value;
     // Joined letters such as "ffi" have no code of their own.
     if (!text || [...text].length !== 1) continue;
-    const glyph = glyphs.get(toFontChar[code] ?? code);
     const letter = text.codePointAt(0)!;
+    if (letter === 0x20) spaceWidth ??= widths[code];
+    // Without a code in the file, a space is not the letter that happens to have its number.
+    if (letter === 0x20 && toFontChar[code] === undefined) continue;
+    const glyph = glyphs.get(toFontChar[code] ?? code);
     if (glyph && letter >= 0x20 && !mapped.has(letter)) mapped.set(letter, glyph);
   }
   if (mapped.size === 0) return null;
+  if (!mapped.has(0x20)) {
+    const blank = blankGlyph(tables, spaceWidth);
+    if (blank) mapped.set(0x20, blank);
+  }
   if (mapped.has(0x20)) mapped.set(0xa0, mapped.get(0x20)!);
   return writeTables(
     version,

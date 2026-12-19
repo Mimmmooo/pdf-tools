@@ -8,6 +8,7 @@ mod launcher;
 mod links;
 mod office;
 mod opened;
+mod print;
 mod system;
 mod title_bar;
 mod uninstall;
@@ -403,8 +404,13 @@ pub fn run() {
             remove_converter,
             office_convert,
             app_icon::set_app_icon,
+            app_icon::icon_locked,
+            app_icon::unlock_icon,
+            print::print_window,
+            print::print_pdf,
             title_bar::set_title_bar,
             links::open_link,
+            links::open_web_link,
             uninstall::can_uninstall,
             uninstall::start_uninstall,
             list_fonts,

@@ -3,6 +3,7 @@ import { currentSystem, parseChangelog, releasesFor } from "../../lib/changelog"
 import { Mail, Star } from "lucide-react";
 import { shortcutLabel } from "../../lib/hoverTips";
 import { openLink, SUGGESTION_EMAIL } from "../../lib/links";
+import type { LinkName } from "../../lib/links";
 import Logo from "../Logo";
 import ReleaseList from "./ReleaseList";
 
@@ -17,6 +18,7 @@ const SHORTCUTS: Array<{ group: string; keys: Array<[string, string]> }> = [
     group: "Everywhere",
     keys: [
       ["Mod+S", "Save a copy"],
+      ["Mod+P", "Print"],
       ["Mod+Z", "Undo"],
       ["Mod+Shift+Z", "Redo"],
       ["Mod+,", "Open preferences"],
@@ -31,6 +33,7 @@ const SHORTCUTS: Array<{ group: string; keys: Array<[string, string]> }> = [
       ["Mod++", "Zoom in"],
       ["Mod+-", "Zoom out"],
       ["Mod+0", "Zoom to 100%"],
+      ["Alt+←", "Back to the page before a jump"],
       ["Mod+Shift+F", "Full screen"],
       ["Esc", "Leave full screen"],
     ],
@@ -69,6 +72,16 @@ export function ShortcutsPanel() {
     </>
   );
 }
+
+/** Other projects of the two authors that people can try. */
+const OTHER_APPS: Array<{ link: LinkName; name: string; hint: string }> = [
+  { link: "section-planner", name: "Section Planner", hint: "Class routines for UIU students" },
+  { link: "fee-calculator", name: "UIU Installment Calculator", hint: "Fees and their deadlines" },
+  { link: "study-rag", name: "StudyRAG", hint: "Ask questions about your notes" },
+  { link: "travel-partner", name: "Travel Partner", hint: "Share a ride in Dhaka" },
+  { link: "download-manager", name: "Download Manager", hint: "For Ubuntu, early preview" },
+  { link: "earbud-manager", name: "Earbud Manager", hint: "CMF Buds on Ubuntu" },
+];
 
 export function AboutPanel() {
   return (
@@ -111,6 +124,14 @@ export function AboutPanel() {
           Send an email
         </button>
       </div>
+      <p className="about-apps">
+        <span>Also by us:</span>
+        {OTHER_APPS.map(({ link, name, hint }) => (
+          <button key={link} className="link-button" data-tip={hint} onClick={() => openLink(link)}>
+            {name}
+          </button>
+        ))}
+      </p>
       <p>
         Released under the MIT License. Built with LibreOffice, pdf.js, pdf-lib, Tauri, React and
         other open-source projects.

@@ -50,12 +50,19 @@ import {
 } from "../editor/tools";
 import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
 import DictionaryPopup from "./DictionaryPopup";
+import DetailsDialog from "./DetailsDialog";
 import OrganizeView from "./OrganizeView";
+import OutlineList from "./OutlineList";
 import PageView from "./PageView";
 import type { PageSize, PageViewport } from "./PageView";
 import SearchBar from "./SearchBar";
-import { loadSystemFonts } from "../../lib/systemFonts";
+import { loadAnnotationFonts, loadSystemFonts } from "../../lib/systemFonts";
 
+import { loadOutline } from "../../lib/outline";
+import type { OutlineEntry, PdfTarget } from "../../lib/outline";
+import { runPdfOperation } from "../../lib/pdfOperationsClient";
+import { printPdf } from "../../lib/printPdf";
+import { readPosition, storePosition } from "../../lib/readingPositions";
 import type { SearchHit } from "../../lib/textSearch";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
@@ -65,7 +72,14 @@ import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
 import { pictureSize, readPicture } from "../../lib/insertPicture";
 import { logError } from "../../lib/log";
 import type { Equation } from "../../lib/math/equation";
-import { isDesktop, pickFilePaths, readAnyBrowserFile, readDocumentPath } from "../../lib/platform";
+import {
+  isDesktop,
+  pickFilePaths,
+  printPdfInSystem,
+  printsPdfs,
+  readAnyBrowserFile,
+  readDocumentPath,
+} from "../../lib/platform";
 import { useDocumentStore } from "../../store/documentStore";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import ViewerToolbar from "./ViewerToolbar";
@@ -122,6 +136,7 @@ export default function PdfViewer({ document }: PdfViewerProps) {
   return (
     <LoadedViewer
       pdf={state.pdf}
+      password={password}
       doc={document}
       actions={actions}
       mode={mode}
@@ -172,6 +187,7 @@ function PasswordPrompt({
 
 interface LoadedViewerProps {
   pdf: PDFDocumentProxy;
+  password: string | undefined;
   doc: PdfDocumentEntry;
   actions: ReturnType<typeof useDocumentActions>;
   mode: ViewerMode;
@@ -186,6 +202,7 @@ interface LoadedViewerProps {
 
 function LoadedViewer({
   pdf,
+  password,
   doc,
   actions,
   mode,
@@ -209,7 +226,7 @@ function LoadedViewer({
   const [rotation, setRotation] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [range, setRange] = useState({ first: 1, last: Math.min(pdf.numPages, 3) });
-  const [sidebar, setSidebar] = useState<"pages" | null>(() =>
+  const [sidebar, setSidebar] = useState<"pages" | "outline" | null>(() =>
     usePreferencesStore.getState().preferences.showThumbnails ? "pages" : null,
   );
   // "Open PDFs at: Fit to width" is applied once, when the first page's size is known.
@@ -226,6 +243,30 @@ function LoadedViewer({
   }, []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   const pendingScrollPage = useRef<number | null>(null);
+  /** The page this PDF was left at, until it has been scrolled to. */
+  const resumePage = useRef<number | null>(Math.min(pdf.numPages, readPosition(doc.id, doc.path)));
+  const keepPositions = usePreferencesStore((state) => state.preferences.rememberRecent);
+  useEffect(() => {
+    if (resumePage.current === null) storePosition(doc.id, doc.path, currentPage, keepPositions);
+  }, [currentPage, doc.id, doc.path, keepPositions]);
+
+  // The contents list is read when it is first shown, and again after the PDF changed.
+  const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
+  const showOutline = sidebar === "outline";
+  useEffect(() => {
+    if (!showOutline) return;
+    let cancelled = false;
+    loadOutline(pdf)
+      .catch((error: unknown) => {
+        logError("The contents list could not be read:", error);
+        return [];
+      })
+      .then((entries) => !cancelled && setOutline(entries));
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, showOutline]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   /** Book view and full screen fit the pages to the window until the user zooms. */
   const autoFit = useRef(false);
   const zoomBeforeFit = useRef<number | null>(null);
@@ -291,6 +332,10 @@ function LoadedViewer({
       if (cancelled) return;
       const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
       setBaseSize({ width: viewport.width, height: viewport.height });
+      if (resumePage.current !== null) {
+        pendingScrollPage.current = resumePage.current;
+        resumePage.current = null;
+      }
       if (fitOnOpen.current && scrollRef.current && !autoFit.current) {
         fitOnOpen.current = false;
         setZoom(fitWidthZoom(scrollRef.current.clientWidth, viewport.width));
@@ -354,6 +399,44 @@ function LoadedViewer({
     if (element && container) container.scrollTop = element.offsetTop - 16;
   }, []);
 
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  /** Where links and contents entries were followed from, most recent last. */
+  const [returns, setReturns] = useState<Array<{ page: number; offset: number }>>([]);
+  const goToTarget = useCallback(
+    async ({ page: pageNumber, point }: PdfTarget) => {
+      const container = scrollRef.current;
+      const from = currentPageRef.current;
+      const fromElement = pageElements.current.get(from);
+      if (!container || !fromElement) return;
+      const offset = (container.scrollTop - fromElement.offsetTop) / zoomRef.current;
+      if (pageNumber !== from) {
+        setReturns((list) => [...list.slice(-19), { page: from, offset }]);
+      }
+      const page = await pdf.getPage(pageNumber);
+      const element = pageElements.current.get(pageNumber);
+      if (!element) return;
+      const viewport = page.getViewport({
+        scale: zoomRef.current,
+        rotation: (page.rotate + rotation) % 360,
+      });
+      const y = point ? viewport.convertToViewportPoint(...point)[1] : 0;
+      // Some PDFs name a place outside the page.
+      const top = Math.max(0, Math.min(viewport.height, y));
+      container.scrollTop = element.offsetTop + top - 16;
+    },
+    [pdf, rotation],
+  );
+  const goBack = useCallback(() => {
+    const place = returns.at(-1);
+    const container = scrollRef.current;
+    const element = place && pageElements.current.get(place.page);
+    setReturns((list) => list.slice(0, -1));
+    if (element && container) {
+      container.scrollTop = element.offsetTop + place.offset * zoomRef.current;
+    }
+  }, [returns]);
+
   // Keep the current page in view when the zoom or rotation changes layout.
   const changeLayout = (update: () => void) => {
     autoFit.current = false;
@@ -377,8 +460,6 @@ function LoadedViewer({
     updateFromScroll();
   }, [zoom, rotation, baseSize, goToPage, updateFromScroll]);
 
-  const currentPageRef = useRef(currentPage);
-  currentPageRef.current = currentPage;
   const setZoomKeepingPage = useCallback(
     (next: number) => {
       if (Math.abs(next - zoomRef.current) < 0.005) {
@@ -425,7 +506,13 @@ function LoadedViewer({
 
   const zoomIn = () => changeLayout(() => setZoom((value) => stepZoom(value, 1)));
   const zoomOut = () => changeLayout(() => setZoom((value) => stepZoom(value, -1)));
-  const resetZoom = () => changeLayout(() => setZoom(1));
+  const zoomTo = (next: number) => changeLayout(() => setZoom(next));
+  const fitPage = () => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const size = { width: container.clientWidth, height: container.clientHeight };
+    zoomTo(fitViewZoom(size, baseSize, columns));
+  };
   const fitWidth = () =>
     changeLayout(() =>
       setZoom(
@@ -818,6 +905,52 @@ function LoadedViewer({
     };
   }, [editing, tool, toolStyles, updateAnnotations]);
 
+  /** The printing that is being prepared; null when there is none. */
+  const [printing, setPrinting] = useState<{ page: number; cancel: () => void } | null>(null);
+  const print = async () => {
+    if (printing || actions.busy) return;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    setPrinting({ page: 0, cancel });
+    await actions.runTask(async () => {
+      const { annotations } = doc;
+      // Marks that are not in the PDF yet are printed too.
+      const marked =
+        annotations.length > 0
+          ? await runPdfOperation(
+              "applyAnnotations",
+              doc.bytes,
+              annotations,
+              await loadAnnotationFonts(annotations),
+            )
+          : null;
+      if (printsPdfs()) {
+        await printPdfInSystem(marked ?? doc.bytes, password);
+        return;
+      }
+      await printPdf(marked ?? pdf, (page) => setPrinting({ page, cancel }), controller.signal);
+    });
+    setPrinting(null);
+  };
+  const printRef = useRef(print);
+  printRef.current = print;
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (viewerCovered()) return;
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        void printRef.current();
+      } else if (event.altKey && !mod && event.key === "ArrowLeft" && returns.length > 0) {
+        if ((event.target as HTMLElement | null)?.closest("input, textarea, select")) return;
+        event.preventDefault();
+        goBack();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [goBack, returns.length]);
+
   // Delete removes the selected item; Escape clears the selection.
   useEffect(() => {
     if (!editing) return;
@@ -978,16 +1111,13 @@ function LoadedViewer({
           onUndo={actions.undo}
           onRedo={actions.redo}
           onSave={() => void actions.saveAs()}
+          onPrint={() => void print()}
+          onDetails={() => setDetailsOpen(true)}
           pageNumber={currentPage}
           pageCount={pdf.numPages}
-          zoom={zoom}
           sidebarOpen={sidebar !== null}
           onToggleSidebar={() => setSidebar((value) => (value ? null : "pages"))}
           onGoToPage={goToPage}
-          onZoomIn={zoomIn}
-          onZoomOut={zoomOut}
-          onResetZoom={resetZoom}
-          onFitWidth={fitWidth}
           onRotate={rotate}
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((value) => !value)}
@@ -1050,19 +1180,39 @@ function LoadedViewer({
           <div className="viewer-body">
             {sidebar && !fullscreen && (
               <aside className="viewer-sidebar">
-                <div className="thumbnail-list">
-                  {pageNumbers.map((pageNumber) => (
-                    <Thumbnail
-                      key={pageNumber}
-                      pdf={pdf}
-                      pageNumber={pageNumber}
-                      rotation={rotation}
-                      aspectRatio={baseSize.width / baseSize.height}
-                      active={pageNumber === currentPage}
-                      onSelect={goToPage}
-                    />
+                <div className="segmented sidebar-tabs" role="radiogroup" aria-label="Sidebar">
+                  {(["pages", "outline"] as const).map((value) => (
+                    <button
+                      key={value}
+                      role="radio"
+                      aria-checked={sidebar === value}
+                      onClick={() => setSidebar(value)}
+                    >
+                      {value === "pages" ? "Pages" : "Contents"}
+                    </button>
                   ))}
                 </div>
+                {sidebar === "outline" ? (
+                  <OutlineList
+                    outline={outline}
+                    currentPage={currentPage}
+                    onSelect={(target) => void goToTarget(target)}
+                  />
+                ) : (
+                  <div className="thumbnail-list">
+                    {pageNumbers.map((pageNumber) => (
+                      <Thumbnail
+                        key={pageNumber}
+                        pdf={pdf}
+                        pageNumber={pageNumber}
+                        rotation={rotation}
+                        aspectRatio={baseSize.width / baseSize.height}
+                        active={pageNumber === currentPage}
+                        onSelect={goToPage}
+                      />
+                    ))}
+                  </div>
+                )}
               </aside>
             )}
 
@@ -1084,6 +1234,14 @@ function LoadedViewer({
               </button>
             )}
             <ViewDock
+              zoom={zoom}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onZoomTo={zoomTo}
+              onFitWidth={fitWidth}
+              onFitPage={fitPage}
+              returnPage={returns.at(-1)?.page ?? null}
+              onReturn={goBack}
               book={book}
               fullscreen={fullscreen}
               onToggleBook={() => onBookChange(!book)}
@@ -1103,11 +1261,24 @@ function LoadedViewer({
                   registerElement={registerElement}
                   renderOverlay={renderOverlay}
                   highlights={highlightsByPage.get(pageNumber) ?? null}
+                  onGoTo={editing ? undefined : goToTarget}
                 />
               ))}
             </div>
           </div>
         </>
+      )}
+      {detailsOpen && <DetailsDialog pdf={pdf} doc={doc} onClose={() => setDetailsOpen(false)} />}
+      {printing && (
+        <div className="modal-backdrop">
+          <div className="modal installing" role="alertdialog" aria-label="Preparing to print">
+            <h2>Preparing to print…</h2>
+            <p>{printing.page > 0 ? `Page ${printing.page} of ${pdf.numPages}` : "One moment…"}</p>
+            <button className="secondary-button" autoFocus onClick={printing.cancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
       <DictionaryPopup enabled={mode === "view" || (mode === "edit" && tool === "select")} />
     </section>

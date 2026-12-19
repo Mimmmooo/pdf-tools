@@ -1052,6 +1052,15 @@ footer {
   background: var(--iris-strong);
 }
 
+.insert-button.is-active {
+  box-shadow: 0 0 0 3px rgb(var(--iris-rgb) / 0.28);
+}
+
+.menu-item[aria-current] {
+  color: var(--iris-strong);
+  font-weight: 600;
+}
+
 .symbol-picker {
   position: relative;
 }
@@ -1332,7 +1341,13 @@ footer {
 }
 
 .ann-editor.is-textEdit {
-  background: #ffffff;
+  background: transparent;
+}
+
+/* As heavy as the letters of the page itself. */
+.ann-editor,
+.annotation-svg text {
+  -webkit-font-smoothing: auto;
 }
 
 /* ==========================================================================
@@ -3026,7 +3041,7 @@ footer {
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  opacity: 0.35;
+  opacity: 0;
   transition: opacity 400ms ease;
 }
 
@@ -3036,8 +3051,216 @@ footer {
   opacity: 1;
 }
 
-.is-reading .view-dock:not(.is-awake, :hover) {
-  opacity: 0;
+.view-dock .format-divider {
+  align-self: center;
+}
+
+.view-dock .dock-return {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.menu.zoom-menu {
+  min-width: 150px;
+}
+
+/* ---------- Contents list and links ---------- */
+
+.sidebar-tabs {
+  flex: none;
+  margin: 10px 12px 6px;
+}
+
+.sidebar-tabs button {
+  flex: 1;
+  padding: 5px 10px;
+}
+
+.outline-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 24px;
+}
+
+.outline-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outline-list ul ul {
+  padding-left: 12px;
+}
+
+.outline-row {
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--radius-s);
+}
+
+.outline-row:hover {
+  background: rgb(var(--iris-rgb) / 0.08);
+}
+
+.outline-row.is-active {
+  background: rgb(var(--iris-rgb) / 0.14);
+}
+
+.outline-fold,
+.outline-title {
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+}
+
+.outline-fold {
+  display: grid;
+  flex: none;
+  width: 20px;
+  height: 29px;
+  padding: 0;
+  place-items: center;
+}
+
+.outline-fold svg {
+  transition: transform 160ms ease;
+}
+
+.outline-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.outline-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px 8px 6px 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.outline-title > span:first-child {
+  flex: 1;
+}
+
+.outline-row.is-active .outline-title {
+  color: var(--iris-strong);
+  font-weight: 600;
+}
+
+.outline-page {
+  color: var(--ink-faint);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.outline-empty {
+  margin: 20px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  text-align: center;
+}
+
+.page-link {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.page-link:hover,
+.page-link:focus-visible {
+  background: rgb(var(--iris-rgb) / 0.16);
+}
+
+/* ---------- Document details ---------- */
+
+.modal.details-dialog {
+  width: min(480px, calc(100vw - 48px));
+}
+
+.details-list {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0 0;
+  font-size: 13.5px;
+}
+
+.details-list > div {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
+}
+
+.details-list dt {
+  color: var(--ink-soft);
+}
+
+.details-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ---------- Printing: only the sheets made by printPdf.ts ---------- */
+
+.print-sheets {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body > :not(.print-sheets) {
+    display: none !important;
+  }
+
+  .print-sheets {
+    display: block;
+  }
+
+  .print-sheets > div {
+    height: 100vh;
+    overflow: hidden;
+    break-inside: avoid;
+  }
+
+  .print-sheets > div:not(:last-child) {
+    break-after: page;
+  }
+
+  /* A little shorter than Letter and A4, so that a sheet never runs over to a second page. */
+  .print-sheets.is-any-paper > div {
+    height: auto;
+    aspect-ratio: 1 / 1.28;
+  }
+
+  .print-sheets img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }
 
 /* Two pages to a row, meeting in the middle. The gap is BOOK_GAP in zoom.ts. */
@@ -3884,6 +4107,14 @@ footer {
 .about-card .setting-text {
   flex: 1;
   min-width: 0;
+}
+
+.modal .about .about-apps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  font-size: 12.5px;
 }
 
 .about-email {

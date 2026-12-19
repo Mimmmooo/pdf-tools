@@ -3,6 +3,8 @@ import type { CSSProperties } from "react";
 import { Check, Monitor, Pencil, Plus } from "lucide-react";
 import { applyPreferences } from "../../hooks/useTheme";
 import { updateAppWindow } from "../../lib/appWindow";
+import { logError } from "../../lib/log";
+import { iconLocked, unlockIcon } from "../../lib/platform";
 import { MAX_THEME_NAME } from "../../lib/preferences";
 import {
   applyTheme,
@@ -27,6 +29,47 @@ function ThemePreview({ theme }: { theme: Theme }) {
       </span>
       <span className="theme-preview-button" />
     </span>
+  );
+}
+
+/** Shown on a Mac where the app may not change its icon in Finder until the user allows it. */
+function IconPermission() {
+  const [locked, setLocked] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    iconLocked().then(setLocked, (reason: unknown) =>
+      logError("Could not check the app icon:", reason),
+    );
+  }, []);
+  if (!locked) return null;
+
+  const allow = async () => {
+    setAsking(true);
+    setError("");
+    try {
+      await unlockIcon();
+      setLocked(await iconLocked());
+      applyPreferences();
+    } catch (reason) {
+      setError(String(reason));
+    }
+    setAsking(false);
+  };
+  return (
+    <div className="setting-row">
+      <span className="setting-text">
+        <strong>App icon</strong>
+        <span>
+          Now it takes the theme’s colours only while PDF Studio is open. Allow it once to keep them
+          in Finder, Launchpad and the Dock too.
+        </span>
+        {error && <span role="alert">{error}</span>}
+      </span>
+      <button className="secondary-button" disabled={asking} onClick={() => void allow()}>
+        Allow…
+      </button>
+    </div>
   );
 }
 
@@ -85,6 +128,7 @@ export default function ThemesPanel() {
         </span>
         {selected === SYSTEM_THEME && <Check size={16} />}
       </button>
+      <IconPermission />
 
       <h3>Light</h3>
       <div className="theme-grid">

@@ -9,18 +9,12 @@ import {
   PaintBucket,
   UnfoldVertical,
   ChevronUp,
-  Circle,
   Italic,
   Highlighter,
-  Minus,
   MousePointer2,
-  MoveUpRight,
   PenLine,
-  Square,
-  StickyNote,
   Strikethrough,
   TextCursorInput,
-  Type,
   Underline,
 } from "lucide-react";
 import {
@@ -42,19 +36,14 @@ import { fontLabel } from "../../lib/documentFonts";
 import { detectFont } from "../../lib/annotations";
 import { ensureWebFont, useSystemFontFamilies } from "../../lib/systemFonts";
 
+/** Tools for what is on the page already. New things come from the Insert menu. */
 const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
   { tool: "select", label: "Select and move", icon: MousePointer2 },
   { tool: "editText", label: "Edit existing text", icon: TextCursorInput },
-  { tool: "text", label: "Add text", icon: Type },
   { tool: "highlight", label: "Highlight", icon: Highlighter },
   { tool: "underline", label: "Underline", icon: Underline },
   { tool: "strikeout", label: "Strikethrough", icon: Strikethrough },
   { tool: "pen", label: "Pen", icon: PenLine },
-  { tool: "rectangle", label: "Rectangle", icon: Square },
-  { tool: "ellipse", label: "Ellipse", icon: Circle },
-  { tool: "line", label: "Line", icon: Minus },
-  { tool: "arrow", label: "Arrow", icon: MoveUpRight },
-  { tool: "note", label: "Sticky note", icon: StickyNote },
 ];
 
 interface EditToolbarProps {
@@ -378,7 +367,12 @@ export default function EditToolbar({
 
   return (
     <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
-      <InsertMenu onPicture={onInsertPicture} onEquation={onInsertEquation} onTool={onToolChange} />
+      <InsertMenu
+        tool={tool}
+        onPicture={onInsertPicture}
+        onEquation={onInsertEquation}
+        onTool={onToolChange}
+      />
       <div className="toolbar-group edit-tools">
         {TOOLS.map(({ tool: value, label, icon: Icon }) => (
           <button

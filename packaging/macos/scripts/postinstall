@@ -1,0 +1,7 @@
+#!/bin/bash
+# Let administrators give the app an icon in the colours of their theme. It still belongs to the
+# system, so it cannot be deleted or replaced by accident (see ALLOW_ICON in app_icon.rs).
+app="${3%/}/Applications/PDF Studio.app"
+/bin/chmod +a "group:admin allow add_file,writeattr,writeextattr" "$app"
+/bin/chmod +a "group:admin allow delete,file_inherit,only_inherit" "$app"
+exit 0

@@ -16,6 +16,7 @@ export interface PdfFontObject {
   isType3Font?: boolean;
   vertical?: boolean;
   toFontChar?: ArrayLike<number | undefined>;
+  widths?: ArrayLike<number | undefined>;
   toUnicode?: { _map?: ArrayLike<string | number | undefined> };
 }
 
@@ -52,7 +53,7 @@ async function load(font: PdfFontObject): Promise<string | null> {
   if (!font.data || font.missingFile || font.isType3Font || font.vertical) return null;
   if (!font.toFontChar || !font.toUnicode?._map) return null;
   try {
-    const bytes = withUnicodeMap(font.data, font.toUnicode._map, font.toFontChar);
+    const bytes = withUnicodeMap(font.data, font.toUnicode._map, font.toFontChar, font.widths);
     if (!bytes) return null;
     const face = `${PREFIX}${fonts.size + 1}`;
     // No weight or style: the file is already the bold or italic one.

@@ -19,6 +19,21 @@ export function measureText(text: string, fontSize: number, format: Measurable):
   return measureContext.measureText(text).width + spacing;
 }
 
+/** How far the first baseline lies below the top of a text field, in points. */
+export function baselineDepth(
+  fontSize: number,
+  format: Measurable & Pick<TextFormat, "lineHeight">,
+): number {
+  const line = fontSize * format.lineHeight;
+  // Sets the font of the measuring canvas. Large, as some browsers round these to whole pixels.
+  const size = 100;
+  measureText("x", size, format);
+  const metrics = measureContext?.measureText("x");
+  if (!metrics?.fontBoundingBoxAscent) return (line + fontSize * 0.7) / 2;
+  const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } = metrics;
+  return line / 2 + ((above - below) / 2) * (fontSize / size);
+}
+
 export function textWidth(text: string, fontSize: number, format: Measurable): number {
   return Math.max(0, ...textLines(text).map((line) => measureText(line, fontSize, format)));
 }

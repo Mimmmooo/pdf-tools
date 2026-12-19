@@ -90,9 +90,9 @@ export function textChanges(
     "letterSpacing",
   ] as const) {
     if (change[key] === undefined) continue;
-    // Replaced text always keeps a cover; "no fill" there means white.
+    // Replaced text always keeps a cover; "no fill" there means the page as it is.
     if (key === "background" && annotation.kind === "textEdit") {
-      next.background = change.background ?? "#ffffff";
+      next.background = change.background ?? annotation.pageColor ?? "#ffffff";
     } else {
       (next as Record<string, unknown>)[key] = change[key];
     }

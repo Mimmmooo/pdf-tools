@@ -12,7 +12,7 @@ Tauri 2 (Rust) with React 18, TypeScript, Vite and Tailwind. PDFs are rendered w
 src/
   App.tsx, main.tsx        App shell and entry point
   components/              React UI
-    viewer/                Page view, toolbar, thumbnails, search, Organize pages
+    viewer/                Page view, toolbar, thumbnails, contents, links, search, Organize pages
     editor/                Edit mode: annotation layer, tools, text formatting
     convert/, create/      The Convert and Create screens
   hooks/                   React hooks (opening files, document actions, theme…)
@@ -64,6 +64,14 @@ The files are committed. To make them again from newer sources, follow the steps
 ## Opening PDFs from the system
 
 `bundle.fileAssociations` in `tauri.conf.json` tells macOS and Linux that the app opens PDFs. On Windows `src-tauri/windows/installer-hooks.nsh` registers it instead, because Tauri's own association would take over `.pdf` without asking. `src-tauri/src/opened.rs` collects the files (command line, a second start, Finder) until the page takes them with `take_opened_pdfs`.
+
+## The app icon
+
+The page draws the icon in the theme's colours and `src-tauri/src/app_icon.rs` shows it. On a Mac `setApplicationIconImage` only lasts while the app runs, so the app also gives its own bundle a custom icon (`NSWorkspace.setIcon`), as Finder's Get Info window does. The installer makes `root` the owner of the app; `ALLOW_ICON` adds the two rights that this needs and no others. They are given by `packaging/macos/scripts/postinstall`, by every update installed from inside 0.14 or newer, and by **Themes → Allow…** after an update from an older version.
+
+## Printing
+
+Macs print the PDF itself with PDFKit (`src-tauri/src/print.rs`). On Windows and Linux `src/lib/printPdf.ts` draws the pages as pictures into `.print-sheets`, which the `@media print` rules in `styles.css` show instead of the app, and opens the system's print window.
 
 ## The document converter
 

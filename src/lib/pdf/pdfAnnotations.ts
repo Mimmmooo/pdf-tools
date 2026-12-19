@@ -10,11 +10,14 @@ import {
   PDFString,
   StandardFonts,
   beginText,
+  clip,
   concatTransformationMatrix,
   drawObject,
+  endPath,
   endText,
   popGraphicsState,
   pushGraphicsState,
+  rectangle,
   rgb,
   setCharacterSpacing,
   setFillingRgbColor,
@@ -37,6 +40,7 @@ import {
   NOTE_SIZE,
   normalizeBox,
   padBox,
+  savedCover,
   textFormat,
   textLines,
   unionBoxes,
@@ -225,7 +229,10 @@ export class FontCache {
     const bundled = (family: string) =>
       this.file(fontFileKey(family, format.bold, format.italic), true);
     const own = await this.forFormat(format, shaped);
-    const lacksLetters = [...text].some((char) => !/\s/.test(char) && !fontHas(own, char));
+    // A font from a PDF may lack even the space, which would then be drawn as an empty box.
+    const lacksLetters = [...text].some(
+      (char) => (char === " " || !/\s/.test(char)) && !fontHas(own, char),
+    );
     return [
       own,
       // A font taken from the PDF holds only the letters used in it; its full look-alike (or the
@@ -583,7 +590,7 @@ function isolateContent(doc: PDFDocument, page: PDFPage) {
 }
 
 /** The cover picture of a text edit embedded in the document, or null when it has none. */
-async function coverPicture(page: PDFPage, dataUrl: string | undefined) {
+async function embedCover(page: PDFPage, dataUrl: string | undefined) {
   if (!dataUrl?.startsWith("data:image/png;base64,")) return null;
   try {
     return await page.doc.embedPng(dataUrl);
@@ -659,16 +666,27 @@ function shapedPageOperators(shaped: Shaped): PDFOperator[] {
   return raised ? [...operators, rise(0)] : operators;
 }
 
-/** Hide the original text under a box in the page's own colours. */
+/** Hide the original text with the page as it is behind it. */
 async function drawCover(page: PDFPage, annotation: TextEditAnnotation) {
-  const format = textFormat(annotation);
   const [x1, y1, x2, y2] = annotation.cover;
-  const cover = await coverPicture(page, annotation.coverImage);
+  const { background, image, parts } = savedCover(annotation);
+  const cover = await embedCover(page, image);
   if (cover) {
-    // The page behind the old text with the letters painted out (gradients, pictures).
+    // The page behind the old text, drawn only where its letters stood.
+    page.pushOperators(pushGraphicsState());
+    if (parts?.length) {
+      page.pushOperators(
+        ...parts.map(([left, bottom, right, top]) =>
+          rectangle(left, bottom, right - left, top - bottom),
+        ),
+        clip(),
+        endPath(),
+      );
+    }
     page.drawImage(cover, { x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
+    page.pushOperators(popGraphicsState());
   } else {
-    const [br, bg, bb] = hexToRgb(format.background ?? "#ffffff");
+    const [br, bg, bb] = hexToRgb(background);
     page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
   }
 }
@@ -811,8 +829,8 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
 /**
  * Write annotations into the PDF. Highlights, shapes, ink, text boxes and notes become standard
  * PDF annotations (with appearances, so every viewer shows them and other editors can change
- * them). Text edits are drawn into the page content: a box in the page's background colour over the
- * old text and the new text on top. The old text is covered, not removed, so it can still be selected or extracted.
+ * them). Text edits are drawn into the page content: the page as it is behind the
+ * old text, and the new text on top. The old text is covered, not removed, so it can still be selected or extracted.
  */
 export async function applyAnnotations(
   bytes: Uint8Array,

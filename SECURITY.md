@@ -21,13 +21,17 @@ version of PDF Studio. You will get an answer as soon as possible.
   do not match.
 - The Mac installer gives the app to the system account, so deleting or replacing it needs an
   administrator's password. The app itself runs as you, without special rights; it asks macOS for
-  your password only to install an update, and once to remove the separate uninstaller of versions
-  up to 0.12.
+  your password only to install an update, once to remove the separate uninstaller of versions
+  up to 0.12, and once if you allow it to change its icon after updating from a version before
+  0.14. Administrators can add an icon file to the app, but not change or remove its contents.
 - The Windows installer works for your user only and needs no administrator. On Ubuntu the `.deb`
   belongs to the system, which asks for your password to install an update.
-- Links in the app open a fixed list of addresses (this project, its authors, their e-mail).
-- The list of recent files (names and folders) is kept on your computer only. You can clear it
-  or turn it off in Preferences.
+- The app's own links open a fixed list of addresses (this project, its authors, their other
+  projects and their e-mail). A link in a PDF opens only when you click it, and only if it is a
+  web page (`http`, `https`) or an e-mail address; never a file or another app.
+- The list of recent files (names and folders), and the page you left each PDF at, are kept on
+  your computer only. You can clear them
+  or turn this off in Preferences.
 - Files are only read when you open them and only written where you choose to save.
   Saving writes a temporary file first and then replaces the target, so a crash cannot leave a
   half-written PDF.

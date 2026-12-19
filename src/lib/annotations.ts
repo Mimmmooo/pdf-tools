@@ -127,10 +127,16 @@ export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   font: FontFamily;
   text: string;
   /**
-   * A picture of the page behind the old text with the letters painted out, as a PNG data URL.
-   * Used instead of a flat colour when the text sits on a gradient or picture (slides).
+   * A picture of the page in `cover` without the old letters, as a PNG data URL. Used instead of
+   * a flat colour when anything else is there: a picture, table lines, another line of text.
    */
   coverImage?: string;
+  /** Where the old letters stood: only there is `coverImage` drawn. Left out: everywhere. */
+  coverParts?: Box[];
+  /** The page's own colour behind the text. Another `background` is a fill the user chose. */
+  pageColor?: string;
+  /** What covers the old letters in the saved page, when its highlights are drawn over that. */
+  savedCover?: { background: string; image?: string; parts?: Box[] };
   /** Width of the original text in points, and the original text, so new text can be fitted. */
   fitWidth?: number;
   originalText?: string;
@@ -145,6 +151,28 @@ export type Annotation =
   | TextEditAnnotation
   | ImageAnnotation
   | EquationAnnotation;
+
+/** Whether the user gave replaced text a fill, instead of leaving the page as it is behind it. */
+const isFilled = ({ background, pageColor }: TextEditAnnotation) =>
+  pageColor !== undefined && background !== undefined && background !== pageColor;
+
+/** The picture that hides the old text on screen, or null when a plain colour does. */
+export function coverPicture(
+  annotation: TextEditAnnotation,
+): { image: string; parts?: Box[] } | null {
+  const { coverImage: image, coverParts: parts } = annotation;
+  return image && !isFilled(annotation) ? { image, parts } : null;
+}
+
+/** What hides the old text in the saved page: a picture, or a plain colour. */
+export function savedCover(annotation: TextEditAnnotation): {
+  background: string;
+  image?: string;
+  parts?: Box[];
+} {
+  if (annotation.savedCover && !isFilled(annotation)) return annotation.savedCover;
+  return { background: annotation.background ?? "#ffffff", ...coverPicture(annotation) };
+}
 
 /** The formatting of added or replaced text, with defaults for missing fields. */
 export function textFormat(annotation: TextAnnotation | TextEditAnnotation): TextFormat {

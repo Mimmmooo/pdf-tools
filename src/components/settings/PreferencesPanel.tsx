@@ -99,7 +99,7 @@ export default function PreferencesPanel({ onUninstall }: { onUninstall: () => v
           <h3>Privacy</h3>
           <SettingRow
             title="Remember recent files"
-            hint="Lists them on the start screen. Turning this off clears the list."
+            hint="Lists them on the start screen and opens each PDF at the page you left. Turning this off forgets both."
           >
             <Toggle
               checked={preferences.rememberRecent}
