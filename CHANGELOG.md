@@ -4,6 +4,19 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.13.0 (2026-12-19)
+
+- **Dictionary:** select a word or phrase in a PDF and click the small button above it to see what
+  it means. **BN** and **EN** switch between Bangla and English. It knows English and Bangla words,
+  their forms, and phrases, and works without internet.
+- PDF Studio is now a PDF app for your system: it is listed under **Open with** and can be chosen as
+  the default app for PDFs. A PDF opened this way gets a tab in the window that is already open.
+- PDF to pictures is one **Images** choice now, with PNG, JPG, WebP, TIFF, BMP and GIF. The
+  automatic format picks JPG for photos and scans, and PNG for text and drawings.
+- When converting a PDF, choose **All** pages, or **Custom** to type the page numbers.
+- Mac: the separate **Uninstall PDF Studio** app is gone. To remove PDF Studio, move it to the
+  Trash. The old uninstaller is removed after the update; your Mac may ask for your password once.
+
 ## 0.12.0 (2026-12-19)
 
 - **Insert** in Edit mode: pictures, equations, text boxes, notes and shapes, placed in the middle

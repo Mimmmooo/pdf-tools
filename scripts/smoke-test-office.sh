@@ -33,10 +33,8 @@ case "$platform" in
   macos-*)
     package="$(find "$bundle" -name '*.pkg' | head -n 1)"
     pkgutil --expand-full "$package" "$work/pkg"
-    for part in "app.pkg/Payload/Applications/PDF Studio.app/Contents/MacOS/pdf-studio" \
-      "app.pkg/Payload/Applications/Uninstall PDF Studio.app/Contents/MacOS/applet"; do
-      if [[ ! -x "$work/pkg/$part" ]]; then echo "The installer does not contain $part." >&2; exit 1; fi
-    done
+    part="app.pkg/Payload/Applications/PDF Studio.app/Contents/MacOS/pdf-studio"
+    if [[ ! -x "$work/pkg/$part" ]]; then echo "The installer does not contain $part." >&2; exit 1; fi
     # The same place as office.rs looks in (SHARED_CONVERTER).
     soffice="$work/pkg/converter.pkg/Payload/Library/Application Support/PDF Studio/converter/LibreOffice.app/Contents/MacOS/soffice"
     if [[ ! -x "$soffice" ]]; then soffice=""; fi

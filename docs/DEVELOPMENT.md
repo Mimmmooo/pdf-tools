@@ -23,6 +23,7 @@ src/
     ocr/                   Reading the text of scanned pages (Tesseract, in Web Workers)
     math/                  Equations: LaTeX to the outlines that are drawn and saved
     create/                The "Write a document" HTML
+    dictionary/            Looking up selected text: word forms, phrases, reading the files
     annotations.ts         Edit-mode annotation model and geometry
     textSearch.ts          Search index, matches and highlight boxes
     pageColors.ts          Background/text colour sampling for replaced text
@@ -30,9 +31,10 @@ src/
   workers/                 Web Worker that runs PDF operations off the main thread
 public/ocr/                Bangla and English data for reading scanned pages (tessdata_fast)
 src-tauri/                 Rust: file access, atomic saves, LibreOffice conversions
+src-tauri/dictionary/      The built-in dictionary (made by scripts/build-dictionary.py)
 tests/                     Vitest unit tests
 scripts/                   Release, LibreOffice and install scripts
-packaging/macos/           Mac installer pages and options, and the uninstaller
+packaging/macos/           Mac installer pages and options
 docs/                      User manual, these notes and screenshots
 ```
 
@@ -52,6 +54,16 @@ In the browser-only mode, Office conversions and writing documents to PDF are un
 ## Reading scanned pages
 
 `needsRecognition` in `src/lib/ocr/ocr.ts` decides from a page's text, fonts and drawings whether its letters are only pictures or shapes. Those pages are drawn at 250 dpi and read with Tesseract, first with the Bangla data alone and, where the result is doubtful, again with Bangla and English. Everything is loaded from the app itself; the content security policy allows WebAssembly for it.
+
+## The dictionary
+
+`src-tauri/dictionary` holds an English and a Bangla word list as gzip blocks with an index. Looking up a word reads only its block (`src-tauri/src/dictionary.rs`, `src/lib/dictionary/entries.ts`), so the size of the dictionary does not slow the app down. `lookup.ts` tries the whole selection first, then its base forms, and otherwise takes it apart into phrases and words.
+
+The files are committed. To make them again from newer sources, follow the steps at the top of `scripts/build-dictionary.py`; the downloads and the translations stay outside the repository. `wordKey` in `wordForms.ts` and `word_key` in the script must stay the same.
+
+## Opening PDFs from the system
+
+`bundle.fileAssociations` in `tauri.conf.json` tells macOS and Linux that the app opens PDFs. On Windows `src-tauri/windows/installer-hooks.nsh` registers it instead, because Tauri's own association would take over `.pdf` without asking. `src-tauri/src/opened.rs` collects the files (command line, a second start, Finder) until the page takes them with `take_opened_pdfs`.
 
 ## The document converter
 
@@ -76,7 +88,7 @@ scripts/install-local.sh            # build and install everything on this Mac
 scripts/install-local.sh --choose   # build, then open the installer to pick the options
 ```
 
-`scripts/make-pkg.sh` makes the `.pkg` from `packaging/macos`: a required part (the app and **Uninstall PDF Studio**) and an optional one (LibreOffice). Everything is owned by `root`, which is why macOS asks for a password before the app can be deleted; `updates.rs` keeps it that way when it installs an update. `packaging/macos/uninstall.applescript` is both the uninstaller app and what **Preferences → Uninstall…** runs.
+`scripts/make-pkg.sh` makes the `.pkg` from `packaging/macos`: a required part (the app) and an optional one (LibreOffice). Everything is owned by `root`, which is why macOS asks for a password before the app can be deleted; `updates.rs` keeps it that way when it installs an update. Versions up to 0.12 also installed **Uninstall PDF Studio**; the installer (`packaging/macos/scripts/preinstall`), an update from inside the app and the first start of a newer version (`uninstall.rs`) remove it.
 
 ## The Windows and Linux packages
 

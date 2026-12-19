@@ -1,17 +1,15 @@
 import type { LucideIcon } from "lucide-react";
 import {
   FileCode2,
-  FileImage,
   FileSpreadsheet,
   FileText,
   Files,
   FileType2,
   Hash,
-  Image,
   Images,
   Presentation,
 } from "lucide-react";
-import type { FromPdfFormat } from "../../lib/convert/formats";
+import type { FromPdfFormat, PageImageFormat } from "../../lib/convert/formats";
 import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
 
 /** The kinds of files that become a PDF. */
@@ -38,9 +36,11 @@ export interface ToPdfTool {
   };
 }
 
-/** A format a PDF can become. */
+/** What a PDF can become: a document format, or pictures in a format chosen below the tiles. */
+export type FromPdfId = Exclude<FromPdfFormat, PageImageFormat> | "images";
+
 export interface FromPdfTarget {
-  id: FromPdfFormat;
+  id: FromPdfId;
   /** Shown on its tile. */
   label: string;
   /** File type, under the label. */
@@ -138,20 +138,12 @@ export const FROM_PDF_TARGETS: FromPdfTarget[] = [
     description: "One slide for every page.",
   },
   {
-    id: "png",
-    label: "PNG images",
-    extension: ".png",
-    icon: FileImage,
-    title: "PDF to PNG",
-    description: "Every page as a sharp picture.",
-  },
-  {
-    id: "jpg",
-    label: "JPG images",
-    extension: ".jpg",
-    icon: Image,
-    title: "PDF to JPG",
-    description: "Every page as a smaller picture.",
+    id: "images",
+    label: "Images",
+    extension: ".png .jpg …",
+    icon: Images,
+    title: "PDF to images",
+    description: "Every page as a picture.",
   },
   {
     id: "txt",
@@ -180,8 +172,14 @@ export const FROM_PDF_TARGETS: FromPdfTarget[] = [
 ];
 
 /** Formats that need LibreOffice, or the basic conversion. */
-export const OFFICE_FORMATS: ReadonlySet<FromPdfFormat> = new Set<FromPdfFormat>([
-  "docx",
-  "odt",
-  "pptx",
-]);
+export const OFFICE_FORMATS: ReadonlySet<FromPdfId> = new Set<FromPdfId>(["docx", "odt", "pptx"]);
+
+/** Names of the picture formats, with when to choose them. */
+export const IMAGE_FORMATS: Record<PageImageFormat, { label: string; hint: string }> = {
+  png: { label: "PNG", hint: "Perfectly sharp. Best for text and drawings." },
+  jpg: { label: "JPG", hint: "Small files. Best for photos and scans." },
+  webp: { label: "WebP", hint: "Sharp and small, for web pages." },
+  tiff: { label: "TIFF", hint: "Full quality, for printing and archives." },
+  bmp: { label: "BMP", hint: "Not compressed, for old programs. Large files." },
+  gif: { label: "GIF", hint: "256 colours. Best for simple drawings." },
+};

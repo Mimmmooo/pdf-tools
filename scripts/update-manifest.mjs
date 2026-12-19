@@ -37,7 +37,7 @@ const SYSTEMS = {
       [/_x64\.app\.tar\.gz$/, ["darwin-x86_64"]],
     ],
     required: ["darwin-aarch64", "darwin-x86_64"],
-    help: "open `aarch64.pkg` (Apple Silicon, M1 and newer) or `x64.pkg` (Intel) and follow the steps. macOS blocks it the first time, because it is not signed with an Apple certificate yet: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Untick the document converter to install only the app. To remove the app, open **Uninstall PDF Studio** in Applications.",
+    help: "open `aarch64.pkg` (Apple Silicon, M1 and newer) or `x64.pkg` (Intel) and follow the steps. macOS blocks it the first time, because it is not signed with an Apple certificate yet: open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. Untick the document converter to install only the app. To remove the app, move it to the Trash.",
   },
   Windows: {
     target: "windows",

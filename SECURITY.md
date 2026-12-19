@@ -21,7 +21,8 @@ version of PDF Studio. You will get an answer as soon as possible.
   do not match.
 - The Mac installer gives the app to the system account, so deleting or replacing it needs an
   administrator's password. The app itself runs as you, without special rights; it asks macOS for
-  your password only to install an update or to uninstall.
+  your password only to install an update, and once to remove the separate uninstaller of versions
+  up to 0.12.
 - The Windows installer works for your user only and needs no administrator. On Ubuntu the `.deb`
   belongs to the system, which asks for your password to install an update.
 - Links in the app open a fixed list of addresses (this project, its authors, their e-mail).

@@ -1,10 +1,14 @@
 #!/bin/bash
 # Remove an older PDF Studio first, so nothing of it is left inside the new one (versions up to
 # 0.7 had LibreOffice inside the app). Settings are kept in the user's Library.
+# The separate uninstaller of versions up to 0.12 goes too.
 set -eu
-app="${3%/}/Applications/PDF Studio.app"
-if [[ -d "$app" ]]; then
+remove() {
+  local app="${3%/}/Applications/$1.app" id
+  [[ -d "$app" ]] || return 0
   id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)"
-  if [[ "$id" == "com.pdfstudio.desktop" ]]; then /bin/rm -rf "$app"; fi
-fi
+  if [[ "$id" == "$2" ]]; then /bin/rm -rf "$app"; fi
+}
+remove "PDF Studio" com.pdfstudio.desktop "$3"
+remove "Uninstall PDF Studio" com.pdfstudio.uninstaller "$3"
 exit 0

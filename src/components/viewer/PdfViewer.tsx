@@ -49,6 +49,7 @@ import {
   textChanges,
 } from "../editor/tools";
 import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
+import DictionaryPopup from "./DictionaryPopup";
 import OrganizeView from "./OrganizeView";
 import PageView from "./PageView";
 import type { PageSize, PageViewport } from "./PageView";
@@ -1108,6 +1109,7 @@ function LoadedViewer({
           </div>
         </>
       )}
+      <DictionaryPopup enabled={mode === "view" || (mode === "edit" && tool === "select")} />
     </section>
   );
 }

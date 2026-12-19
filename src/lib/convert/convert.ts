@@ -116,7 +116,11 @@ export async function convertFromPdf(
         },
       ];
     case "png":
-    case "jpg": {
+    case "jpg":
+    case "webp":
+    case "tiff":
+    case "bmp":
+    case "gif": {
       const images = await renderPagesToImages(bytes, format, options.dpi, (done, total) =>
         progress(`Rendering page ${done} of ${total}…`),
       );

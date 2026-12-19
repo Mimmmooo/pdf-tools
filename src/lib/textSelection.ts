@@ -3,7 +3,9 @@
  * Element boxes are skipped (Range.getClientRects would also return the boxes of whole
  * elements, including the text layer itself).
  */
-export function selectedTextRects(selection: Selection): DOMRect[] {
+export function selectedTextRects(
+  selection: Pick<Selection, "rangeCount" | "getRangeAt">,
+): DOMRect[] {
   const rects: DOMRect[] = [];
   for (let index = 0; index < selection.rangeCount; index += 1) {
     const range = selection.getRangeAt(index);

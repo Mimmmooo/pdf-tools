@@ -131,11 +131,8 @@ export async function readBrowserFile(file: File): Promise<OpenedFile> {
   return { name: file.name, path: null, bytes };
 }
 
-/** PDF paths the app was launched with ("Open with", file associations). */
-export async function getLaunchPdfPaths(): Promise<string[]> {
-  if (!isDesktop()) return [];
-  return invoke<string[]>("launch_pdf_paths");
-}
+/** PDF paths the system asked the app to open ("Open with", double-click), each given once. */
+export const takeOpenedPdfs = (): Promise<string[]> => invoke("take_opened_pdfs");
 
 /** The path with the first extension added, unless it already ends in one of them. */
 export function withExtension(path: string, extensions: string[]): string {

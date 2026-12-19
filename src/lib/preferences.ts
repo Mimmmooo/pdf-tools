@@ -4,6 +4,8 @@ import type { Theme } from "./theme";
 /** What happens when a new version is out. */
 export type UpdateMode = "off" | "notify" | "download" | "install";
 export type UpdateFrequency = "launch" | "daily" | "weekly";
+/** Language the dictionary shows meanings in. */
+export type DictionaryLanguage = "bn" | "en";
 export type DefaultZoom = "actual" | "fit-width";
 
 export interface Preferences {
@@ -16,6 +18,7 @@ export interface Preferences {
   defaultZoom: DefaultZoom;
   showThumbnails: boolean;
   rememberRecent: boolean;
+  dictionaryLanguage: DictionaryLanguage;
   updateMode: UpdateMode;
   updateFrequency: UpdateFrequency;
   /** Version the user chose not to be told about again. */
@@ -39,6 +42,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   defaultZoom: "actual",
   showThumbnails: true,
   rememberRecent: true,
+  dictionaryLanguage: "bn",
   updateMode: "notify",
   updateFrequency: "daily",
   skippedVersion: null,
@@ -101,6 +105,7 @@ export function parsePreferences(saved: string | null, legacyTheme: string | nul
     defaultZoom: oneOf(raw.defaultZoom, ["actual", "fit-width"], defaults.defaultZoom),
     showThumbnails: flag(raw.showThumbnails, defaults.showThumbnails),
     rememberRecent: flag(raw.rememberRecent, defaults.rememberRecent),
+    dictionaryLanguage: oneOf(raw.dictionaryLanguage, ["bn", "en"], defaults.dictionaryLanguage),
     updateMode: oneOf(
       raw.updateMode,
       ["off", "notify", "download", "install"],

@@ -1,11 +1,13 @@
 mod app_icon;
 mod converter;
+mod dictionary;
 mod files;
 mod fonts;
 #[cfg(target_os = "linux")]
 mod launcher;
 mod links;
 mod office;
+mod opened;
 mod system;
 mod title_bar;
 mod uninstall;
@@ -246,15 +248,6 @@ async fn office_convert(app: tauri::AppHandle, request: Request<'_>) -> Result<R
     .map_err(|error| error.to_string())?
 }
 
-/// PDF paths passed on the command line (for "Open with" and file associations).
-#[tauri::command]
-fn launch_pdf_paths() -> Vec<String> {
-    std::env::args()
-        .skip(1)
-        .filter(|argument| files::has_pdf_extension(PathBuf::from(argument).as_path()))
-        .collect()
-}
-
 /// Menu id of the app's own Quit item (see `app_menu`).
 const QUIT_MENU_ID: &str = "quit";
 
@@ -355,18 +348,36 @@ pub fn run() {
         })])
         .build();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Must be the first plugin. Opening a PDF while the app is running adds it to that window;
+    // macOS does this by itself.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(
+        |app, arguments, folder| {
+            let arguments = arguments.into_iter().skip(1);
+            opened::open(app, opened::pdf_arguments(arguments, Path::new(&folder)));
+            opened::show_window(app);
+        },
+    ));
+    builder
         .plugin(log_plugin)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::AvailableUpdate::default())
         .manage(converter::Installation::default())
-        .setup(|_app| {
-            if let Ok(resources) = _app.path().resource_dir() {
+        .manage(opened::OpenedPdfs::default())
+        .setup(|app| {
+            if let Ok(resources) = app.path().resource_dir() {
                 fonts::set_bundled_dir(resources.join("fonts"));
             }
+            let folder = std::env::current_dir().unwrap_or_default();
+            let arguments = std::env::args().skip(1);
+            opened::open(app.handle(), opened::pdf_arguments(arguments, &folder));
             #[cfg(target_os = "macos")]
-            _app.set_menu(app_menu(_app.handle())?)?;
+            {
+                app.set_menu(app_menu(app.handle())?)?;
+                uninstall::remove_old_uninstaller(app.handle());
+            }
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -384,7 +395,8 @@ pub fn run() {
             read_document,
             write_file,
             file_exists,
-            launch_pdf_paths,
+            opened::take_opened_pdfs,
+            dictionary::read_dictionary,
             converter_status,
             install_converter,
             cancel_converter_install,
@@ -404,10 +416,12 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running PDF Studio")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                // A download must not go on after the app has quit.
-                app.state::<converter::Installation>().cancel();
-            }
+        .run(|app, event| match event {
+            // A download must not go on after the app has quit.
+            tauri::RunEvent::Exit => app.state::<converter::Installation>().cancel(),
+            // A PDF opened from the Finder, also when that starts the app.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => opened::open(app, opened::pdf_urls(&urls)),
+            _ => {}
         });
 }
