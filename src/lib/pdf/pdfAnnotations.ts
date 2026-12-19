@@ -225,11 +225,12 @@ export class FontCache {
     const bundled = (family: string) =>
       this.file(fontFileKey(family, format.bold, format.italic), true);
     const own = await this.forFormat(format, shaped);
+    const lacksLetters = [...text].some((char) => !/\s/.test(char) && !fontHas(own, char));
     return [
       own,
       // A font taken from the PDF holds only the letters used in it; its full look-alike (or the
-      // standard font) has the rest.
-      ...(format.fontFace
+      // standard font) has the rest. It is only put into the file when it is needed.
+      ...(format.fontFace && lacksLetters
         ? [await this.forFormat({ ...format, fontFace: format.fallbackFace ?? null }, shaped)]
         : []),
       BENGALI.test(text) ? await bundled(bengaliFamily(format.font)) : null,

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { cssFontStack, fontFileKey, textFormat } from "../src/lib/annotations";
@@ -78,13 +78,13 @@ describe("installed fonts", () => {
   });
 });
 
-/** A TrueType font that ships with macOS, when the tests run on a Mac. */
-const ARIAL = "/System/Library/Fonts/Supplemental/Arial.ttf";
+/** One of the app's own fonts, so these tests run the same on every system. */
+const ARIMO = new URL("../src-tauri/fonts/Arimo/Arimo-Regular.ttf", import.meta.url);
 
-describe.skipIf(!existsSync(ARIAL))("saving with an installed font", () => {
+describe("saving with an installed font", () => {
   const files = () => ({
-    [fontFileKey("Arial", false, false)]: {
-      bytes: new Uint8Array(readFileSync(ARIAL)),
+    [fontFileKey("Arimo", false, false)]: {
+      bytes: new Uint8Array(readFileSync(ARIMO)),
       subset: true,
     },
   });
@@ -116,7 +116,7 @@ describe.skipIf(!existsSync(ARIAL))("saving with an installed font", () => {
       fontSize: 14,
       text: "Hello",
       width: 40,
-      fontFace: "Arial",
+      fontFace: "Arimo",
     };
     const edit: TextEditAnnotation = {
       id: "e",
@@ -128,13 +128,43 @@ describe.skipIf(!existsSync(ARIAL))("saving with an installed font", () => {
       baseline: 100,
       fontSize: 12,
       font: "sans",
-      fontFace: "Arial",
+      fontFace: "Arimo",
       text: "Replaced",
     };
-    expect(textFormat(box).fontFace).toBe("Arial");
+    expect(textFormat(box).fontFace).toBe("Arimo");
     const names = await fontNames(await applyAnnotations(await blank(), [box, edit], files()));
-    expect(names.some((name) => /\+?Arial/.test(name))).toBe(true);
+    expect(names.some((name) => /Arimo/.test(name))).toBe(true);
     expect(names).not.toContain("Helvetica");
+  });
+
+  it("adds another font only for letters the chosen one lacks", async () => {
+    const box: TextAnnotation = {
+      id: "t",
+      page: 1,
+      kind: "text",
+      color: "#111111",
+      x: 40,
+      y: 250,
+      fontSize: 14,
+      text: "Two\nlines",
+      width: 40,
+      fontFace: "Chosen",
+    };
+    const math = new URL(
+      "../src-tauri/fonts/NotoSansMath/NotoSansMath-Regular.ttf",
+      import.meta.url,
+    );
+    const only = (url: URL) => ({
+      [fontFileKey("Chosen", false, false)]: {
+        bytes: new Uint8Array(readFileSync(url)),
+        subset: true,
+      },
+    });
+    const complete = await fontNames(await applyAnnotations(await blank(), [box], only(ARIMO)));
+    expect(complete).not.toContain("Helvetica");
+    const accented = { ...box, text: "Café" };
+    const lacking = await fontNames(await applyAnnotations(await blank(), [accented], only(math)));
+    expect(lacking).toContain("Helvetica");
   });
 
   it("falls back to the standard font when the file is missing", async () => {
