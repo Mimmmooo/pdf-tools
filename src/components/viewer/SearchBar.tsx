@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import { readTextContent } from "../../lib/convert/pdfExport";
+import { OCR_PAGES_AT_ONCE } from "../../lib/ocr/ocr";
 import { pictureSearchItems, readPictureText } from "../../lib/ocr/pictureText";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
 import { logError } from "../../lib/log";
@@ -179,6 +180,15 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
         if (picturesRead.current.has(pageNumber)) continue;
         setPictures({ done: pageNumber, total: pdf.numPages });
         try {
+          // The next pages are read at the same time, as far as the engines go.
+          for (let ahead = 1; ahead < OCR_PAGES_AT_ONCE; ahead += 1) {
+            const next = pageNumber + ahead;
+            if (next > pdf.numPages || picturesRead.current.has(next)) continue;
+            void pdf
+              .getPage(next)
+              .then((later) => readPictureText(later, wanted.signal))
+              .catch(() => undefined);
+          }
           const page = await pdf.getPage(pageNumber);
           const read = await readPictureText(page, wanted.signal);
           if (cancelled || !read) return;

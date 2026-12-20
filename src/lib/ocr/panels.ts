@@ -137,12 +137,14 @@ function surfaces({ data, width }: Pixels, columns: number, rows: number) {
     if (!surface) continue;
     const from = pixel(at);
     const [x, y] = [(at % columns) * STEP, ((at / columns) | 0) * STEP];
-    const off = Math.max(
-      ...surface.color.map((shade, channel) =>
-        Math.abs(data[from + channel] - shadeAt(shade, x, y)),
-      ),
-    );
-    if (off > PLAIN) surface.spread += 1;
+    const [red, green, blue] = surface.color;
+    if (
+      Math.abs(data[from] - shadeAt(red, x, y)) > PLAIN ||
+      Math.abs(data[from + 1] - shadeAt(green, x, y)) > PLAIN ||
+      Math.abs(data[from + 2] - shadeAt(blue, x, y)) > PLAIN
+    ) {
+      surface.spread += 1;
+    }
   }
   return { parent, large: [...large.values()] };
 }

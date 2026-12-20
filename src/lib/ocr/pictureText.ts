@@ -199,6 +199,9 @@ export async function readPictureText(
 ): Promise<PictureText | null> {
   const known = finished.get(page);
   if (known) return known;
+  // Asked for again while it is being read: it takes no place of its own.
+  const already = reading.get(page);
+  if (already) return already;
   if (active >= OCR_PAGES_AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
   else active += 1;
   try {

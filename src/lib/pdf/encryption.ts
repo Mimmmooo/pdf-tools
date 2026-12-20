@@ -5,16 +5,24 @@
  */
 export function isEncryptedPdf(bytes: Uint8Array): boolean {
   // The /Encrypt entry is in the trailer, or in the dictionary of a cross-reference stream,
-  // both near the end of the file and never compressed. Updated files have more than one.
+  // never compressed: near the end of the file, and near its start in files made for the web.
+  // Updated files have more than one.
   const tail = bytes.subarray(Math.max(0, bytes.length - 64 * 1024));
-  if (hasEncryptEntry(tail)) return true;
-  return tail.length < bytes.length && hasEncryptEntry(bytes);
+  if (hasEncryptEntry(tail) || hasEncryptEntry(bytes.subarray(0, 1024 * 1024))) return true;
+  return bytes.length > tail.length + 1024 * 1024 && hasEncryptEntry(bytes);
 }
 
+const NAME = Array.from("/Encrypt", (letter) => letter.charCodeAt(0));
+const AFTER = /^\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/;
+
+/** Finds the entry byte by byte: a whole large file as one string would take seconds. */
 function hasEncryptEntry(bytes: Uint8Array): boolean {
-  let text = "";
-  for (let index = 0; index < bytes.length; index += 8192) {
-    text += String.fromCharCode(...bytes.subarray(index, index + 8192));
+  // The "E" is looked for with the browser's own fast search; the rest is checked by hand.
+  for (let at = bytes.indexOf(0x45, 1); at >= 1; at = bytes.indexOf(0x45, at + 1)) {
+    const start = at - 1;
+    if (NAME.some((code, index) => bytes[start + index] !== code)) continue;
+    const text = String.fromCharCode(...bytes.subarray(start, start + 40));
+    if (AFTER.test(text)) return true;
   }
-  return /\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(text);
+  return false;
 }

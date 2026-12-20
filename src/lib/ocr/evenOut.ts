@@ -130,27 +130,34 @@ export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
   const background = backgroundOf(pixels, panels);
   const inks = new Float32Array(width * height);
   const { columns, rows, colors } = background;
-  for (let y = 0; y < height; y += 1) {
-    const down = Math.max(0, Math.min(rows - 1, (y + 0.5) / TILE - 0.5));
-    const top = Math.floor(down);
-    const below = Math.min(rows - 1, top + 1);
-    const v = down - top;
+  // Where each column and row of pixels lies between the middles of two squares.
+  const lefts = new Int32Array(width);
+  const rights = new Int32Array(width);
+  const us = new Float64Array(width);
+  for (let x = 0; x < width; x += 1) [lefts[x], rights[x], us[x]] = between(x, columns);
+  // The background along each row of squares, between their middles, worked out once.
+  const across = new Float64Array(rows * width * 3);
+  for (let row = 0; row < rows; row += 1) {
     for (let x = 0; x < width; x += 1) {
-      const across = Math.max(0, Math.min(columns - 1, (x + 0.5) / TILE - 0.5));
-      const left = Math.floor(across);
-      const right = Math.min(columns - 1, left + 1);
-      const u = across - left;
+      const [left, right, u] = [lefts[x], rights[x], us[x]];
+      for (let channel = 0; channel < 3; channel += 1) {
+        across[(row * width + x) * 3 + channel] =
+          colors[(row * columns + left) * 3 + channel] * (1 - u) +
+          colors[(row * columns + right) * 3 + channel] * u;
+      }
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    const [top, below, v] = between(y, rows);
+    for (let x = 0; x < width; x += 1) {
       const at = (y * width + x) * 4;
       const panel = panels.colors[panelAt(panels, x, y)];
       let ink = 0;
       for (let channel = 0; channel < 3; channel += 1) {
-        const one = colors[(top * columns + left) * 3 + channel];
-        const two = colors[(top * columns + right) * 3 + channel];
-        const three = colors[(below * columns + left) * 3 + channel];
-        const four = colors[(below * columns + right) * 3 + channel];
         const behind = panel
           ? shadeAt(panel[channel], x, y)
-          : (one * (1 - u) + two * u) * (1 - v) + (three * (1 - u) + four * u) * v;
+          : across[(top * width + x) * 3 + channel] * (1 - v) +
+            across[(below * width + x) * 3 + channel] * v;
         // In the shade, letters differ less from the paper too.
         const most = Math.max(behind, 255 - behind);
         ink = Math.max(ink, Math.abs(data[at + channel] - behind) / most);
@@ -159,13 +166,17 @@ export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
     }
   }
   const gains = gainsOf(inks, width, height);
+  const gained = new Float64Array(rows * width);
+  for (let row = 0; row < rows; row += 1) {
+    for (let x = 0; x < width; x += 1) {
+      gained[row * width + x] =
+        gains[row * columns + lefts[x]] * (1 - us[x]) + gains[row * columns + rights[x]] * us[x];
+    }
+  }
   for (let y = 0; y < height; y += 1) {
     const [top, below, v] = between(y, rows);
     for (let x = 0; x < width; x += 1) {
-      const [left, right, u] = between(x, columns);
-      const gain =
-        (gains[top * columns + left] * (1 - u) + gains[top * columns + right] * u) * (1 - v) +
-        (gains[below * columns + left] * (1 - u) + gains[below * columns + right] * u) * v;
+      const gain = gained[top * width + x] * (1 - v) + gained[below * width + x] * v;
       // What is left of shadows must not be made darker along with the letters.
       const ink = Math.max(0, inks[y * width + x] - DIRT) * gain;
       const at = (y * width + x) * 4;

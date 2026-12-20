@@ -4,6 +4,17 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.20.0 (2026-12-21)
+
+- **Scans you have opened before are ready at once.** What was read from their pictures is kept on
+  this computer, so selecting, copying and searching the text of a scanned book opened again
+  takes a second or two instead of ten or more per page.
+- **Searching a scanned PDF is about twice as fast:** several pages are read at the same time.
+- **The window no longer stutters while scans are read.** The pictures are made ready to be read
+  in the background, and scrolling through a scanned book stays smooth.
+- **Large PDFs open faster.** A 94 MB textbook shows its first page in under 1.5 seconds instead of
+  over 4.5.
+
 ## 0.19.0 (2026-12-21)
 
 - **English text and numbers in pictures are read even more exactly.** A second reading engine

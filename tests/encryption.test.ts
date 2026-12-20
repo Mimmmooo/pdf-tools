@@ -23,6 +23,15 @@ describe("encrypted PDFs", () => {
     expect(isEncryptedPdf(file)).toBe(true);
   });
 
+  it("finds it in the middle of a large file, also across the edge of two chunks", () => {
+    const entry = bytes("trailer << /Encrypt 3 0 R >>");
+    for (const at of [3 * 1024 * 1024, 4 * 1024 * 1024 - 10]) {
+      const file = new Uint8Array(9 * 1024 * 1024);
+      file.set(entry, at);
+      expect(isEncryptedPdf(file)).toBe(true);
+    }
+  });
+
   it("does not take ordinary PDFs for encrypted ones", async () => {
     const document = await PDFDocument.create();
     document.addPage();
