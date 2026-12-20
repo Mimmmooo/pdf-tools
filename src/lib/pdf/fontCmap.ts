@@ -155,6 +155,32 @@ function blankGlyph(tables: Table[], width: number | undefined): number | undefi
 }
 
 /**
+ * The glyph that pdf.js shows for letters the font lacks: a copy of the empty box (glyph 0), which
+ * it adds at the end of the font. Its character map points every missing letter there.
+ */
+function missingGlyph(tables: Table[]): number | undefined {
+  const find = (tag: string) => tables.find((table) => table.tag === tag)?.data;
+  const [maxp, head, loca, glyf] = ["maxp", "head", "loca", "glyf"].map(find);
+  if (!maxp) return undefined;
+  const last = view(maxp).getUint16(4) - 1;
+  if (last < 1) return undefined;
+  // Fonts with PostScript outlines always get the copy.
+  if (!glyf || !loca || !head) return last;
+  const places = view(loca);
+  const start = (glyph: number) =>
+    view(head).getUint16(50) ? places.getUint32(glyph * 4) : places.getUint16(glyph * 2) * 2;
+  if ((last + 2) * (view(head).getUint16(50) ? 4 : 2) > loca.length) return undefined;
+  const box = glyf.subarray(start(0), start(1));
+  const copy = glyf.subarray(start(last), start(last + 1));
+  const length = Math.min(box.length, copy.length);
+  // They may differ in padding at the end.
+  return Math.abs(box.length - copy.length) < 4 &&
+    box.subarray(0, length).every((byte, index) => byte === copy[index])
+    ? last
+    : undefined;
+}
+
+/**
  * The font file with a character map made from what the PDF says about its letters: `toUnicode`
  * and `toFontChar` give, for every code used in the PDF, its text and its code in the file.
  * Null when no letter can be mapped. `widths` are the widths of those codes, for the space: pdf.js
@@ -170,6 +196,7 @@ export function withUnicodeMap(
   const cmap = tables.find((table) => table.tag === "cmap");
   if (!cmap) return null;
   const glyphs = readCmap(cmap.data);
+  const missing = missingGlyph(tables);
   const mapped = new Map<number, number>();
   let spaceWidth: number | undefined;
   for (const key of Object.keys(toUnicode)) {
@@ -183,7 +210,8 @@ export function withUnicodeMap(
     // Without a code in the file, a space is not the letter that happens to have its number.
     if (letter === 0x20 && toFontChar[code] === undefined) continue;
     const glyph = glyphs.get(toFontChar[code] ?? code);
-    if (glyph && letter >= 0x20 && !mapped.has(letter)) mapped.set(letter, glyph);
+    if (glyph && glyph !== missing && letter >= 0x20 && !mapped.has(letter))
+      mapped.set(letter, glyph);
   }
   if (mapped.size === 0) return null;
   if (!mapped.has(0x20)) {

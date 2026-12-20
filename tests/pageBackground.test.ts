@@ -7,7 +7,7 @@ import { applyAnnotations } from "../src/lib/pdf/pdfAnnotations";
 import { textChanges } from "../src/components/editor/tools";
 
 vi.mock("../src/lib/pdfjs", () => ({ pdfjsLib: {} }));
-const { changedParts, lineOfLetter, paintOutLetters, withCopies, withoutGlyphs } =
+const { changedParts, hasLineOver, lineOfLetter, paintOutLetters, withCopies, withoutGlyphs } =
   await import("../src/lib/pageBackground");
 
 const PNG =
@@ -100,6 +100,16 @@ describe("the page behind edited text", () => {
     const shadow = line("Title", 10.5, 30, 99.5);
     const other = line("Title", 60, 30);
     expect(withCopies(own, [own, shadow, other])).toEqual([own, shadow]);
+  });
+
+  it("knows old text that an edit was written over", () => {
+    const old = line("Old words", 10, 60);
+    const beside = line("Beside", 75, 30);
+    const edited = line("New", 10, 20);
+    const lines = [old, beside, edited];
+    expect(hasLineOver(old, lines)).toBe(true);
+    expect(hasLineOver(beside, lines)).toBe(false);
+    expect(hasLineOver(edited, lines)).toBe(false);
   });
 
   it("finds the places of the letters", () => {

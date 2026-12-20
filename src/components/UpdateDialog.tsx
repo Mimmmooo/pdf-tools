@@ -54,7 +54,7 @@ export default function UpdateDialog({ onInstall }: { onInstall: () => void }) {
                 </Dialog.Title>
                 <p>
                   {ready
-                    ? "PDF Studio will restart. You’ll be asked about unsaved changes first."
+                    ? "PDF Studio will restart. You’ll be asked about changes you haven’t exported first."
                     : `You have version ${__APP_VERSION__}.`}
                 </p>
               </div>

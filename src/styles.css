@@ -915,6 +915,7 @@ footer {
 }
 
 .annotation-layer.tool-pen,
+.annotation-layer.tool-eraser,
 .annotation-layer.tool-rectangle,
 .annotation-layer.tool-ellipse,
 .annotation-layer.tool-line,
@@ -926,6 +927,12 @@ footer {
 .annotation-layer.tool-text,
 .annotation-layer.tool-editText {
   cursor: text;
+}
+
+.ann-eraser {
+  fill: rgb(255 255 255 / 0.5);
+  stroke: #444a66;
+  stroke-width: 1;
 }
 
 .annotation-svg {
@@ -3542,6 +3549,63 @@ footer {
   height: 1px;
   margin: 5px 8px;
   background: var(--mist-strong);
+}
+
+/* ---------- Edit history ---------- */
+
+.menu.history-menu {
+  width: min(360px, calc(100vw - 24px));
+}
+
+.history-title {
+  padding: 6px 10px 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.history-title span {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.history-steps {
+  max-height: min(380px, 60vh);
+  overflow-y: auto;
+}
+
+.history-steps .menu-item svg {
+  flex: none;
+  visibility: hidden;
+}
+
+.history-steps .menu-item[aria-current] svg {
+  color: var(--iris-strong);
+  visibility: visible;
+}
+
+.history-steps .is-undone .history-label {
+  color: var(--ink-faint);
+}
+
+.history-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-steps time {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.modal.unsaved-dialog {
+  width: min(500px, 100%);
 }
 
 /* ---------- Settings ---------- */

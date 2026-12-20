@@ -10,8 +10,8 @@ import type { Segment } from "./ruledTables";
 
 /** What a page really draws, from its drawing operations. */
 export interface DrawnText {
-  /** Where each space character stands. */
-  spaces: Array<[x: number, y: number]>;
+  /** Where each space character stands, and where it ends. */
+  spaces: Array<[x: number, y: number, end: number]>;
   /** Start, end and baseline of each piece of text. */
   runs: Array<[from: number, to: number, y: number]>;
 }
@@ -99,14 +99,16 @@ export function drawnText(
           if (typeof glyph === "number") {
             x -= (glyph / 1000) * state.size * state.scale;
           } else if (glyph) {
-            if (glyph.unicode === " " || glyph.unicode === "\u00a0") {
-              spaces.push(apply(multiply(state.ctm, text), x, 0));
-            }
+            const start = x;
             x +=
               (((glyph.width ?? 0) / 1000) * state.size +
                 state.charSpacing +
                 (glyph.isSpace ? state.wordSpacing : 0)) *
               state.scale;
+            if (glyph.unicode === " " || glyph.unicode === "\u00a0") {
+              const matrix = multiply(state.ctm, text);
+              spaces.push([...apply(matrix, start, 0), apply(matrix, x, 0)[0]]);
+            }
           }
         }
         const matrix = multiply(state.ctm, text);

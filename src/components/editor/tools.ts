@@ -6,6 +6,7 @@ import type {
   TextFormatting,
 } from "../../lib/annotations";
 import { textFormat } from "../../lib/annotations";
+import type { EraserMode } from "../../lib/eraser";
 import { isDocumentFont } from "../../lib/documentFonts";
 
 export type EditTool =
@@ -16,6 +17,7 @@ export type EditTool =
   | "underline"
   | "strikeout"
   | "pen"
+  | "eraser"
   | "rectangle"
   | "ellipse"
   | "line"
@@ -42,6 +44,8 @@ export interface ToolStyle {
   lineHeight: number;
   /** Extra space between letters, in points. */
   letterSpacing: number;
+  /** The eraser takes away whole lines, or only the part it moves over. */
+  eraser?: EraserMode;
 }
 
 /** Tools whose text can be formatted from the toolbar. */
@@ -155,6 +159,7 @@ export const DEFAULT_TOOL_STYLES: Record<EditTool, ToolStyle> = {
   underline: { color: "#1f6feb", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
   strikeout: { color: "#e5484d", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
   pen: { color: "#e5484d", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
+  eraser: { color: "#111111", width: 10, eraser: "part", fontSize: 14, ...TEXT_DEFAULTS },
   rectangle: { color: "#1f6feb", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
   ellipse: { color: "#1f6feb", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
   line: { color: "#111111", width: 2, fontSize: 14, ...TEXT_DEFAULTS },
@@ -176,6 +181,8 @@ export const SWATCHES = [
 /** Paper colours for sticky notes (soft enough to read dark text on). */
 export const NOTE_COLORS = ["#ffd84d", "#ffb871", "#ff9ec2", "#97e3a5", "#93cbff", "#cdb4ff"];
 export const STROKE_WIDTHS = [1, 2, 3, 5, 8];
+/** Widths of the eraser, in points. */
+export const ERASER_SIZES = [5, 10, 20, 40];
 export const FONT_SIZES = [
   6, 7, 8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 54, 60,
   66, 72, 80, 96,
@@ -213,6 +220,7 @@ export const TOOL_HINTS: Record<EditTool, string> = {
   underline: "Select text on the page to underline it.",
   strikeout: "Select text on the page to strike it out.",
   pen: "Draw freehand with the mouse, pen or trackpad.",
+  eraser: "Drag over pen drawings to erase them.",
   rectangle: "Drag to draw a rectangle.",
   ellipse: "Drag to draw an ellipse.",
   line: "Drag to draw a line.",

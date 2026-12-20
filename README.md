@@ -93,7 +93,7 @@ For the AppImage, run `chmod +x PDF.Studio_*.AppImage` once, then open the file.
 
 1. **Open a PDF.** Drop it onto the window, or click **Open PDF**.
 2. **Change it.** Use **Edit** to mark it up, or **Organize pages** to rearrange it.
-3. **Save it.** Press Ctrl + S (⌘ S on a Mac) and choose where. Your original stays as it is unless you replace it.
+3. **Export it.** Press Ctrl + S (⌘ S on a Mac) and choose where. Until then your changes are kept in the app, even if it crashes. Your original stays as it is unless you replace it.
 
 **Converting Word, PowerPoint or Excel?** This uses LibreOffice, which is free. The full Mac installation includes it. Otherwise, open **Convert**, choose the conversion, then click **Get LibreOffice**. You only do this once.
 

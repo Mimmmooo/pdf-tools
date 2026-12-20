@@ -114,6 +114,8 @@ export function NoteEditor({
   }, [value]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Ctrl/Cmd+S saves the document, with this note.
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") return;
     event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();

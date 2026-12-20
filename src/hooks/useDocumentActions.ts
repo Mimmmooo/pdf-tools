@@ -4,7 +4,7 @@ import type { Annotation } from "../lib/annotations";
 import { logError } from "../lib/log";
 import { runPdfOperation } from "../lib/pdfOperationsClient";
 import { saveBytes } from "../lib/platform";
-import { saveDocumentAs } from "../lib/saveDocument";
+import { exportDocument } from "../lib/exportDocument";
 import { useDocumentStore } from "../store/documentStore";
 import type { PdfDocumentEntry } from "../store/documentStore";
 import { loadAnnotationFonts } from "../lib/systemFonts";
@@ -13,12 +13,25 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The PDF with its pending annotations written in. */
+const writtenBytes = async ({ bytes, annotations, flattened }: PdfDocumentEntry) =>
+  annotations.length > 0 && !flattened
+    ? runPdfOperation(
+        "applyAnnotations",
+        bytes,
+        annotations,
+        await loadAnnotationFonts(annotations),
+      )
+    : (flattened ?? bytes);
+
 /** Editing, undo/redo and saving for one document, plus their keyboard shortcuts. */
 export function useDocumentActions(doc: PdfDocumentEntry) {
   const applyEdit = useDocumentStore((state) => state.applyEdit);
+  const flatten = useDocumentStore((state) => state.flatten);
   const setAnnotations = useDocumentStore((state) => state.setAnnotations);
   const undo = useDocumentStore((state) => state.undo);
   const redo = useDocumentStore((state) => state.redo);
+  const jumpTo = useDocumentStore((state) => state.jumpTo);
   const setBusy = useDocumentStore((state) => state.setBusy);
   const setError = useDocumentStore((state) => state.setError);
   const busy = useDocumentStore((state) => state.busy);
@@ -46,31 +59,23 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
    * into the PDF are written first, so page operations keep them on the right pages.
    */
   const edit = useCallback(
-    async (editFn: (bytes: Uint8Array) => Promise<Uint8Array>) => {
-      const { annotations } = doc;
-      const result = await runTask(async () =>
-        editFn(
-          annotations.length > 0
-            ? await runPdfOperation(
-                "applyAnnotations",
-                doc.bytes,
-                annotations,
-                await loadAnnotationFonts(annotations),
-              )
-            : doc.bytes,
-        ),
-      );
-      if (result) applyEdit(doc.id, result);
+    async (label: string, editFn: (bytes: Uint8Array) => Promise<Uint8Array>) => {
+      const result = await runTask(async () => editFn(await writtenBytes(doc)));
+      if (result) applyEdit(doc.id, result, label);
       return result !== undefined;
     },
     [applyEdit, doc, runTask],
   );
 
-  /** Write the pending annotations into the PDF (undoable). */
+  /** Write the pending annotations into a copy of the PDF, for "Organize pages" to show. */
   const flattenAnnotations = useCallback(async () => {
-    if (doc.annotations.length === 0) return true;
-    return edit(async (bytes) => bytes);
-  }, [doc.annotations.length, edit]);
+    // Typing that a click has just finished is not in `doc` yet.
+    const current = useDocumentStore.getState().documents.find((entry) => entry.id === doc.id);
+    if (!current || current.flattened || current.annotations.length === 0) return true;
+    const result = await runTask(() => writtenBytes(current));
+    if (result) flatten(doc.id, result);
+    return result !== undefined;
+  }, [doc.id, flatten, runTask]);
 
   const updateAnnotations = useCallback(
     (update: (annotations: Annotation[]) => Annotation[]) => {
@@ -87,7 +92,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
     [runTask],
   );
 
-  const saveAs = useCallback(() => saveDocumentAs(doc.id), [doc.id]);
+  const exportPdf = useCallback(() => exportDocument(doc.id), [doc.id]);
 
   const canUndo = doc.history.length > 0;
   const canRedo = doc.future.length > 0;
@@ -97,8 +102,10 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
       if (viewerCovered()) return;
       if (!(event.ctrlKey || event.metaKey) || busy) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea")) return;
       const key = event.key.toLowerCase();
+      // Exporting also works while typing on a page; that text is exported too.
+      const exporting = key === "s" && target?.closest(".annotation-layer");
+      if (target?.closest("input, textarea") && !exporting) return;
       if (key === "z" && !event.shiftKey && canUndo) {
         event.preventDefault();
         undo(doc.id);
@@ -107,12 +114,12 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
         redo(doc.id);
       } else if (key === "s") {
         event.preventDefault();
-        void saveAs();
+        void exportPdf();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, canRedo, canUndo, doc.id, redo, saveAs, undo]);
+  }, [busy, canRedo, canUndo, doc.id, redo, exportPdf, undo]);
 
   return {
     busy,
@@ -120,11 +127,12 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
     flattenAnnotations,
     updateAnnotations,
     exportBytes,
-    saveAs,
+    exportPdf,
     canUndo,
     canRedo,
     undo: () => undo(doc.id),
     redo: () => redo(doc.id),
+    jumpTo: (index: number) => jumpTo(doc.id, index),
     runTask,
   };
 }

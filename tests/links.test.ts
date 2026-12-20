@@ -11,9 +11,7 @@ describe("links", () => {
   });
 
   it("in a PDF only lead to web pages and e-mail", () => {
-    expect(webAddress("https://example.com/a b?q=ক")).toBe(
-      "https://example.com/a%20b?q=%E0%A6%95",
-    );
+    expect(webAddress("https://example.com/a b?q=ক")).toBe("https://example.com/a%20b?q=%E0%A6%95");
     expect(webAddress("mailto:someone@example.com")).toBe("mailto:someone@example.com");
     for (const address of ["file:///etc/passwd", "javascript:alert(1)", "-a Calculator", ""]) {
       expect(webAddress(address)).toBeNull();

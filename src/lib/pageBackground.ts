@@ -26,6 +26,8 @@ export interface PageLine {
   width: number;
   baseline: number;
   fontSize: number;
+  /** The pieces the line came in, when there are several. */
+  pieces?: PageLine[];
 }
 
 /** How to hide letters: a picture of the page without them, shown only where they stood. */
@@ -44,6 +46,10 @@ export interface PageCover extends Backdrop {
   text: string;
   /** The letters are part of a picture, so what the PDF says about their colour is not it. */
   painted: boolean;
+  /** Nothing can be seen of the line, such as old text under an edit that was saved. */
+  hidden: boolean;
+  /** Some of the line's pieces can be seen and others not: they are lines of their own. */
+  partlyHidden: boolean;
   /** The same without the PDF's own highlights and comments, which are drawn over saved pages. */
   saved?: Backdrop;
 }
@@ -90,7 +96,10 @@ export function withoutGlyphs<G extends PageGlyph>(
   });
 }
 
-/** The line a letter that starts at `point` belongs to: the nearest start before it. */
+/**
+ * The line a letter that starts at `point` belongs to: the nearest start before it. Of lines that
+ * start in the same place it is the last one drawn, as edits are written over the old text.
+ */
 export function lineOfLetter<L extends PageLine>(
   [x, y]: readonly [number, number],
   lines: readonly L[],
@@ -101,7 +110,7 @@ export function lineOfLetter<L extends PageLine>(
     const along = line.fontSize * 0.02;
     if (Math.abs(y - line.baseline) > line.fontSize * (bangla ? 0.4 : 0.2)) continue;
     if (x < line.x - along || x > line.x + line.width + (bangla ? along : 0)) continue;
-    if (!owner || line.x > owner.x) owner = line;
+    if (!owner || line.x > owner.x - along) owner = line;
   }
   return owner;
 }
@@ -117,6 +126,37 @@ export function withCopies<L extends PageLine>(line: L, lines: readonly L[]): L[
       Math.abs(other.baseline - line.baseline) < near,
   );
   return [line, ...copies];
+}
+
+/** Whether a line that was drawn later stands in the place of this one. */
+export function hasLineOver<L extends PageLine>(line: L, lines: readonly L[]): boolean {
+  const near = line.fontSize * 0.2;
+  return lines
+    .slice(lines.indexOf(line) + 1)
+    .some(
+      (other) =>
+        Math.abs(other.baseline - line.baseline) < near &&
+        Math.min(other.x + other.width, line.x + line.width) - Math.max(other.x, line.x) > near,
+    );
+}
+
+/**
+ * Whether a piece of a line cannot be seen, such as one under an earlier edit. `seen` are the
+ * places where letters go when the whole line is left out.
+ */
+export function hasUnseenPiece<L extends PageLine>(
+  line: L,
+  lines: readonly L[],
+  seen: readonly Box[],
+): boolean {
+  const order = lines.indexOf(line);
+  return (line.pieces ?? []).some(({ x, width, baseline }) => {
+    // Letters reach a little over their neighbours, so only the middle of a piece counts.
+    if (seen.some((part) => part[0] < x + width * 0.75 && part[2] > x + width * 0.25)) return false;
+    // Letters that count as those of older text below stay in the picture: they are not covered.
+    const owner = lineOfLetter([x, baseline], lines);
+    return !owner || lines.indexOf(owner) >= order;
+  });
 }
 
 const differs = (one: Pixels, other: Pixels, index: number, limit: number) =>
@@ -495,6 +535,8 @@ export async function coverForLine<L extends PageLine>(
       cover: toPage(whole),
       text: sampleTextColors(cropped(shown.before, lineBox)).text,
       painted: shown.painted,
+      hidden: shown.painted && (shown.parts.length === 0 || hasLineOver(line, lines)),
+      partlyHidden: !shown.painted && hasUnseenPiece(line, lines, shown.parts.map(toPage)),
     };
     if (await hasNotesOver(page, result.cover)) result.saved = backdrop(await draw(false));
     return result;

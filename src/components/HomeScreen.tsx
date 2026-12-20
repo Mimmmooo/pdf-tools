@@ -1,8 +1,12 @@
 import { useState } from "react";
 import type { DragEvent } from "react";
-import { ArrowRightLeft, FilePlus2, FileText, FolderOpen, X } from "lucide-react";
+import { ArrowRightLeft, FilePen, FilePlus2, FileText, FolderOpen, X } from "lucide-react";
+import { stepTime } from "../lib/editHistory";
 import { describeRecent } from "../lib/recentFiles";
+import { deleteWork, openWork } from "../lib/work/keeper";
+import { useDocumentStore } from "../store/documentStore";
 import { usePreferencesStore } from "../store/preferencesStore";
+import { useWorkStore } from "../store/workStore";
 
 interface HomeScreenProps {
   busy: boolean;
@@ -40,6 +44,51 @@ function RecentFiles({ busy, onOpen }: { busy: boolean; onOpen: (path: string) =
             </li>
           );
         })}
+      </ul>
+    </section>
+  );
+}
+
+/** Closed PDFs with changes that are in no file yet. */
+function UnfinishedWork({ busy }: { busy: boolean }) {
+  const works = useWorkStore((state) => state.works);
+  const documents = useDocumentStore((state) => state.documents);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const unfinished = works.filter(
+    (work) => work.dirty && !documents.some((doc) => doc.id === work.id),
+  );
+  if (unfinished.length === 0) return null;
+  return (
+    <section className="recent" aria-label="Not exported yet">
+      <h2>Not exported yet</h2>
+      <ul>
+        {unfinished.map((work) => (
+          <li key={work.id}>
+            <button className="recent-open" disabled={busy} onClick={() => void openWork(work)}>
+              <FilePen size={16} />
+              <span className="recent-name">{work.name}</span>
+              <span className="recent-folder">{stepTime(work.changed)}</span>
+            </button>
+            {confirming === work.id ? (
+              <button
+                className="link-button danger"
+                autoFocus
+                onBlur={() => setConfirming(null)}
+                onClick={() => deleteWork(work.id)}
+              >
+                Delete changes
+              </button>
+            ) : (
+              <button
+                className="recent-remove"
+                aria-label={`Delete the changes to ${work.name}`}
+                onClick={() => setConfirming(work.id)}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -112,6 +161,7 @@ export default function HomeScreen({
           <ArrowRightLeft size={17} /> Convert files
         </button>
       </div>
+      <UnfinishedWork busy={busy} />
       <RecentFiles busy={busy} onOpen={onOpenRecent} />
     </section>
   );

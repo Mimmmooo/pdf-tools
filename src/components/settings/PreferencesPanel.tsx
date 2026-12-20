@@ -3,6 +3,9 @@ import { currentSystem } from "../../lib/changelog";
 import { logError } from "../../lib/log";
 import { canUninstall, isDesktop } from "../../lib/platform";
 import { formatMegabytes } from "../../lib/updates";
+import { deleteFinishedWorks, finishedWorks } from "../../lib/work/keeper";
+import { useDocumentStore } from "../../store/documentStore";
+import { useWorkStore } from "../../store/workStore";
 import { useConverterStore } from "../../store/converterStore";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import { ConverterProgressBar } from "../ConverterDialog";
@@ -64,6 +67,12 @@ export default function PreferencesPanel({ onUninstall }: { onUninstall: () => v
   const reset = usePreferencesStore((state) => state.reset);
   const recentCount = usePreferencesStore((state) => state.recentFiles.length);
   const clearRecent = usePreferencesStore((state) => state.clearRecent);
+  const works = useWorkStore((state) => state.works);
+  const documents = useDocumentStore((state) => state.documents);
+  const finished = finishedWorks(
+    works,
+    documents.map((doc) => doc.id),
+  ).length;
   const [confirming, setConfirming] = useState(false);
 
   return (
@@ -111,6 +120,18 @@ export default function PreferencesPanel({ onUninstall }: { onUninstall: () => v
               Clear recent files
             </button>
           )}
+          <SettingRow
+            title="Edit history"
+            hint="Your changes are kept on this computer, so a crash loses nothing. The history of exported PDFs is deleted after 30 days."
+          >
+            <button
+              className="secondary-button"
+              disabled={finished === 0}
+              onClick={deleteFinishedWorks}
+            >
+              {finished === 0 ? "Empty" : `Clear (${finished})`}
+            </button>
+          </SettingRow>
           <ConverterSetting />
         </>
       )}

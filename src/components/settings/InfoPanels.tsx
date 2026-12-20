@@ -17,7 +17,7 @@ const SHORTCUTS: Array<{ group: string; keys: Array<[string, string]> }> = [
   {
     group: "Everywhere",
     keys: [
-      ["Mod+S", "Save a copy"],
+      ["Mod+S", "Export as PDF"],
       ["Mod+P", "Print"],
       ["Mod+Z", "Undo"],
       ["Mod+Shift+Z", "Redo"],

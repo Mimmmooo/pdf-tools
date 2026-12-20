@@ -9,6 +9,7 @@ import {
   PaintBucket,
   UnfoldVertical,
   ChevronUp,
+  Eraser,
   Italic,
   Highlighter,
   MousePointer2,
@@ -18,6 +19,7 @@ import {
   Underline,
 } from "lucide-react";
 import {
+  ERASER_SIZES,
   FONT_SIZES,
   LETTER_SPACINGS,
   LINE_SPACINGS,
@@ -354,7 +356,8 @@ export default function EditToolbar({
   onHide,
 }: EditToolbarProps) {
   const showColor =
-    Boolean(selectedShape) || (tool !== "select" && tool !== "editText" && !showTextFormat);
+    Boolean(selectedShape) ||
+    (tool !== "select" && tool !== "editText" && tool !== "eraser" && !showTextFormat);
   const toggle = (
     <button
       className="tool-button ribbon-toggle"
@@ -385,7 +388,50 @@ export default function EditToolbar({
             <Icon size={17} />
           </button>
         ))}
+        {/* Only for pen drawings, so it comes with the pen. */}
+        {(tool === "pen" || tool === "eraser") && (
+          <button
+            className="tool-button"
+            aria-label="Eraser"
+            aria-pressed={tool === "eraser"}
+            onClick={() => onToolChange("eraser")}
+          >
+            <Eraser size={17} />
+          </button>
+        )}
       </div>
+
+      {tool === "eraser" && (
+        <div className="segmented eraser-mode" role="radiogroup" aria-label="What to erase">
+          {(["part", "line"] as const).map((mode) => (
+            <button
+              key={mode}
+              role="radio"
+              aria-checked={style.eraser === mode}
+              onClick={() => onStyleChange({ eraser: mode })}
+            >
+              {mode === "part" ? "Part" : "Whole line"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tool === "eraser" && style.eraser === "part" && (
+        <label className="edit-select">
+          Size
+          <select
+            aria-label="Eraser size"
+            value={style.width}
+            onChange={(event) => onStyleChange({ width: Number(event.target.value) })}
+          >
+            {ERASER_SIZES.map((size) => (
+              <option key={size} value={size}>
+                {size} pt
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {showColor && (
         <div className="toolbar-group" role="radiogroup" aria-label="Colour">

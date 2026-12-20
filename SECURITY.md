@@ -32,8 +32,14 @@ version of PDF Studio. You will get an answer as soon as possible.
 - The list of recent files (names and folders), and the page you left each PDF at, are kept on
   your computer only. You can clear them
   or turn this off in Preferences.
-- Files are only read when you open them and only written where you choose to save.
-  Saving writes a temporary file first and then replaces the target, so a crash cannot leave a
+- So that a crash loses nothing, a PDF you change is kept with its edit history in the app's own
+  data on your computer: the pages, your changes, and the file's name and folder. It is not
+  encrypted. The history of exported PDFs is deleted after 30 days, when you clear it in
+  Preferences, or when you close the PDF if **Remember recent files** is off. Changes you have not
+  exported stay until you export or delete them. Deleting the app on a Mac leaves this data in
+  `~/Library/WebKit/com.pdfstudio.desktop`.
+- Files are only read when you open them and only written where you choose to export.
+  Exporting writes a temporary file first and then replaces the target, so a crash cannot leave a
   half-written PDF.
 - The app log (macOS: `~/Library/Logs/com.pdfstudio.desktop/pdf-studio.log`) records errors and
   save steps, including file names and folders. It stays on your computer.

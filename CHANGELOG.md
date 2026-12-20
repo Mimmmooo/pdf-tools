@@ -4,6 +4,28 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.15.0 (2026-12-20)
+
+- **Your work is kept at once.** Every change is stored on your computer as soon as you make it.
+  After a crash or a power cut, PDF Studio opens your PDFs again with everything you did.
+- **Edit history:** a button in the toolbar lists every step. Click one to see the PDF as it was
+  then, and go back or forward as you like. The history is still there the next time.
+- **Export** takes the place of **Save as**: it writes your work to a PDF file. If you close a PDF
+  without exporting, your changes wait under **Not exported yet** on the start screen.
+- **Eraser** for pen drawings: it appears next to the pen. Erase only the part you move over, or
+  the whole line you touch.
+- Edited text no longer turns into small boxes in the saved PDF or in **Organize pages**. This
+  happened to letters that the PDF's own font does not have.
+- **Edit existing text** opens the whole line when the PDF joins letters such as ff, fi and ffi.
+  Before, it opened only a piece of the line.
+- Clicking text you changed and saved shows the new text, not the old text under it.
+- Your edits stay editable after a look at **Organize pages**, if you change no pages there.
+- Text you are still typing is kept when you export (also with Ctrl/⌘ + S), close a tab or quit.
+- **Organize pages** keeps the PDF's **Contents** list when you rotate, move, delete, extract or
+  split pages. **Add PDFs** adds the contents of the other files too.
+- Links between pages still lead to the right page after you organize pages. Before, they stopped
+  working, and a link to a deleted page could leave that page hidden in the file.
+
 ## 0.14.0 (2026-12-19)
 
 - **Contents:** the sidebar has a second tab with the sections of a book or document. Click one to
