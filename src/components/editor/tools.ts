@@ -215,7 +215,7 @@ export const TEXT_BACKGROUNDS = ["#ffffff", "#fff3a3", "#d7f5dc", "#dbeafe", "#f
 
 export const TOOL_HINTS: Record<EditTool, string> = {
   select:
-    "Click an item to select it. Drag it to move, drag a handle to resize, press × to remove, double-click to edit.",
+    "Click anything on the page: text, pictures, drawings or notes. Drag to move, Delete to remove. Drag over empty space to select several.",
   editText:
     "Click existing text to replace it. It keeps the original style; change font, size or colour above.",
   text: "Click where the new text should start, then type. Format it with the controls above.",

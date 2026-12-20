@@ -88,12 +88,34 @@ export interface NoteAnnotation extends AnnotationBase {
   text: string;
 }
 
+/** What is drawn over a place on the page to hide something there. */
+export interface PageCoverPart {
+  box: Box;
+  background: string;
+  /** PNG data URL of the page without what is hidden; left out when it is one plain colour. */
+  image?: string;
+  /** Where `image` is drawn; left out: everywhere in the box. */
+  parts?: Box[];
+}
+
 /** A picture placed on the page. Written into the page content when saved. */
 export interface ImageAnnotation extends AnnotationBase {
   kind: "image";
   box: Box;
-  /** PNG or JPEG data URL. */
+  /** PNG or JPEG data URL. Empty once a picture of the page itself was removed. */
   src: string;
+  /**
+   * For a picture or drawing that was on the page already: what hides it in its old place.
+   * `saved` is the same for the saved page, when its highlights are drawn over that.
+   */
+  lifted?: PageCoverPart & { saved?: PageCoverPart };
+  /**
+   * It stands for a highlight, comment or the like that is in the PDF: its number there and its
+   * old place. When saved, that one is moved or removed itself, and keeps all it holds.
+   */
+  note?: { id: string; from: Box };
+  /** The item it stands on, which takes it along when it moves. */
+  on?: string;
   /** The page's own rotation, so the picture stands upright on pages saved sideways. */
   turn?: number;
 }
@@ -137,6 +159,10 @@ export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   pageColor?: string;
   /** What covers the old letters in the saved page, when its highlights are drawn over that. */
   savedCover?: { background: string; image?: string; parts?: Box[] };
+  /** The old letters are part of a picture, so the picture would take them along. */
+  inPicture?: boolean;
+  /** The item it stands on, which takes it along when it moves. */
+  on?: string;
   /** Width of the original text in points, and the original text, so new text can be fitted. */
   fitWidth?: number;
   originalText?: string;
@@ -172,6 +198,69 @@ export function savedCover(annotation: TextEditAnnotation): {
 } {
   if (annotation.savedCover && !isFilled(annotation)) return annotation.savedCover;
   return { background: annotation.background ?? "#ffffff", ...coverPicture(annotation) };
+}
+
+/** What an item hides of the page as it was, on screen or in the saved page. */
+export function pageCover(annotation: Annotation, saved = false): PageCoverPart | null {
+  if (annotation.kind === "image") {
+    if (saved && annotation.note) return null;
+    return (saved && annotation.lifted?.saved) || (annotation.lifted ?? null);
+  }
+  if (annotation.kind !== "textEdit") return null;
+  const background = annotation.background ?? "#ffffff";
+  return {
+    box: annotation.cover,
+    ...(saved ? savedCover(annotation) : { background, ...coverPicture(annotation) }),
+  };
+}
+
+/** Whether there is nothing left to see of an item but what hides the old place. */
+export const isRemoved = (annotation: Annotation): boolean =>
+  annotation.kind === "textEdit"
+    ? !annotation.text.trim()
+    : annotation.kind === "image" && !annotation.src;
+
+/** An item taken off the page; null when nothing has to stay, not even a cover. */
+export function removedItem(annotation: Annotation): Annotation | null {
+  // The original text or picture does not come back.
+  if (annotation.kind === "textEdit") return { ...annotation, text: "" };
+  if (annotation.kind === "image" && annotation.lifted) return { ...annotation, src: "" };
+  return null;
+}
+
+/** Changed items in their old places, new ones at the end, and `removed` taken off the page. */
+export function withChanges(
+  list: Annotation[],
+  changed: readonly Annotation[],
+  removed: Iterable<string> = [],
+): Annotation[] {
+  const next = new Map(list.map((item) => [item.id, item]));
+  for (const item of changed) next.set(item.id, item);
+  for (const id of removed) {
+    const item = next.get(id);
+    const left = item && removedItem(item);
+    if (left) next.set(id, left);
+    else next.delete(id);
+  }
+  return [...next.values()];
+}
+
+/** The chosen items and those that still stand on them. */
+export function withCarried(list: readonly Annotation[], ids: Iterable<string>): Set<string> {
+  const all = new Set(ids);
+  const byId = new Map(list.map((item) => [item.id, item]));
+  for (let size = -1; size !== all.size; ) {
+    size = all.size;
+    for (const item of list) {
+      if (!("on" in item) || !item.on || !all.has(item.on) || isRemoved(item)) continue;
+      const carrier = byId.get(item.on);
+      if (!carrier) continue;
+      const [x1, y1, x2, y2] = annotationBounds(item);
+      const middle: Point = [(x1 + x2) / 2, (y1 + y2) / 2];
+      if (insideBox(middle, annotationBounds(carrier), 0)) all.add(item.id);
+    }
+  }
+  return all;
 }
 
 /** The formatting of added or replaced text, with defaults for missing fields. */
@@ -608,8 +697,8 @@ export function hitTest(
 ): Annotation | undefined {
   for (let index = annotations.length - 1; index >= 0; index -= 1) {
     const annotation = annotations[index];
-    // Deleted page text leaves nothing to take hold of.
-    if (annotation.kind === "textEdit" && !annotation.text.trim()) continue;
+    // What was deleted from the page leaves nothing to take hold of.
+    if (isRemoved(annotation)) continue;
     if (annotation.page === page && hitsAnnotation(annotation, point, tolerance)) {
       return annotation;
     }

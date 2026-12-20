@@ -7,6 +7,7 @@ import { logError } from "../../lib/log";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
 import { usePreferencesStore } from "../../store/preferencesStore";
+import { startDragSelection } from "./dragSelection";
 import PageLinks from "./PageLinks";
 import { layPictureText } from "./pictureLayer";
 
@@ -194,7 +195,13 @@ export default function PageView({
       aria-label={`Page ${pageNumber}`}
     >
       {visible && <div ref={canvasHostRef} className="pdf-page-canvas-host" />}
-      {visible && <div ref={textLayerRef} className="textLayer" />}
+      {visible && (
+        <div
+          ref={textLayerRef}
+          className="textLayer"
+          onMouseDown={(event) => startDragSelection(event.nativeEvent)}
+        />
+      )}
       {visible && page && viewport && highlights && (
         <div className="search-highlights" aria-hidden="true">
           {[
@@ -223,7 +230,7 @@ export default function PageView({
       )}
       {visible && page && viewport && renderOverlay?.(page, viewport)}
       {visible && reading && (
-        <span className="page-reading" role="status">
+        <span className="picture-reading" role="status">
           Reading the text in pictures…
         </span>
       )}

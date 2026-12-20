@@ -14,7 +14,13 @@ import { useDocumentActions } from "../../hooks/useDocumentActions";
 import { viewerCovered } from "../../lib/viewerCovered";
 import { useFullscreen } from "../../hooks/useFullscreen";
 import { usePdfDocument } from "../../hooks/usePdfDocument";
-import { createAnnotationId, boxAround, mergeLineBoxes, normalizeBox } from "../../lib/annotations";
+import {
+  boxAround,
+  createAnnotationId,
+  mergeLineBoxes,
+  normalizeBox,
+  withChanges,
+} from "../../lib/annotations";
 import type {
   Annotation,
   Box,
@@ -278,7 +284,10 @@ function LoadedViewer({
   // Edit mode.
   const [tool, setTool] = useState<EditTool>("select");
   const [toolStyles, setToolStyles] = useState(DEFAULT_TOOL_STYLES);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** The selected items, all on one page. */
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const [selectAll, setSelectAll] = useState({ page: 0, seq: 0 });
   const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
   const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
   // The toolbar and the Edit ribbon can be hidden together, to give the page more room.
@@ -659,18 +668,19 @@ function LoadedViewer({
       ),
     [updateAnnotations],
   );
-  const removeAnnotation = useCallback(
-    (id: string) => {
-      updateAnnotations((list) =>
-        list.flatMap((item) => {
-          if (item.id !== id) return [item];
-          // Removing replaced text takes it off the page; the original does not come back.
-          return item.kind === "textEdit" ? [{ ...item, text: "" }] : [];
-        }),
-      );
-      setSelectedId((current) => (current === id ? null : current));
+  const commitAnnotations = useCallback(
+    (changed: Annotation[], removed: string[] = []) => {
+      if (changed.length === 0 && removed.length === 0) return;
+      updateAnnotations((list) => withChanges(list, changed, removed));
     },
     [updateAnnotations],
+  );
+  const removeAnnotation = useCallback(
+    (id: string) => {
+      commitAnnotations([], [id]);
+      setSelectedIds((current) => current.filter((other) => other !== id));
+    },
+    [commitAnnotations],
   );
 
   const eraseInk = useCallback(
@@ -686,7 +696,7 @@ function LoadedViewer({
 
   const changeTool = (next: EditTool) => {
     setTool(next);
-    if (next !== "select") setSelectedId(null);
+    if (next !== "select") setSelectedIds([]);
   };
   const selectedText = doc.annotations.find(
     (annotation) =>
@@ -783,7 +793,7 @@ function LoadedViewer({
   const placeItem = (annotation: Annotation) => {
     addAnnotation(annotation);
     setTool("select");
-    setSelectedId(annotation.id);
+    setSelectedIds([annotation.id]);
   };
 
   const pictureInput = useRef<HTMLInputElement>(null);
@@ -871,7 +881,7 @@ function LoadedViewer({
     if (next === "organize" && !(await flattenAnnotations())) {
       return;
     }
-    setSelectedId(null);
+    setSelectedIds([]);
     onModeChange(next);
   };
 
@@ -978,22 +988,25 @@ function LoadedViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [goBack, returns.length]);
 
-  // Delete removes the selected item; Escape clears the selection.
+  // Ctrl/Cmd+A selects everything on the page in view; Escape clears the selection. The keys that
+  // change the selected items are handled where those are drawn (AnnotationLayer).
   useEffect(() => {
     if (!editing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (viewerCovered() || target?.closest("input, textarea, select")) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedId) {
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a") {
+        if (tool !== "select") return;
         event.preventDefault();
-        removeAnnotation(selectedId);
+        setSelectAll(({ seq }) => ({ page: currentPage, seq: seq + 1 }));
       } else if (event.key === "Escape") {
-        setSelectedId(null);
+        setSelectedIds([]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editing, removeAnnotation, selectedId]);
+  }, [currentPage, editing, tool]);
 
   const renderOverlay =
     doc.annotations.length > 0 || mode === "edit"
@@ -1005,9 +1018,11 @@ function LoadedViewer({
             annotations={annotationsByPage.get(page.pageNumber) ?? NO_ANNOTATIONS}
             tool={tool}
             style={toolStyles[tool]}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
             readOnly={!editing}
-            onSelect={setSelectedId}
+            onSelect={setSelectedIds}
+            onCommit={commitAnnotations}
+            selectAll={selectAll.page === page.pageNumber ? selectAll.seq : 0}
             onAdd={addAnnotation}
             onChange={changeAnnotation}
             onRemove={removeAnnotation}

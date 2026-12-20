@@ -10,6 +10,10 @@ import { joinLinePieces } from "../../lib/linePieces";
 import { measureInk } from "../../lib/measureText";
 import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
 import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
+import type { OcrLine } from "../../lib/ocr/ocrLines";
+import { readPictureText } from "../../lib/ocr/pictureText";
+import { findPageObjects, noteObject, slantedObject } from "../../lib/pageObjects";
+import type { PageObject } from "../../lib/pageObjects";
 import { READ_TEXT_FONT } from "../../lib/pdf/blankFont";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFPageProxy } from "../../lib/pdfjs";
@@ -37,13 +41,18 @@ export interface TextRun {
   color?: string;
   /** The pieces the line came in, when there are several. */
   pieces?: TextRun[];
+  /** Read from a picture: the kind of font is only known once its letters are looked at. */
+  read?: boolean;
 }
 
 /** Lines read from the page's picture, for pages whose letters are only shapes. */
 async function recognizedRuns(page: PDFPageProxy): Promise<TextRun[]> {
   // Text on pages saved sideways cannot be replaced in place.
   if (page.rotate % 360 !== 0) return [];
-  const { lines } = await recognizePage(page);
+  return runsOfLines(page, (await recognizePage(page)).lines);
+}
+
+async function runsOfLines(page: PDFPageProxy, lines: OcrLine[]): Promise<TextRun[]> {
   const [originX, originY] = page.view;
   await Promise.all([
     ensureWebFontsFor("ক", { font: "serif" }),
@@ -65,7 +74,42 @@ async function recognizedRuns(page: PDFPageProxy): Promise<TextRun[]> {
     bold: false,
     italic: false,
     color: line.color,
+    read: true,
   }));
+}
+
+/** Lines of text inside the pictures of a page that has text of its own as well. */
+export async function loadPictureRuns(page: PDFPageProxy, runs: TextRun[]): Promise<TextRun[]> {
+  if (page.rotate % 360 !== 0) return [];
+  const lines = (await readPictureText(page))?.lines ?? [];
+  if (lines.length === 0) return [];
+  const read = await runsOfLines(page, lines);
+  return read.filter((run) => !runs.some((other) => overlaps(run.box, other.box)));
+}
+
+/**
+ * The pictures and drawings of a page, and its text that runs sideways, which "Select and move"
+ * takes hold of besides the lines from `loadTextRuns`.
+ */
+export async function loadPageObjects(page: PDFPageProxy): Promise<PageObject[]> {
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const view = page.view as Box;
+  const objects = findPageObjects(page.pageNumber, fnArray, argsArray as unknown[][], view);
+  const content = await page.getTextContent();
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str.trim()) continue;
+    const transform = item.transform as number[];
+    if (isUpright(transform)) continue;
+    if (page.commonObjs.has(item.fontName)) {
+      const { name } = page.commonObjs.get(item.fontName) as { name?: string };
+      if (name && READ_TEXT_FONT.test(name)) continue;
+    }
+    const object = slantedObject(page.pageNumber, transform, item.width);
+    if (object) objects.push(object);
+  }
+  const notes = (await page.getAnnotations()) as Array<Parameters<typeof noteObject>[1]>;
+  objects.push(...notes.flatMap((note) => noteObject(page.pageNumber, note) ?? []));
+  return objects;
 }
 
 /** Resolves when an element scrolls into view; rejects when given up before that. */
@@ -82,6 +126,10 @@ export const untilVisible = (element: Element, signal: AbortSignal) =>
       reject(new Error("The page is no longer shown."));
     });
   });
+
+/** Only upright, unmirrored text can be replaced in place. */
+const isUpright = ([a, b, c, d]: number[]) =>
+  Math.abs(b) <= 0.01 && Math.abs(c) <= 0.01 && a > 0 && d > 0;
 
 const overlaps = (a: Box, b: Box) =>
   Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 &&
@@ -110,9 +158,8 @@ export async function loadTextRuns(
   for (const item of content.items) {
     if (!("str" in item) || !item.str.trim()) continue;
     const color = colors?.colorOf(item.str);
-    const [a, b, c, d, e, f] = item.transform as number[];
-    // Only upright, unmirrored text can be replaced in place.
-    if (Math.abs(b) > 0.01 || Math.abs(c) > 0.01 || a <= 0 || d <= 0) continue;
+    const [, , , d, e, f] = item.transform as number[];
+    if (!isUpright(item.transform as number[])) continue;
     const fontSize = d;
     let fontObject: PdfFontObject | undefined;
     try {

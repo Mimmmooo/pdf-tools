@@ -1,4 +1,6 @@
-import type { Box, Point } from "./annotations";
+import { padBox, unionBoxes } from "./annotations";
+import type { Box, PageCoverPart, Point } from "./annotations";
+import { IDENTITY, imageBoxes } from "./convert/pageShapes";
 import { logError } from "./log";
 import {
   inkReach,
@@ -8,6 +10,8 @@ import {
   sampleTextColors,
 } from "./pageColors";
 import type { Pixels } from "./pageColors";
+import { isLetterOf, paintingOps } from "./pageObjects";
+import type { PageObject } from "./pageObjects";
 import { pdfjsLib } from "./pdfjs";
 import type { PDFPageProxy } from "./pdfjs";
 import { BENGALI } from "./scripts";
@@ -46,6 +50,8 @@ export interface PageCover extends Backdrop {
   text: string;
   /** The letters are part of a picture, so what the PDF says about their colour is not it. */
   painted: boolean;
+  /** The old letters as they look on the page, when they are part of a picture. */
+  letters?: ImageData;
   /** Nothing can be seen of the line, such as old text under an edit that was saved. */
   hidden: boolean;
   /** Some of the line's pieces can be seen and others not: they are lines of their own. */
@@ -281,7 +287,7 @@ const isOneColour = (pixels: Pixels) => {
   return true;
 };
 
-/** The parts of pdf.js's drawing object used to leave letters out; not part of its public API. */
+/** The parts of pdf.js's drawing object used to leave things out; not part of its public API. */
 interface Drawing {
   ctx: CanvasRenderingContext2D;
   current: TextState & {
@@ -292,16 +298,49 @@ interface Drawing {
     font: { vertical?: boolean; isInvalidPDFjsFont?: boolean };
   };
   showText: (glyphs: Array<PageGlyph | number>) => void;
-  beginGroup: (group: { matrix?: number[] }) => void;
-  endGroup: (group: unknown) => void;
+  beginGroup: (group: { matrix?: number[]; smask?: unknown }) => void;
+  endGroup: (group: { smask?: unknown }) => void;
+  endPath: () => void;
 }
 
-/** Make a drawing leave out the letters that start at the points `erased` picks (in pixels). */
-function leaveOutLetters(drawing: Drawing, erased: (x: number, y: number) => boolean) {
+/** What to leave out of a drawing of the page. */
+interface Filter {
+  /** Letters that start at this point of the page. */
+  letter: (point: Point) => boolean;
+  /** The picture drawn in this box of the page. */
+  picture: (box: Box) => boolean;
+  /** One of the page's painting steps, counted from 0. */
+  paint: (index: number) => boolean;
+  /** A whole highlight, comment or the like. */
+  note: (id: string) => boolean;
+}
+
+type Step = (this: Drawing, ...args: unknown[]) => void;
+
+/** Make a drawing leave out what `skip` picks. `toPage` turns pixels into places on the page. */
+function leaveOut(drawing: Drawing, skip: Filter, toPage: (x: number, y: number) => Point) {
   const { showText, beginGroup, endGroup } = drawing;
+  const steps = drawing as unknown as Record<number, Step>;
+  const { OPS } = pdfjsLib;
+  /** Inside the drawing of a mask, which is not on the page itself and stays whole. */
+  let mask = 0;
+  // Comments are drawn after the page, each between two steps of its own.
+  let inNote: "kept" | "skipped" | null = null;
+  const [beginNote, endNote] = [steps[OPS.beginAnnotation], steps[OPS.endAnnotation]];
+  steps[OPS.beginAnnotation] = function (...args) {
+    inNote = skip.note(args[0] as string) ? "skipped" : "kept";
+    beginNote.apply(this, args);
+  };
+  steps[OPS.endAnnotation] = function (...args) {
+    inNote = null;
+    endNote.apply(this, args);
+  };
+  /** Whether to leave out a step that `skip` is asked about only on the page itself. */
+  const leaves = (ask: () => boolean) => !mask && (inNote ? inNote === "skipped" : ask());
   // Transparency groups are drawn on a canvas of their own that starts at another corner.
   const corners: Point[] = [[0, 0]];
   const startGroup: Drawing["beginGroup"] = function (this: Drawing, group) {
+    if (mask || group.smask) mask += 1;
     const outer = this.ctx.getTransform();
     if (group.matrix) outer.multiplySelf(new DOMMatrix(group.matrix));
     const canvas = this.ctx;
@@ -313,9 +352,27 @@ function leaveOutLetters(drawing: Drawing, erased: (x: number, y: number) => boo
     corners.push([x + outer.e - inner.e, y + outer.f - inner.f]);
   };
   const finishGroup: Drawing["endGroup"] = function (this: Drawing, group) {
+    if (mask) mask -= 1;
     const canvas = this.ctx;
     endGroup.call(this, group);
     if (this.ctx !== canvas) corners.pop();
+  };
+  const pageBox = (context: CanvasRenderingContext2D, matrix?: number[]): Box => {
+    const { a, b, c, d, e, f } = matrix
+      ? context.getTransform().multiplySelf(new DOMMatrix(matrix))
+      : context.getTransform();
+    const [left, top] = corners[corners.length - 1];
+    return unionBoxes(
+      [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ].map(([x, y]): Box => {
+        const point = toPage(a * x + c * y + e + left, b * x + d * y + f + top);
+        return [...point, ...point];
+      }),
+    );
   };
   const show: Drawing["showText"] = function (this: Drawing, glyphs) {
     const { current } = this;
@@ -328,15 +385,18 @@ function leaveOutLetters(drawing: Drawing, erased: (x: number, y: number) => boo
     const y = current.y + current.textRise;
     const kept = withoutGlyphs(glyphs, current, (along) => {
       const x = current.x + along;
-      return erased(
-        matrix.a * x + matrix.c * y + matrix.e + left,
-        matrix.b * x + matrix.d * y + matrix.f + top,
+      return leaves(() =>
+        skip.letter(
+          toPage(
+            matrix.a * x + matrix.c * y + matrix.e + left,
+            matrix.b * x + matrix.d * y + matrix.f + top,
+          ),
+        ),
       );
     });
     showText.call(this, kept);
   };
   // pdf.js runs its steps by number, and some steps call others by name.
-  const { OPS } = pdfjsLib;
   Object.assign(drawing, {
     showText: show,
     [OPS.showText]: show,
@@ -345,6 +405,68 @@ function leaveOutLetters(drawing: Drawing, erased: (x: number, y: number) => boo
     endGroup: finishGroup,
     [OPS.endGroup]: finishGroup,
   });
+  let painted = -1;
+  for (const step of paintingOps()) {
+    const paint = steps[step];
+    steps[step] = function (...args) {
+      painted += 1;
+      if (!leaves(() => skip.paint(painted))) paint.apply(this, args);
+      // The path may also cut off what comes after it.
+      else if (step !== OPS.shadingFill) this.endPath();
+    };
+  }
+  for (const step of [
+    OPS.paintImageXObject,
+    OPS.paintInlineImageXObject,
+    OPS.paintImageMaskXObject,
+  ]) {
+    const paint = steps[step];
+    steps[step] = function (...args) {
+      if (!leaves(() => skip.picture(pageBox(this.ctx)))) paint.apply(this, args);
+    };
+  }
+  // pdf.js draws many small pictures of the same kind in one step.
+  const kept = <T>(context: CanvasRenderingContext2D, items: T[], matrix: (item: T) => number[]) =>
+    items.filter((item) => !leaves(() => skip.picture(pageBox(context, matrix(item)))));
+  const positions = (
+    context: CanvasRenderingContext2D,
+    list: ArrayLike<number>,
+    [a, b, c, d]: number[],
+  ) => {
+    const pairs = Array.from({ length: list.length / 2 }, (_, at) => [
+      list[at * 2],
+      list[at * 2 + 1],
+    ]);
+    return new Float32Array(kept(context, pairs, ([x, y]) => [a, b, c, d, x, y]).flat());
+  };
+  const repeat = steps[OPS.paintImageXObjectRepeat];
+  steps[OPS.paintImageXObjectRepeat] = function (id, scaleX, scaleY, list) {
+    const matrix = [scaleX as number, 0, 0, scaleY as number];
+    const left = positions(this.ctx, list as Float32Array, matrix);
+    if (left.length) repeat.call(this, id, scaleX, scaleY, left);
+  };
+  const repeatMask = steps[OPS.paintImageMaskXObjectRepeat];
+  steps[OPS.paintImageMaskXObjectRepeat] = function (image, scaleX, skewX, skewY, scaleY, list) {
+    const matrix = [scaleX, skewX ?? 0, skewY ?? 0, scaleY] as number[];
+    const left = positions(this.ctx, list as Float32Array, matrix);
+    if (left.length) repeatMask.call(this, image, scaleX, skewX, skewY, scaleY, left);
+  };
+  type Placed = { transform: number[] };
+  const masks = steps[OPS.paintImageMaskXObjectGroup];
+  steps[OPS.paintImageMaskXObjectGroup] = function (images) {
+    masks.call(
+      this,
+      kept(this.ctx, images as Placed[], (item) => item.transform),
+    );
+  };
+  const inline = steps[OPS.paintInlineImageXObjectGroup];
+  steps[OPS.paintInlineImageXObjectGroup] = function (image, map) {
+    inline.call(
+      this,
+      image,
+      kept(this.ctx, map as Placed[], (item) => item.transform),
+    );
+  };
 }
 
 /** pdf.js's drawing object of a running task; undefined when a version keeps it elsewhere. */
@@ -368,12 +490,13 @@ interface Area {
   height: number;
 }
 
-/** Draw an area of the upright page, leaving out the letters that start at `erased` points. */
+/** Draw an area of the upright page, without what `skip` picks. */
 async function drawArea(
   page: PDFPageProxy,
   area: Area,
   withNotes: boolean,
-  erased?: (point: Point) => boolean,
+  skip?: Filter,
+  clear = false,
 ): Promise<ImageData> {
   const canvas = document.createElement("canvas");
   canvas.width = area.width;
@@ -393,33 +516,35 @@ async function drawArea(
     canvasContext: context,
     viewport,
     annotationMode: withNotes ? ENABLE : DISABLE,
+    ...(clear && { background: "rgba(0, 0, 0, 0)" }),
   });
-  if (erased) {
+  if (skip) {
     let ready = false;
     task.onContinue = (next: () => void) => {
       // Called before the first step is drawn, and again between later ones.
       const drawing = ready ? undefined : drawingOf(page, task);
       if (drawing) {
         ready = true;
-        leaveOutLetters(drawing, (x, y) => {
-          const [px, py] = viewport.convertToPdfPoint(x, y);
-          return erased([px, py]);
-        });
+        leaveOut(drawing, skip, (x, y) => viewport.convertToPdfPoint(x, y) as Point);
       }
       next();
     };
   }
   await task.promise;
-  return context.getImageData(0, 0, area.width, area.height);
+  const pixels = context.getImageData(0, 0, area.width, area.height);
+  canvas.width = 0;
+  return pixels;
 }
 
-function pictureOf(pixels: ImageData): string {
+function canvasOf(pixels: ImageData): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = pixels.width;
   canvas.height = pixels.height;
   canvas.getContext("2d")!.putImageData(pixels, 0, 0);
-  return canvas.toDataURL("image/png");
+  return canvas;
 }
+
+const pictureOf = (pixels: ImageData) => canvasOf(pixels).toDataURL("image/png");
 
 /** Whether the PDF itself has a highlight, comment or the like over a box. */
 async function hasNotesOver(page: PDFPageProxy, box: Box): Promise<boolean> {
@@ -436,112 +561,328 @@ async function hasNotesOver(page: PDFPageProxy, box: Box): Promise<boolean> {
   );
 }
 
+const sameBox = (a: Box, b: Box) => a.every((value, index) => Math.abs(value - b[index]) < 0.6);
+
+/** Picks lines of text, pictures and drawings. `lines` are all lines of the page. */
+function filterOf<L extends PageLine>(
+  chosen: ReadonlySet<L>,
+  lines: readonly L[],
+  objects: readonly PageObject[],
+): Filter {
+  const pictures = objects.flatMap((object) => object.pictures);
+  const paints = new Set(objects.flatMap((object) => object.paints));
+  const slanted = objects.flatMap((object) => object.letters ?? []);
+  return {
+    letter: (point) => {
+      const owner = lineOfLetter(point, lines);
+      if (owner !== undefined && chosen.has(owner)) return true;
+      return slanted.some((text) => isLetterOf(text, point));
+    },
+    picture: (box) => pictures.some((other) => sameBox(box, other)),
+    paint: (index) => paints.has(index),
+    note: (id) => objects.some((object) => object.note === id),
+  };
+}
+
+/** The most pixels of an area that is drawn at once. */
+const MOST_PIXELS = 12e6;
+
+/** What to hide, and what the page has. */
+export interface HideRequest<L extends PageLine> {
+  hide: { lines: readonly L[]; objects: readonly PageObject[] };
+  /** All lines of the page. */
+  lines: readonly L[];
+  /** What other edits have hidden already. */
+  hidden: { lines: readonly L[]; objects: readonly PageObject[] };
+  /** Pixels per point on screen. */
+  zoom: number;
+}
+
+/** What hides a picture or drawing of the page. */
+export type ObjectCover = PageCoverPart & { saved?: PageCoverPart };
+
+/**
+ * How to hide lines of text, pictures and drawings of the page, all at once, so that only they go.
+ * Gives null for a thing that cannot be seen on the page.
+ */
+export async function coversFor<L extends PageLine>(
+  page: PDFPageProxy,
+  { hide, lines, hidden, zoom }: HideRequest<L>,
+): Promise<{ lines: PageCover[]; objects: Array<ObjectCover | null> }> {
+  // Room for letters that reach out of the line, such as long swashes and Bangla vowel signs.
+  const roomy = (line: L): Box => {
+    const [x1, y1, x2, y2] = line.box;
+    const room = line.fontSize * 0.4;
+    const ahead = BENGALI.test(line.text) ? line.fontSize * 1.5 : room;
+    return [x1 - room, y1 - room, x2 + ahead, y2 + room];
+  };
+  const places = [...hide.lines.map(roomy), ...hide.objects.map(({ box }) => padBox(box, 2))];
+  const [x1, y1, x2, y2] = unionBoxes(places);
+  const wanted = hide.objects.length > 0 ? Math.max(4, Math.min(6, zoom)) : Math.max(6, zoom);
+  const scale = Math.min(
+    wanted,
+    8000 / Math.max(x2 - x1, y2 - y1),
+    Math.sqrt(MOST_PIXELS / ((x2 - x1) * (y2 - y1))),
+  );
+  const width = Math.ceil((x2 - x1) * scale);
+  const height = Math.ceil((y2 - y1) * scale);
+  const [left, top] = [x1, y2];
+  const area: Area = {
+    box: [left, top - height / scale, left + width / scale, top],
+    scale,
+    width,
+    height,
+  };
+  const toPixels = (box: Box): Box => [
+    Math.max(0, Math.floor((box[0] - left) * scale)),
+    Math.max(0, Math.floor((top - box[3]) * scale)),
+    Math.min(width, Math.ceil((box[2] - left) * scale)),
+    Math.min(height, Math.ceil((top - box[1]) * scale)),
+  ];
+  const toPage = (box: Box): Box => [
+    left + box[0] / scale,
+    top - box[3] / scale,
+    left + box[2] / scale,
+    top - box[1] / scale,
+  ];
+  const shifted = (box: Box, x: number, y: number): Box => [
+    box[0] + x,
+    box[1] + y,
+    box[2] + x,
+    box[3] + y,
+  ];
+
+  const copies = (items: readonly L[]) => new Set(items.flatMap((item) => withCopies(item, lines)));
+  const own = copies(hide.lines);
+  const gone = copies([...hide.lines, ...hidden.lines]);
+  const others = new Set([...gone].filter((item) => !own.has(item)));
+
+  const backdrop = (after: ImageData, box: Box, parts: Box[]): Backdrop => {
+    const clean = cropped(after, box);
+    const background = mainColor(clean);
+    if (isOneColour(clean)) return { background };
+    return { background, image: pictureOf(clean), parts: parts.map(toPage) };
+  };
+  const around = (parts: Box[], box: Box) => unionBoxes([box, ...parts]);
+  // On a small page view soft edges reach a whole screen pixel further than in this drawing.
+  const soft = Math.ceil(scale * 1.25);
+  const softened = ([x1, y1, x2, y2]: Box, inside: Box): Box => [
+    Math.max(inside[0], x1 - soft),
+    Math.max(inside[1], y1 - soft),
+    Math.min(inside[2], x2 + soft),
+    Math.min(inside[3], y2 + soft),
+  ];
+
+  const draw = async (withNotes: boolean) => {
+    const before = await drawArea(page, area, withNotes, filterOf(others, lines, hidden.objects));
+    const after = await drawArea(
+      page,
+      area,
+      withNotes,
+      filterOf(gone, lines, [...hidden.objects, ...hide.objects]),
+    );
+    const ofLines = hide.lines.map((line) => {
+      const place = toPixels(roomy(line));
+      const was = cropped(before, place);
+      const is = cropped(after, place);
+      const lineBox = shifted(toPixels(line.box), -place[0], -place[1]);
+      let parts = changedParts(was, is, 2);
+      const painted = parts.length === 0;
+      if (painted) {
+        // The letters are part of a picture, or drawn as shapes: paint them out.
+        const { background } = sampleTextColors(cropped(was, lineBox));
+        const beside: Box = [lineBox[2], lineBox[1], was.width, lineBox[3]];
+        const reach =
+          BENGALI.test(line.text) && beside[2] > beside[0]
+            ? inkReach(cropped(was, beside), background, Math.ceil(line.fontSize * 0.15 * scale))
+            : 0;
+        const box: Box = [lineBox[0], lineBox[1], lineBox[2] + reach, lineBox[3]];
+        const letters = cropped(was, box);
+        const clean = new ImageData(paintOutLetters(letters), letters.width, letters.height);
+        // Into the whole drawing, where lines beside it see it too.
+        const [atX, atY] = [box[0] + place[0], box[1] + place[1]];
+        for (let y = 0; y < clean.height; y += 1) {
+          const from = y * clean.width * 4;
+          after.data.set(
+            clean.data.subarray(from, from + clean.width * 4),
+            ((y + atY) * width + atX) * 4,
+          );
+        }
+        parts = changedParts(was, cropped(after, place), 0);
+      }
+      return {
+        line,
+        painted,
+        letters: cropped(was, lineBox),
+        lineBox: shifted(lineBox, place[0], place[1]),
+        seen: parts.map((part) => shifted(part, place[0], place[1])),
+        parts: parts.map((part) => {
+          const there = shifted(part, place[0], place[1]);
+          return painted ? there : softened(there, place);
+        }),
+      };
+    });
+    const ofObjects = hide.objects.map((object) => {
+      const place = toPixels(padBox(object.box, 2));
+      const parts = changedParts(cropped(before, place), cropped(after, place), soft);
+      const found = parts.map((part) => shifted(part, place[0], place[1]));
+      // Also the parts of a picture that look like the paper, so none of it can be picked again.
+      return found.length > 0 && object.pictures.length > 0
+        ? [unionBoxes([toPixels(object.box), ...found])]
+        : found;
+    });
+    return { after, ofLines, ofObjects };
+  };
+
+  const shown = await draw(true);
+  const saved = (await hasNotesOver(page, area.box)) ? await draw(false) : null;
+  return {
+    lines: shown.ofLines.map(({ line, painted, letters, lineBox, seen, parts }, index) => {
+      // The whole line and every letter of it, also those that reach out of its box.
+      const whole = around(parts, lineBox);
+      return {
+        ...backdrop(shown.after, whole, parts),
+        cover: toPage(whole),
+        text: sampleTextColors(letters).text,
+        painted,
+        ...(painted && { letters }),
+        hidden: painted && (parts.length === 0 || hasLineOver(line, lines)),
+        partlyHidden: !painted && hasUnseenPiece(line, lines, seen.map(toPage)),
+        ...(saved && { saved: backdrop(saved.after, whole, saved.ofLines[index].parts) }),
+      };
+    }),
+    objects: shown.ofObjects.map((parts, index) => {
+      if (parts.length === 0) return null;
+      const whole = unionBoxes(parts);
+      const result: ObjectCover = { box: toPage(whole), ...backdrop(shown.after, whole, parts) };
+      if (saved) {
+        const other = saved.ofObjects[index];
+        result.saved = {
+          box: result.box,
+          ...backdrop(saved.after, whole, other.length ? other : parts),
+        };
+      }
+      return result;
+    }),
+  };
+}
+
 /**
  * How to hide a line of the page's text so that only its letters go. `lines` are all lines of the
- * page, and `replaced` those that other edits have hidden already. `zoom` is the number of pixels
- * per point on screen.
+ * page, and `hidden` what other edits have hidden already. `zoom` is the number of pixels per
+ * point on screen.
  */
 export async function coverForLine<L extends PageLine>(
   page: PDFPageProxy,
   line: L,
   lines: readonly L[],
-  replaced: readonly L[],
+  hidden: HideRequest<L>["hidden"],
   zoom: number,
 ): Promise<PageCover | null> {
   try {
-    const [x1, y1, x2, y2] = line.box;
-    // Room for letters that reach out of the line, such as long swashes and Bangla vowel signs.
-    const room = line.fontSize * 0.4;
-    const ahead = BENGALI.test(line.text) ? line.fontSize * 1.5 : room;
-    const wanted = Math.max(6, zoom);
-    const scale = Math.min(wanted, 6000 / (x2 - x1 + room + ahead), 2000 / (y2 - y1 + 2 * room));
-    const width = Math.ceil((x2 - x1 + room + ahead) * scale);
-    const height = Math.ceil((y2 - y1 + 2 * room) * scale);
-    const left = x1 - room;
-    const top = y2 + room;
-    const area: Area = {
-      box: [left, top - height / scale, left + width / scale, top],
-      scale,
-      width,
-      height,
-    };
-    const toPixels = (box: Box): Box => [
-      Math.max(0, Math.floor((box[0] - left) * scale)),
-      Math.max(0, Math.floor((top - box[3]) * scale)),
-      Math.min(width, Math.ceil((box[2] - left) * scale)),
-      Math.min(height, Math.ceil((top - box[1]) * scale)),
-    ];
-    const toPage = (box: Box): Box => [
-      left + box[0] / scale,
-      top - box[3] / scale,
-      left + box[2] / scale,
-      top - box[1] / scale,
-    ];
-
-    const gone = new Set([line, ...replaced].flatMap((item) => withCopies(item, lines)));
-    const own = new Set(withCopies(line, lines));
-    const others = new Set([...gone].filter((item) => !own.has(item)));
-    const without = (set: ReadonlySet<L>) => (point: Point) => {
-      const owner = lineOfLetter(point, lines);
-      return owner !== undefined && set.has(owner);
-    };
-
-    const lineBox = toPixels(line.box);
-    const draw = async (withNotes: boolean) => {
-      const before = await drawArea(page, area, withNotes, without(others));
-      const after = await drawArea(page, area, withNotes, without(gone));
-      let parts = changedParts(before, after, 2);
-      if (parts.length) return { before, after, parts, painted: false };
-      // The letters are part of a picture, or drawn as shapes: paint them out.
-      const { background } = sampleTextColors(cropped(before, lineBox));
-      const beside: Box = [lineBox[2], lineBox[1], width, lineBox[3]];
-      const reach =
-        BENGALI.test(line.text) && beside[2] > beside[0]
-          ? inkReach(cropped(before, beside), background, Math.ceil(line.fontSize * 0.15 * scale))
-          : 0;
-      const box: Box = [lineBox[0], lineBox[1], lineBox[2] + reach, lineBox[3]];
-      const area2 = cropped(before, box);
-      const painted = new ImageData(paintOutLetters(area2), area2.width, area2.height);
-      for (let y = 0; y < painted.height; y += 1) {
-        const from = y * painted.width * 4;
-        after.data.set(
-          painted.data.subarray(from, from + painted.width * 4),
-          ((y + box[1]) * width + box[0]) * 4,
-        );
-      }
-      parts = changedParts(before, after, 0);
-      return { before, after, parts, painted: true };
-    };
-
-    const shown = await draw(true);
-    // The whole line and every letter of it, also those that reach out of its box.
-    const whole = shown.parts.reduce<Box>(
-      (box, part) => [
-        Math.min(box[0], part[0]),
-        Math.min(box[1], part[1]),
-        Math.max(box[2], part[2]),
-        Math.max(box[3], part[3]),
-      ],
-      lineBox,
-    );
-    const backdrop = ({ after, parts }: typeof shown): Backdrop => {
-      const clean = cropped(after, whole);
-      const background = mainColor(clean);
-      if (isOneColour(clean)) return { background };
-      return { background, image: pictureOf(clean), parts: parts.map(toPage) };
-    };
-    const result: PageCover = {
-      ...backdrop(shown),
-      cover: toPage(whole),
-      text: sampleTextColors(cropped(shown.before, lineBox)).text,
-      painted: shown.painted,
-      hidden: shown.painted && (shown.parts.length === 0 || hasLineOver(line, lines)),
-      partlyHidden: !shown.painted && hasUnseenPiece(line, lines, shown.parts.map(toPage)),
-    };
-    if (await hasNotesOver(page, result.cover)) result.saved = backdrop(await draw(false));
-    return result;
+    const hide = { lines: [line], objects: [] };
+    return (await coversFor(page, { hide, lines, hidden, zoom })).lines[0];
   } catch (error) {
     logError("The page behind a line of text could not be drawn:", error);
     return null;
   }
+}
+
+const load = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("A part of the page could not be drawn."));
+    image.src = src;
+  });
+
+/**
+ * A picture or drawing of the page on its own, as sharp as it is there, with nothing behind or in
+ * front of it. `over` are the covers of text inside a picture that was replaced: they go with it.
+ */
+export async function pictureOfObject(
+  page: PDFPageProxy,
+  object: PageObject,
+  over: readonly PageCoverPart[] = [],
+): Promise<{ src: string; box: Box } | null> {
+  const box: Box = object.pictures.length > 0 ? object.box : padBox(object.box, 1);
+  const [wide, high] = [box[2] - box[0], box[3] - box[1]];
+  let wanted = 6;
+  if (object.pictures.length > 0) {
+    wanted = Math.max(2, Math.min(6, await densityOf(page, object)));
+  }
+  const limit = Math.min(
+    wanted,
+    5000 / Math.max(wide, high),
+    Math.sqrt(MOST_PIXELS / (wide * high)),
+  );
+  // A whole number of pixels, so a picture has no half-covered edge.
+  const width = Math.max(1, Math.round(wide * limit));
+  const scale = width / wide;
+  const height = Math.max(1, Math.round(high * scale));
+  const chosen = filterOf(new Set<PageLine>(), [], [object]);
+  const pixels = await drawArea(
+    page,
+    { box, scale, width, height },
+    object.note !== undefined,
+    {
+      letter: (point) => !chosen.letter(point),
+      picture: (place) => !chosen.picture(place),
+      paint: (index) => !chosen.paint(index),
+      note: (id) => !chosen.note(id),
+    },
+    true,
+  );
+  const { data } = pixels;
+  let seen = false;
+  let solid = object.pictures.length > 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const alpha = data[(y * width + x) * 4 + 3];
+      if (alpha > 0) seen = true;
+      const edge = x === 0 || y === 0 || x === width - 1 || y === height - 1;
+      if (alpha < 255 && !edge) solid = false;
+    }
+  }
+  if (!seen) return null;
+  // The edges of a photo fall between two pixels.
+  if (solid) for (let index = 3; index < data.length; index += 4) data[index] = 255;
+  const canvas = canvasOf(pixels);
+  const context = canvas.getContext("2d")!;
+  for (const cover of over) {
+    const toPixels = ([x1, y1, x2, y2]: Box): [number, number, number, number] => [
+      (x1 - box[0]) * scale,
+      (box[3] - y2) * scale,
+      (x2 - x1) * scale,
+      (y2 - y1) * scale,
+    ];
+    if (!cover.image) {
+      context.fillStyle = cover.background;
+      context.fillRect(...toPixels(cover.box));
+      continue;
+    }
+    context.save();
+    if (cover.parts) {
+      context.beginPath();
+      for (const part of cover.parts) context.rect(...toPixels(part));
+      context.clip();
+    }
+    context.drawImage(await load(cover.image), ...toPixels(cover.box));
+    context.restore();
+  }
+  const src = solid ? canvas.toDataURL("image/jpeg", 0.93) : canvas.toDataURL("image/png");
+  canvas.width = 0;
+  return { src, box };
+}
+
+/** Pixels per point of the finest picture of an object. */
+async function densityOf(page: PDFPageProxy, { pictures }: PageObject): Promise<number> {
+  const { fnArray, argsArray } = await page.getOperatorList();
+  return imageBoxes(fnArray, argsArray as unknown[][], IDENTITY, true).reduce(
+    (most, { x, y, width, height, pixels }) =>
+      pixels && pictures.some((box) => sameBox(box, [x, y, x + width, y + height]))
+        ? Math.max(most, Math.sqrt((pixels[0] * pixels[1]) / (width * height)))
+        : most,
+    0,
+  );
 }

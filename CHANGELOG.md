@@ -4,6 +4,20 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.17.0 (2026-12-20)
+
+- **Select and move takes hold of everything on the page:** not only what you added, but also the
+  text, pictures, drawings and notes the PDF had already. Drag to move, or press Delete to remove.
+- **Work on several items at once:** drag a box around them, Shift-click them, or press
+  Ctrl/⌘ + A for the whole page. The arrow keys move them in small steps.
+- Text on a picture, a coloured box or in a frame moves along with it.
+- **Selecting text in pictures is exact.** A drag that starts or ends beside the words, between
+  lines or in the margin no longer selects half the page or nothing.
+- **Edit existing text** works on the text in every picture, not only on fully scanned pages. The
+  new text gets a font like the one in the picture, bold where that was bold.
+- No faint traces of old letters are left around replaced text on small page views.
+- The note **Reading the text in pictures…** no longer covers the page.
+
 ## 0.16.0 (2026-12-20)
 
 - **Select text inside pictures.** Scans, photos and screenshots in a PDF are read on your

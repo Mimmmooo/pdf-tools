@@ -456,7 +456,7 @@ footer {
 }
 
 /* Says that the text in this page's pictures is being read. */
-.page-reading {
+.picture-reading {
   position: absolute;
   right: 10px;
   bottom: 10px;
@@ -926,6 +926,10 @@ footer {
   cursor: default;
 }
 
+.annotation-layer.tool-select[data-over-item] {
+  cursor: move;
+}
+
 .annotation-layer.tool-pen,
 .annotation-layer.tool-eraser,
 .annotation-layer.tool-rectangle,
@@ -972,6 +976,12 @@ footer {
 
 .ann-hover {
   fill: rgb(var(--iris-rgb) / 0.08);
+}
+
+.ann-marquee {
+  fill: rgb(var(--iris-rgb) / 0.1);
+  stroke: var(--iris);
+  stroke-width: 1;
 }
 
 .ann-note {

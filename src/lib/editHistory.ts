@@ -42,6 +42,9 @@ function changeOf(before: Annotation, after: Annotation): string {
     return after.text.trim() ? `${name} changed${quoted(after)}` : `${name} removed`;
   }
   if (points(before) !== points(after)) return `${name} partly erased`;
+  if (before.kind === "image" && after.kind === "image" && before.src && !after.src) {
+    return `${name} removed`;
+  }
   if ("tex" in before && "tex" in after && before.tex !== after.tex) return `${name} changed`;
   const old = annotationBounds(before);
   const now = annotationBounds(after);
@@ -62,7 +65,9 @@ export function describeChange(before: Annotation[], after: Annotation[]): strin
     if (previous === item) continue;
     let text: string;
     if (previous) text = changeOf(previous, item);
-    else if (item.kind !== "textEdit") text = `${NAMES[item.kind]} added${quoted(item)}`;
+    else if (item.kind === "image" && item.lifted) {
+      text = item.src ? "Page picture moved" : "Page picture removed";
+    } else if (item.kind !== "textEdit") text = `${NAMES[item.kind]} added${quoted(item)}`;
     else text = item.text.trim() ? `Text changed${quoted(item)}` : "Text removed";
     changes.push({ text, page: item.page });
   }
