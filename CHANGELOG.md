@@ -4,6 +4,19 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.18.0 (2026-12-21)
+
+- **Text in pictures is read far more exactly**, in English and Bangla. This helps selecting,
+  copying, searching, **Edit existing text** and converting scans.
+- **Numbers, tables, receipts, forms and charts:** every cell and label is also read on its own, so
+  far fewer decimal points, times and single numbers are lost.
+- **Coloured buttons, table headers, dark screenshots and faint grey text** are read too.
+- Small and blurry pictures, such as screenshots and compressed scans, no longer come out garbled.
+- Pages scanned or photographed at a slight angle are straightened before they are read.
+- Joined Bangla letters such as ন্ত, ণ্ঠ and ষ্ট, and the mark ঁ, are checked with the built-in
+  dictionary. Bangla and English on one line are told apart better.
+- Reading no longer hangs when the computer is short of memory for a picture.
+
 ## 0.17.0 (2026-12-20)
 
 - **Select and move takes hold of everything on the page:** not only what you added, but also the

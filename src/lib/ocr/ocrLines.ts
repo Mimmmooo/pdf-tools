@@ -132,13 +132,47 @@ function joinMarks(words: OcrWord[]): OcrWord[] {
       .replace(/([\u0980-\u09ff])\|$/, "$1।")
       // No English word starts like this: it is a capital I ("ltem", "lmportant").
       .replace(/^l(?=[bcdfgmnrstvz][a-z]{2})/, "I")
+      // Signs of other scripts that look the same, and an "অ্যা" the engine has no letter for.
+      .replace(/\u09f7/g, "।")
+      .replace(/([\u0980-\u09ff])।+$/, "$1।")
+      .replace(/\u09f0/g, "র")
+      .replace(/আ্যা?/g, "অ্যা")
+      .replace(/^£$/, previous && BENGALI.test(previous.text) ? "ঃ" : "£")
       .normalize("NFC");
+    if (previous && text === "।" && previous.text.endsWith("।")) continue;
     if (previous && (text === "।" || (text === "|" && /[\u0980-\u09ff]$/.test(previous.text)))) {
       previous.text += "।";
       previous.box = unionBox([previous.box, word.box]);
     } else if (!/^[|¦_]+$/.test(text)) joined.push({ ...word, text });
   }
-  return joined;
+  return joinNumbers(joined);
+}
+
+/**
+ * Amounts in typewriter letters, where the wide gap after the point looks like a space:
+ * "1,250. 00", and times: "08: 30". The number of an item in a list, "1. 25 eggs", stays apart.
+ */
+function joinNumbers(words: OcrWord[]): OcrWord[] {
+  return words.reduce<OcrWord[]>((all, word, index) => {
+    const before = all.at(-1);
+    const isNear =
+      before !== undefined && word.box[0] - before.box[2] < (word.box[3] - word.box[1]) * 0.9;
+    const isAmount =
+      isNear &&
+      /^\D?\d{1,3}(,\d{3})*\.$/.test(before.text) &&
+      /^\d{1,2}%?$/.test(word.text) &&
+      (all.length > 1 || index === words.length - 1);
+    const isTime = isNear && /^\d{1,2}:$/.test(before.text) && /^[0-5]\d$/.test(word.text);
+    if (!isAmount && !isTime) return [...all, word];
+    return [
+      ...all.slice(0, -1),
+      {
+        text: before.text + word.text,
+        box: unionBox([before.box, word.box]),
+        confidence: Math.min(before.confidence, word.confidence),
+      },
+    ];
+  }, []);
 }
 
 /** Lines of text and pictures from a recognition result made at `scale` pixels per point. */
@@ -221,24 +255,6 @@ export function banglaShare(lines: OcrLine[]): number {
   return all > 0 ? (text.match(/[\u0980-\u09ff]/g)?.length ?? 0) / (all * 1.5) : 0;
 }
 
-/** Below this, a line is probably in another language than the one it was read in. */
-const DOUBTFUL = 62;
-
-/** Whether enough of a page is doubtful to read it once more with other languages. */
-export function worthSecondReading(lines: OcrLine[]): boolean {
-  const total = lines.reduce((sum, line) => sum + line.text.length, 0);
-  const doubtful = lines
-    .filter((line) => line.confidence < DOUBTFUL)
-    .reduce((sum, line) => sum + line.text.length, 0);
-  // A Bangla word the engine could only guess at comes out in Latin letters.
-  const guessed = lines.some(
-    (line) =>
-      BENGALI.test(line.text) &&
-      line.words.some((word) => LATIN.test(word.text) && word.confidence < GUESS),
-  );
-  return guessed || (doubtful >= 8 && doubtful > total * 0.03);
-}
-
 const overlap = (a: Box, b: Box, axis: 0 | 1) =>
   Math.min(a[axis + 2], b[axis + 2]) - Math.max(a[axis], b[axis]);
 
@@ -252,10 +268,16 @@ const LATIN = /[A-Za-z]/;
 
 /** Surer by this much, the word of another reading is taken. */
 const SURER = 8;
-/** Below this, a word is hardly more than a guess. */
-const GUESS = 30;
 /** Words that only one of the readings has must be this sure. */
 const SURE_ENOUGH = 60;
+
+/** Latin letters between Bangla words are this sure when they are really there. */
+const SURE_LATIN = 85;
+
+/** Marks at the end of a word. */
+const ENDING = /[।.,;:!?]+$/;
+
+const digits = (text: string) => text.replace(/[.,:\s]/g, "");
 
 /** Whether a word should give way to what another reading has in its place. */
 function givesWay(
@@ -272,8 +294,56 @@ function givesWay(
       return true;
     }
   }
+  // Short Latin words are in the dictionary too ("AT"), but a Bangla one it knows is likelier.
+  if (banglaLine && LATIN.test(word.text) && word.confidence < SURE_LATIN) {
+    if (BENGALI.test(other.text) && known.has(other.text)) return true;
+  }
+  if (banglaLine && LATIN.test(other.text) && other.confidence < SURE_LATIN) {
+    if (BENGALI.test(word.text) && known.has(word.text)) return false;
+  }
+  // A lone "ও" (and) looks like a 3 or an S.
+  if (other.text === "ও" && /^[3S5Oe]$/.test(word.text)) return true;
+  if (word.text === "ও" && /^[3S5Oe]$/.test(other.text)) return false;
+  // The mark at the end of a sentence is small, and one reading often misses it.
+  if (word.text.replace(ENDING, "") === other.text.replace(ENDING, "")) {
+    const [own, others] = [word, other].map(({ text }) => text.endsWith("।"));
+    if (own !== others && !(ENDING.test(word.text) && ENDING.test(other.text))) return others;
+  }
+  // "8.5" read as "85": a point is easy to miss, and is not seen where there is none.
+  if (/\d/.test(word.text) && digits(word.text) === digits(other.text)) {
+    const [own, others] = [word, other].map(({ text }) => text.match(/\d[.,:]\d/g)?.length ?? 0);
+    if (own !== others) return others > own;
+  }
   if (known.has(word.text) !== known.has(other.text)) return known.has(other.text);
   return other.confidence > word.confidence + SURER;
+}
+
+const heightOf = ({ box }: OcrWord) => box[3] - box[1];
+
+/**
+ * A reading without the words that are really the starts of two rows taken for one tall word,
+ * where the other reading has the words themselves.
+ */
+function withoutSwollen(lines: OcrLine[], others: OcrLine[]): OcrLine[] {
+  const rest = others.flatMap((line) => line.words);
+  return lines.flatMap((line) => {
+    const heights = line.words.map(heightOf).sort((a, b) => a - b);
+    const usual = heights[Math.floor((heights.length - 1) / 2)];
+    const words = line.words.filter(
+      (word) =>
+        word.confidence >= SURE_ENOUGH ||
+        heightOf(word) < usual * 1.6 ||
+        !rest.some(
+          (other) =>
+            other.confidence >= SURE_ENOUGH &&
+            heightOf(other) < usual * 1.6 &&
+            overlap(word.box, other.box, 0) > 0 &&
+            overlap(word.box, other.box, 1) > heightOf(other) * 0.5,
+        ),
+    );
+    if (words.length === line.words.length) return [line];
+    return words.length > 0 ? [withWords(line, words)] : [];
+  });
 }
 
 /** Words that two readings of a page disagree about. */
@@ -297,6 +367,7 @@ export function mergeReadings(
   known: ReadonlySet<string> = new Set(),
 ): OcrLine[] {
   const spare = new Set(second.flatMap((line) => line.words));
+  first = withoutSwollen(first, second);
   // Each word of the second reading belongs to the word of the first that it covers the most.
   const places = new Map<OcrWord, OcrWord[]>();
   const own = first.flatMap((line) => line.words);
@@ -314,6 +385,10 @@ export function mergeReadings(
       over.forEach((other) => spare.delete(other));
       if (over.length === 0) return [word];
       const box = unionBox(over.map((entry) => entry.box));
+      // The same word, but the engine lost most of its place.
+      if (over.length === 1 && over[0].text === word.text) {
+        return over[0].box[2] - over[0].box[0] > (word.box[2] - word.box[0]) * 1.5 ? over : [word];
+      }
       // Words the second reading did not tell apart.
       if (box[2] - box[0] > (word.box[2] - word.box[0]) * 1.5) return [word];
       const other: OcrWord = {
@@ -329,6 +404,11 @@ export function mergeReadings(
   // Words the first reading missed inside or right beside its lines.
   for (const word of [...spare]) {
     if (word.confidence < SURE_ENOUGH) continue;
+    // A mark that a word beside it ends with already.
+    if (!/[\p{L}\p{N}]/u.test(word.text) && isRepeated(word, merged)) {
+      spare.delete(word);
+      continue;
+    }
     const home = merged.find(({ line, words }) => {
       const height = line.box[3] - line.box[1];
       return (
@@ -345,7 +425,10 @@ export function mergeReadings(
 
   const lines = merged.map(({ line, words }) => {
     words.sort((a, b) => a.box[0] - b.box[0]);
-    return withWords(line, words);
+    return withWords(
+      line,
+      words.filter((word, index) => !isDoubled(word, words[index - 1])),
+    );
   });
 
   // Whole lines it missed go after the line above them.
@@ -362,6 +445,24 @@ export function mergeReadings(
   }
   return tidyLines(lines);
 }
+
+/** A mark that is drawn over the end of the word before it, which has it already. */
+const isDoubled = (mark: OcrWord, before: OcrWord | undefined) =>
+  before !== undefined &&
+  !/[\p{L}\p{N}]/u.test(mark.text) &&
+  /[\p{L}\p{N}]/u.test(before.text) &&
+  overlap(mark.box, before.box, 0) > 0 &&
+  [...mark.text].every((sign) => before.text.slice(-3).includes(sign));
+
+const isRepeated = (mark: OcrWord, lines: Array<{ words: OcrWord[] }>) =>
+  lines.some(({ words }) =>
+    words.some(
+      (word) =>
+        [...mark.text].every((sign) => word.text.includes(sign)) &&
+        sameRow(word.box, mark.box) &&
+        -overlap(word.box, mark.box, 0) < heightOf(word) * 0.5,
+    ),
+  );
 
 /** Whether a line goes on where another ends: cells of a table, or a line that came in parts. */
 export const continuesRow = (line: OcrLine, next: OcrLine | undefined): next is OcrLine =>
@@ -415,7 +516,27 @@ export function tidyLines(lines: OcrLine[]): OcrLine[] {
     if (below < 0) whole.push(joined);
     else whole.splice(below, 0, joined);
   }
-  return whole;
+  return whole.map((line) => {
+    const words = joinNumbers(line.words);
+    return words.length === line.words.length ? line : withWords(line, words);
+  });
+}
+
+/** Lines of a page in another language without the Bangla letters that specks were taken for. */
+export function withoutStrayBangla(lines: OcrLine[]): OcrLine[] {
+  return lines.flatMap((line) => {
+    const words = line.words.filter((word) => !BENGALI.test(word.text) || word.confidence >= 80);
+    if (words.length === line.words.length) return [line];
+    return words.length > 0 ? [withWords(line, words)] : [];
+  });
+}
+
+/** Whether a reading as a whole makes sense: its letters are sure on average. */
+export function isSure(lines: OcrLine[]): boolean {
+  const words = lines.flatMap((line) => line.words);
+  const letters = words.reduce((sum, { text }) => sum + text.length, 0);
+  const sure = words.reduce((sum, { text, confidence }) => sum + text.length * confidence, 0);
+  return letters > 0 && sure / letters >= 80;
 }
 
 /** Whether words are missing or doubtful enough to look again for text in odd places. */

@@ -1,4 +1,6 @@
 import type { Pixels } from "../pageColors";
+import { panelAt, panelsOf, shadeAt } from "./panels";
+import type { Panels } from "./panels";
 
 /** Side of the squares the background is measured in, in pixels (a few letters wide). */
 const TILE = 32;
@@ -15,13 +17,15 @@ interface Background {
 }
 
 /** The colour behind the text all over a picture: the middle one around each square. */
-function backgroundOf({ data, width, height }: Pixels): Background {
+function backgroundOf({ data, width, height }: Pixels, panels: Panels): Background {
   const columns = Math.ceil(width / TILE);
   const rows = Math.ceil(height / TILE);
   const counts = new Uint16Array(columns * rows * 3 * BINS);
   for (let y = 0; y < height; y += 3) {
     const row = Math.floor(y / TILE) * columns;
     for (let x = 0; x < width; x += 3) {
+      // Panels have their own colour, which would stain what is around them.
+      if (panelAt(panels, x, y) >= 0) continue;
       const at = (y * width + x) * 4;
       const tile = (row + Math.floor(x / TILE)) * 3 * BINS;
       for (let channel = 0; channel < 3; channel += 1) {
@@ -66,6 +70,54 @@ function isUneven({ colors }: Background): boolean {
   return Math.max(...spread) > 20;
 }
 
+/** Faint letters are made this much darker at most. */
+const MOST_GAIN = 4;
+/** Ink fainter than this is dirt and the grain of the paper. */
+const FAINT = 0.12;
+
+/** This much of all ink is taken for dirt. */
+const DIRT = 0.04;
+
+/** The two squares whose middles a pixel lies between, and how near it is to the second. */
+function between(pixel: number, squares: number): [first: number, second: number, part: number] {
+  const at = Math.max(0, Math.min(squares - 1, (pixel + 0.5) / TILE - 0.5));
+  const first = Math.floor(at);
+  return [first, Math.min(squares - 1, first + 1), at - first];
+}
+
+/** How much darker the ink around each square has to be to look like print. */
+function gainsOf(ink: Float32Array, width: number, height: number) {
+  const columns = Math.ceil(width / TILE);
+  const rows = Math.ceil(height / TILE);
+  const counts = new Uint16Array(columns * rows * BINS);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const shade = Math.min(BINS - 1, (ink[y * width + x] * BINS) | 0);
+      const tile = ((y / TILE) | 0) * columns + ((x / TILE) | 0);
+      counts[tile * BINS + shade] += 1;
+    }
+  }
+  const gains = new Float32Array(columns * rows);
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      // The darkest ink here: that of a few dozen pixels, not of one speck.
+      let left = TILE;
+      let bin = BINS - 1;
+      for (; bin > 0 && left > 0; bin -= 1) {
+        for (let r = Math.max(0, row - 1); r <= Math.min(rows - 1, row + 1); r += 1) {
+          for (let c = Math.max(0, column - 1); c <= Math.min(columns - 1, column + 1); c += 1) {
+            left -= counts[(r * columns + c) * BINS + bin];
+          }
+        }
+      }
+      const darkest = (bin + 1) / BINS;
+      gains[row * columns + column] =
+        darkest < FAINT ? 1 : Math.max(1, Math.min(MOST_GAIN, 0.8 / darkest));
+    }
+  }
+  return gains;
+}
+
 /**
  * The picture as dark letters on plain white, whatever it had behind them: what differs from the
  * colour around it counts as ink, so shadows and gradients go away, and light letters on a dark
@@ -74,7 +126,9 @@ function isUneven({ colors }: Background): boolean {
  */
 export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
   const { data, width, height } = pixels;
-  const background = backgroundOf(pixels);
+  const panels = panelsOf(pixels);
+  const background = backgroundOf(pixels, panels);
+  const inks = new Float32Array(width * height);
   const { columns, rows, colors } = background;
   for (let y = 0; y < height; y += 1) {
     const down = Math.max(0, Math.min(rows - 1, (y + 0.5) / TILE - 0.5));
@@ -87,19 +141,35 @@ export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
       const right = Math.min(columns - 1, left + 1);
       const u = across - left;
       const at = (y * width + x) * 4;
+      const panel = panels.colors[panelAt(panels, x, y)];
       let ink = 0;
       for (let channel = 0; channel < 3; channel += 1) {
         const one = colors[(top * columns + left) * 3 + channel];
         const two = colors[(top * columns + right) * 3 + channel];
         const three = colors[(below * columns + left) * 3 + channel];
         const four = colors[(below * columns + right) * 3 + channel];
-        const behind = (one * (1 - u) + two * u) * (1 - v) + (three * (1 - u) + four * u) * v;
+        const behind = panel
+          ? shadeAt(panel[channel], x, y)
+          : (one * (1 - u) + two * u) * (1 - v) + (three * (1 - u) + four * u) * v;
         // In the shade, letters differ less from the paper too.
         const most = Math.max(behind, 255 - behind);
         ink = Math.max(ink, Math.abs(data[at + channel] - behind) / most);
       }
-      const shade = 255 - Math.min(1, ink * 1.25) * 255;
-      data[at] = data[at + 1] = data[at + 2] = shade;
+      inks[y * width + x] = ink;
+    }
+  }
+  const gains = gainsOf(inks, width, height);
+  for (let y = 0; y < height; y += 1) {
+    const [top, below, v] = between(y, rows);
+    for (let x = 0; x < width; x += 1) {
+      const [left, right, u] = between(x, columns);
+      const gain =
+        (gains[top * columns + left] * (1 - u) + gains[top * columns + right] * u) * (1 - v) +
+        (gains[below * columns + left] * (1 - u) + gains[below * columns + right] * u) * v;
+      // What is left of shadows must not be made darker along with the letters.
+      const ink = Math.max(0, inks[y * width + x] - DIRT) * gain;
+      const at = (y * width + x) * 4;
+      data[at] = data[at + 1] = data[at + 2] = 255 - Math.min(1, ink * 1.25) * 255;
     }
   }
   return isUneven(background);
