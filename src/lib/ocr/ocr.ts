@@ -3,10 +3,13 @@ import simdCore from "tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url";
 import plainCore from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
 import workerPath from "tesseract.js/dist/worker.min.js?url";
 import type { Box } from "../annotations";
-import { leanAgain, leanOf } from "./deskew";
-import { evenOut } from "./evenOut";
+import { leanAgain } from "./deskew";
 import { readLatin } from "./latin";
+import { keepReading, keptReading } from "./kept";
 import { greyPicture } from "./pictureFile";
+import { pictureKey, prepare } from "./prepare";
+import type { Prepared } from "./prepare";
+import type { PrepareAnswer, PrepareRequest } from "./prepareWorker";
 import { dictionary } from "../dictionary/entries";
 import { isKnownWord } from "../dictionary/lookup";
 import { IDENTITY, imageBoxes } from "../convert/pageShapes";
@@ -27,7 +30,7 @@ import {
   worthLookingCloser,
 } from "./ocrLines";
 import type { OcrLine, PageDrawing } from "./ocrLines";
-import { onPage, piecesOf, sheetOf, standSideBySide } from "./pieces";
+import { onPage, sheetOf, standSideBySide } from "./pieces";
 import type { Piece } from "./pieces";
 import { correctSpelling } from "./spelling";
 
@@ -174,18 +177,6 @@ const RESULTS_KEPT = 400;
 /** Words looked up for one picture; noise can give thousands. */
 const MOST_DISPUTED = 300;
 
-/** A short number for a picture's pixels. */
-function pictureKey({ data, width, height }: ImageData): string {
-  const words = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
-  let one = 0x811c9dc5;
-  let two = 0x1b873593;
-  for (const word of words) {
-    one = Math.imul(one ^ word, 0x01000193);
-    two = Math.imul(two ^ word, 0xcc9e2d51) ^ (two >>> 15);
-  }
-  return `${width}x${height}:${one >>> 0}:${two >>> 0}`;
-}
-
 /** Two readings as one; where they disagree, words that the dictionary knows win. */
 async function merge(first: OcrLine[], second: OcrLine[], numbers?: boolean): Promise<OcrLine[]> {
   const known = new Set<string>();
@@ -223,14 +214,75 @@ function latinPieces(lines: OcrLine[], scale: number, height: number): Piece[] {
   );
 }
 
+/** Workers that make pictures ready; without them (or when they fail) the work is done here. */
+const preparers: Worker[] = [];
+let preparing = 0;
+let asked = 0;
+let noPreparers = typeof Worker === "undefined";
+const answers = new Map<number, (answer: PrepareAnswer) => void>();
+
+function preparer(): Worker | undefined {
+  if (noPreparers) return undefined;
+  preparing = (preparing + 1) % LIMIT;
+  if (!preparers[preparing]) {
+    try {
+      const worker = new Worker(new URL("./prepareWorker.ts", import.meta.url), {
+        type: "module",
+      });
+      worker.onmessage = ({ data }: MessageEvent<PrepareAnswer>) => {
+        answers.get(data.id)?.(data);
+        answers.delete(data.id);
+      };
+      worker.onerror = () => {
+        noPreparers = true;
+        for (const done of answers.values()) done({ id: -1, error: "stopped" });
+        answers.clear();
+      };
+      preparers[preparing] = worker;
+    } catch {
+      noPreparers = true;
+      return undefined;
+    }
+  }
+  return preparers[preparing];
+}
+
+/** Ask a preparing worker; nothing when there is none or it failed. */
+async function askPreparer(request: Omit<PrepareRequest, "id">): Promise<PrepareAnswer | null> {
+  const worker = preparer();
+  if (!worker) return null;
+  const id = (asked += 1);
+  const answer = await new Promise<PrepareAnswer>((resolve) => {
+    answers.set(id, resolve);
+    worker.postMessage({ ...request, id } satisfies PrepareRequest, [request.picture.data.buffer]);
+  });
+  return "error" in answer ? null : answer;
+}
+
+/** The key of a rendered page's picture. The page keeps its own pixels. */
+async function keyOf({ data, width, height }: ImageData): Promise<string> {
+  const picture = { data: new Uint8ClampedArray(data), width, height };
+  const answer = await askPreparer({ picture });
+  return answer && "key" in answer ? answer.key : pictureKey(picture);
+}
+
+/** A rendered page made ready to be read, away from the page when possible. */
+async function preparePicture({ data, width, height }: ImageData, key: string): Promise<Prepared> {
+  const answer = await askPreparer({
+    picture: { data: new Uint8ClampedArray(data), width, height },
+    key,
+  });
+  if (answer && "prepared" in answer) return answer.prepared;
+  return prepare({ data: new Uint8ClampedArray(data), width, height }, key);
+}
+
 /** Every reading a picture needs, put together. */
 async function readWell(
   engine: Engine,
-  pixels: ImageData,
+  { pixels, pieces, file: page }: Prepared,
   scale: number,
   height: number,
 ): Promise<RecognizedPage> {
-  const page = greyPicture(pixels);
   const recognized = async (picture: Uint8Array, languages: Languages, layout: Layout) => {
     const recognizer = await speak(engine, languages, layout);
     const { data } = await recognizer.recognize(
@@ -249,7 +301,6 @@ async function readWell(
     const blocks = await recognized(greyPicture(picture), "eng", "list");
     return linesFromBlocks(onPage(blocks, rows), scale, height);
   };
-  const pieces = piecesOf(pixels);
   // After pages in other languages, the second engine starts at once, beside the first.
   const early =
     usual !== "Bengali" && pieces.length > 0
@@ -325,44 +376,6 @@ function drawSmoothly(context: CanvasRenderingContext2D) {
   });
 }
 
-/** A picture turned around its middle so that its lines are level. */
-function straight(pixels: ImageData, lean: number): ImageData {
-  const { width, height } = pixels;
-  const [leaning, level] = [0, 1].map(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    return canvas;
-  });
-  const context = level.getContext("2d", { willReadFrequently: true });
-  if (!context) return pixels;
-  leaning.getContext("2d")?.putImageData(pixels, 0, 0);
-  // The corners that the turned picture leaves open get about the colour of what is beside them.
-  context.drawImage(leaning, 0, 0);
-  context.imageSmoothingQuality = "high";
-  context.translate(width / 2, height / 2);
-  context.rotate((-lean * Math.PI) / 180);
-  context.drawImage(leaning, -width / 2, -height / 2);
-  const result = context.getImageData(0, 0, width, height);
-  leaning.width = 0;
-  level.width = 0;
-  return result;
-}
-
-/** Nothing is read in the corners that `straight` left open. */
-function emptyCorners({ data, width, height }: ImageData, lean: number) {
-  const [sin, cos] = [Math.sin((lean * Math.PI) / 180), Math.cos((lean * Math.PI) / 180)];
-  const [right, bottom] = [width / 2 - 2, height / 2 - 2];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const [across, down] = [x + 0.5 - width / 2, y + 0.5 - height / 2];
-      const isInside =
-        Math.abs(across * cos - down * sin) < right && Math.abs(across * sin + down * cos) < bottom;
-      if (!isInside) data.fill(255, (y * width + x) * 4, (y * width + x) * 4 + 4);
-    }
-  }
-}
-
 async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPage> {
   const base = page.getViewport({ scale: 1 });
   const [left, bottom, right, top] = area?.box ?? [0, 0, base.width, base.height];
@@ -370,15 +383,15 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
   const height = top - bottom;
   const wanted = Math.max(DPI / 72, Math.min(area?.density ?? 0, MAX_DPI / 72));
   const scale = Math.min(wanted, MAX_SIDE / Math.max(width, height));
-  return withEngine(async (engine) => {
-    const viewport = page.getViewport({
-      scale,
-      offsetX: -left * scale,
-      offsetY: -(base.height - top) * scale,
-    });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(width * scale);
-    canvas.height = Math.ceil(height * scale);
+  const viewport = page.getViewport({
+    scale,
+    offsetX: -left * scale,
+    offsetY: -(base.height - top) * scale,
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(width * scale);
+  canvas.height = Math.ceil(height * scale);
+  try {
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("This page could not be read.");
     context.fillStyle = "#ffffff";
@@ -386,21 +399,17 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
     drawSmoothly(context);
     await page.render({ canvasContext: context, viewport }).promise;
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-    const key = pictureKey(pixels);
-    let result = results.get(key);
+    const key = await keyOf(pixels);
+    // Read before, in this session or an earlier one: no engine is needed.
+    let result = results.get(key) ?? (await keptReading(key));
     if (result) results.delete(key);
     else {
-      evenOut(pixels);
-      const lean = leanOf(pixels);
-      let level = pixels;
-      if (lean !== 0) {
-        // Buttons and table headers are found where they stand level, so this starts afresh.
-        level = straight(context.getImageData(0, 0, canvas.width, canvas.height), lean);
-        evenOut(level);
-        emptyCorners(level, lean);
-      }
-      result = await readWell(engine, level, scale, height);
-      result.lines = leanAgain(result.lines, lean, canvas.width / scale, height);
+      result = await withEngine(async (engine) => {
+        const prepared = await preparePicture(pixels, key);
+        const read = await readWell(engine, prepared, scale, height);
+        read.lines = leanAgain(read.lines, prepared.lean, canvas.width / scale, height);
+        return read;
+      });
       for (const line of result.lines) {
         const [x1, y1, x2, y2] = line.box;
         const x = Math.max(0, Math.floor(x1 * scale));
@@ -411,12 +420,14 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
           line.color = sampleTextColors(context.getImageData(x, y, wide, high)).text;
         }
       }
+      void keepReading(key, result);
     }
     results.set(key, result);
     if (results.size > RESULTS_KEPT) results.delete(results.keys().next().value!);
-    canvas.width = 0;
     return area ? moved(result, left, bottom) : result;
-  });
+  } finally {
+    canvas.width = 0;
+  }
 }
 
 const movedBox = ([x1, y1, x2, y2]: Box, x: number, y: number): Box => [
