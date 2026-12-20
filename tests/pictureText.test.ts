@@ -3,13 +3,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it, vi } from "vitest";
 import type { Box } from "../src/lib/annotations";
 import { evenOut } from "../src/lib/ocr/evenOut";
-import {
-  linesFromBlocks,
-  mergeReadings,
-  tidyLines,
-  withoutNoise,
-  worthSecondReading,
-} from "../src/lib/ocr/ocrLines";
+import { linesFromBlocks, mergeReadings, tidyLines, withoutNoise } from "../src/lib/ocr/ocrLines";
 import type { OcrLine, RecognizedBlock } from "../src/lib/ocr/ocrLines";
 import { pictureRegions, withoutRealText } from "../src/lib/ocr/pictureText";
 import { writePictureText } from "../src/lib/pdf/pdfTextLayer";
@@ -79,7 +73,6 @@ describe("text in pictures: readings", () => {
 
   it("replaces a Latin guess in a Bangla line", () => {
     const first = [lineOf([["Pptdiat", 4], ["প্রতিদিন", 91]])]; // prettier-ignore
-    expect(worthSecondReading(first)).toBe(true);
     const second = [lineOf([["শিক্ষার্থীরা", 0], ["প্রতিদিন", 91]])]; // prettier-ignore
     expect(mergeReadings(first, second)[0].text).toBe("শিক্ষার্থীরা প্রতিদিন");
   });

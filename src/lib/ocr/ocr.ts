@@ -1,9 +1,11 @@
-import type { Worker as Recognizer } from "tesseract.js";
+import type { ImageLike, Worker as Recognizer } from "tesseract.js";
 import simdCore from "tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url";
 import plainCore from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
 import workerPath from "tesseract.js/dist/worker.min.js?url";
 import type { Box } from "../annotations";
+import { leanAgain, leanOf } from "./deskew";
 import { evenOut } from "./evenOut";
+import { greyPicture } from "./pictureFile";
 import { dictionary } from "../dictionary/entries";
 import { isKnownWord } from "../dictionary/lookup";
 import { IDENTITY, imageBoxes } from "../convert/pageShapes";
@@ -13,15 +15,19 @@ import type { PDFPageProxy } from "../pdfjs";
 import {
   banglaShare,
   disputedWords,
+  isSure,
   linesFromBlocks,
   mergeReadings,
   mostlyDrawnText,
   tidyLines,
   withoutNoise,
+  withoutStrayBangla,
   worthLookingCloser,
-  worthSecondReading,
 } from "./ocrLines";
 import type { OcrLine, PageDrawing } from "./ocrLines";
+import { onPage, piecesOf, sheetOf, standSideBySide } from "./pieces";
+import type { Piece } from "./pieces";
+import { correctSpelling } from "./spelling";
 
 /**
  * Reading pages whose letters are only shapes: scans, and PDFs from design programs that turned
@@ -59,13 +65,13 @@ const hasSimd = () => {
 const absolute = (path: string) => new URL(path, document.baseURI).href;
 
 /**
- * Bangla is read with its own data alone: together with the English data, some Bangla words come
- * out as Latin letters, and it takes twice as long.
+ * Bangla is read twice, with the data of its script ("Bengali", which knows Latin letters too) and
+ * with that of the language. They get different letters wrong, so each corrects the other.
  */
-type Languages = "ben" | "ben+eng";
+type Languages = "ben" | "ben+eng" | "Bengali" | "eng";
 
-/** Columns and paragraphs, or words anywhere (posters, forms, labels in drawings). */
-type Layout = "page" | "scattered";
+/** Columns and paragraphs, words anywhere (posters, labels), or one line below the other. */
+type Layout = "page" | "scattered" | "list";
 
 interface Engine {
   recognizer: Recognizer;
@@ -76,7 +82,9 @@ interface Engine {
 async function setUp(recognizer: Recognizer, layout: Layout) {
   const { PSM } = (await import("tesseract.js")).default;
   await recognizer.setParameters({
-    tessedit_pageseg_mode: layout === "page" ? PSM.AUTO : PSM.SPARSE_TEXT,
+    tessedit_pageseg_mode: { page: PSM.AUTO, scattered: PSM.SPARSE_TEXT, list: PSM.SINGLE_BLOCK }[
+      layout
+    ],
     user_defined_dpi: String(DPI),
     // The line along the top of Bangla letters looks like noise to these filters, which would
     // drop whole lines of text.
@@ -146,7 +154,7 @@ async function withEngine<T>(task: (engine: Engine) => Promise<T>): Promise<T> {
 export const OCR_PAGES_AT_ONCE = LIMIT;
 
 /** What the last pages were best read with. */
-let usual: Languages = "ben";
+let usual: Languages = "Bengali";
 
 /** A part of a page as it is shown, in points from its bottom left corner. */
 export interface Area {
@@ -193,35 +201,123 @@ async function merge(first: OcrLine[], second: OcrLine[]): Promise<OcrLine[]> {
 /** Every reading a picture needs, put together. */
 async function readWell(
   engine: Engine,
-  canvas: HTMLCanvasElement,
+  pixels: ImageData,
   scale: number,
   height: number,
 ): Promise<RecognizedPage> {
-  const read = async (languages: Languages, layout: Layout = "page") => {
+  const page = greyPicture(pixels);
+  const recognized = async (picture: Uint8Array, languages: Languages, layout: Layout) => {
     const recognizer = await speak(engine, languages, layout);
-    const { data } = await recognizer.recognize(canvas, {}, { blocks: true, text: false });
-    return linesFromBlocks(data.blocks ?? [], scale, height);
+    const { data } = await recognizer.recognize(
+      // The engine also takes the bytes of a picture file, which its types leave out.
+      picture as unknown as ImageLike,
+      {},
+      { blocks: true, text: false },
+    );
+    return data.blocks ?? [];
+  };
+  const read = async (languages: Languages, layout: Layout = "page") =>
+    linesFromBlocks(await recognized(page, languages, layout), scale, height);
+  /** The same text once more, every piece of it on a line of its own. */
+  const readPieces = async (pieces: Piece[]) => {
+    const { picture, rows } = sheetOf(pixels, pieces);
+    const blocks = await recognized(greyPicture(picture), "eng", "list");
+    return linesFromBlocks(onPage(blocks, rows), scale, height);
   };
   // Other pages are read at the same time and may change `usual` in between.
-  const language = usual;
-  let result = await read(language);
-  if (language === "ben") {
-    if (result.lines.length === 0 || worthSecondReading(result.lines)) {
-      const both = await read("ben+eng");
-      if (banglaShare(both.lines) < 0.02) result = both;
-      else result = { ...both, lines: await merge(both.lines, result.lines) };
-    }
-  } else if (banglaShare(result.lines) > 0.02) {
+  let result = await read(usual);
+  const both = engine.languages === "ben+eng" ? result : undefined;
+  const pieces = piecesOf(pixels);
+  let isBangla = banglaShare(result.lines) >= 0.02;
+  let inPieces: OcrLine[] | undefined;
+  if (isBangla && pieces.length > 0 && banglaShare(withoutStrayBangla(result.lines)) < 0.02) {
+    // No Bangla word is sure: blurred English is taken for Bangla too.
+    inPieces = (await readPieces(pieces)).lines;
+    isBangla = !isSure(inPieces);
+  }
+  if (isBangla) {
+    if (both) result = await read("Bengali");
     result.lines = await merge(result.lines, (await read("ben")).lines);
+    if (both) result.lines = await merge(result.lines, both.lines);
+  } else {
+    if (!both) result = await read("ben+eng");
+    if (
+      !inPieces &&
+      pieces.length > 0 &&
+      (result.lines.length === 0 || worthLookingCloser(result.lines) || standSideBySide(pieces))
+    ) {
+      inPieces = (await readPieces(pieces)).lines;
+    }
+    if (inPieces) result.lines = await merge(result.lines, inPieces);
+  }
+  if (!isBangla || banglaShare(result.lines) < 0.02) {
+    result.lines = withoutStrayBangla(result.lines);
   }
   if (result.lines.length === 0 || worthLookingCloser(result.lines)) {
-    const scattered = await read("ben+eng", "scattered");
+    // Where there are Latin words, the English data is needed; without it this is quicker.
+    const latin = result.lines.some((line) => /[A-Za-z]{2}/.test(line.text));
+    const scattered = await read(
+      !latin && result.lines.length > 0 ? "Bengali" : isBangla ? "ben+eng" : "eng",
+      "scattered",
+    );
     result.lines = await merge(result.lines, scattered.lines);
   }
   // Pages of one document are mostly in one language.
-  if (result.lines.length > 0) usual = banglaShare(result.lines) > 0.6 ? "ben" : "ben+eng";
+  if (result.lines.length > 0) usual = banglaShare(result.lines) > 0.6 ? "Bengali" : "ben+eng";
+  result.lines = await correctSpelling(result.lines, (word) => isKnownWord(dictionary, word));
   result.lines = withoutNoise(tidyLines(result.lines));
   return result;
+}
+
+/**
+ * Pictures coarser than the one that is read are drawn with soft edges. pdf.js draws them as hard
+ * squares, and letters made of squares are read wrongly.
+ */
+function drawSmoothly(context: CanvasRenderingContext2D) {
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  Object.defineProperty(context, "imageSmoothingEnabled", {
+    get: () => true,
+    set: () => undefined,
+  });
+}
+
+/** A picture turned around its middle so that its lines are level. */
+function straight(pixels: ImageData, lean: number): ImageData {
+  const { width, height } = pixels;
+  const [leaning, level] = [0, 1].map(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  });
+  const context = level.getContext("2d", { willReadFrequently: true });
+  if (!context) return pixels;
+  leaning.getContext("2d")?.putImageData(pixels, 0, 0);
+  // The corners that the turned picture leaves open get about the colour of what is beside them.
+  context.drawImage(leaning, 0, 0);
+  context.imageSmoothingQuality = "high";
+  context.translate(width / 2, height / 2);
+  context.rotate((-lean * Math.PI) / 180);
+  context.drawImage(leaning, -width / 2, -height / 2);
+  const result = context.getImageData(0, 0, width, height);
+  leaning.width = 0;
+  level.width = 0;
+  return result;
+}
+
+/** Nothing is read in the corners that `straight` left open. */
+function emptyCorners({ data, width, height }: ImageData, lean: number) {
+  const [sin, cos] = [Math.sin((lean * Math.PI) / 180), Math.cos((lean * Math.PI) / 180)];
+  const [right, bottom] = [width / 2 - 2, height / 2 - 2];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [across, down] = [x + 0.5 - width / 2, y + 0.5 - height / 2];
+      const isInside =
+        Math.abs(across * cos - down * sin) < right && Math.abs(across * sin + down * cos) < bottom;
+      if (!isInside) data.fill(255, (y * width + x) * 4, (y * width + x) * 4 + 4);
+    }
+  }
 }
 
 async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPage> {
@@ -244,19 +340,24 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
     if (!context) throw new Error("This page could not be read.");
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
+    drawSmoothly(context);
     await page.render({ canvasContext: context, viewport }).promise;
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
     const key = pictureKey(pixels);
     let result = results.get(key);
     if (result) results.delete(key);
     else {
-      const clean = document.createElement("canvas");
-      clean.width = canvas.width;
-      clean.height = canvas.height;
       evenOut(pixels);
-      clean.getContext("2d")?.putImageData(pixels, 0, 0);
-      result = await readWell(engine, clean, scale, height);
-      clean.width = 0;
+      const lean = leanOf(pixels);
+      let level = pixels;
+      if (lean !== 0) {
+        // Buttons and table headers are found where they stand level, so this starts afresh.
+        level = straight(context.getImageData(0, 0, canvas.width, canvas.height), lean);
+        evenOut(level);
+        emptyCorners(level, lean);
+      }
+      result = await readWell(engine, level, scale, height);
+      result.lines = leanAgain(result.lines, lean, canvas.width / scale, height);
       for (const line of result.lines) {
         const [x1, y1, x2, y2] = line.box;
         const x = Math.max(0, Math.floor(x1 * scale));

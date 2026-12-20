@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   banglaShare,
+  isSure,
   linesFromBlocks,
   mergeReadings,
   mostlyDrawnText,
-  worthSecondReading,
+  tidyLines,
 } from "../src/lib/ocr/ocrLines";
 import type { OcrLine, RecognizedBlock } from "../src/lib/ocr/ocrLines";
 
@@ -66,8 +67,6 @@ describe("recognised text", () => {
   it("takes doubtful lines from a second reading that is surer", () => {
     const first = [line("আমার সোনার বাংলা", 90, 100), line("হুয়াড ডোকু", 30, 60)];
     const second = [line("ABS VT", 40, 100), line("Word document", 95, 60)];
-    expect(worthSecondReading(first)).toBe(true);
-    expect(worthSecondReading(first.slice(0, 1))).toBe(false);
     expect(mergeReadings(first, second).map(({ text }) => text)).toEqual([
       "আমার সোনার বাংলা",
       "Word document",
@@ -77,5 +76,71 @@ describe("recognised text", () => {
   it("tells Bangla pages from others", () => {
     expect(banglaShare([line("আমার সোনার বাংলা", 90)])).toBeGreaterThan(0.6);
     expect(banglaShare([line("Only English here", 90)])).toBe(0);
+  });
+
+  const at = (text: string, x1: number, x2: number, confidence = 90, y = 100, high = 12) => ({
+    text,
+    confidence,
+    box: [x1, y, x2, y + high] as [number, number, number, number],
+  });
+  const row = (words: ReturnType<typeof at>[], y = 100): OcrLine => ({
+    ...line(words.map((word) => word.text).join(" "), 90, y + 3),
+    words,
+    box: [words[0].box[0], y, words.at(-1)!.box[2], y + 12],
+  });
+
+  it("keeps the mark at the end of a sentence that one reading missed, once", () => {
+    const merged = mergeReadings(
+      [row([at("সে", 10, 20), at("গেল", 25, 45, 95)])],
+      [row([at("সে", 10, 20), at("গেল।", 25, 48, 80)])],
+    );
+    expect(merged[0].text).toBe("সে গেল।");
+  });
+
+  it("prefers a known Bangla word to a short Latin one between Bangla words", () => {
+    const merged = mergeReadings(
+      [row([at("লোকজ", 10, 30), at("AT", 35, 50, 70), at("আছে", 55, 70)])],
+      [row([at("লোকজ", 10, 30), at("যন্ত্র", 35, 50, 60), at("আছে", 55, 70)])],
+      new Set(["AT", "যন্ত্র"]),
+    );
+    expect(merged[0].text).toBe("লোকজ যন্ত্র আছে");
+  });
+
+  it("takes apart one tall guess that stands for the starts of two rows", () => {
+    const first = [
+      row([at("আও", 10, 40, 24, 80, 32), at("পেয়েছি", 45, 80), at("আমি", 85, 99)]),
+      row([at("ওঠে", 42, 60, 90, 80)], 80),
+    ];
+    const second = [
+      row([at("এই", 10, 20), at("যে", 25, 38), at("পেয়েছি", 45, 80), at("আমি", 85, 99)]),
+      row([at("করে", 10, 38, 90, 80), at("ওঠে", 42, 60, 90, 80)], 80),
+    ];
+    expect(mergeReadings(first, second).map(({ text }) => text)).toEqual([
+      "এই যে পেয়েছি আমি",
+      "করে ওঠে",
+    ]);
+  });
+
+  it("keeps the decimal point that one reading missed", () => {
+    const merged = mergeReadings([row([at("85", 10, 30, 96)])], [row([at("8.5", 10, 30, 80)])]);
+    expect(merged[0].text).toBe("8.5");
+    const kept = mergeReadings([row([at("8.5", 10, 30, 80)])], [row([at("85", 10, 30, 96)])]);
+    expect(kept[0].text).toBe("8.5");
+  });
+
+  it("tells a reading that makes sense from a guess", () => {
+    expect(isSure([row([at("Region", 10, 40, 96), at("C", 60, 66, 40)])])).toBe(true);
+    expect(isSure([row([at("WN", 10, 40, 50), at("2022", 60, 80, 90)])])).toBe(false);
+    expect(isSure([])).toBe(false);
+  });
+
+  it("joins an amount that came in two parts, but not the number of an item", () => {
+    const text = (words: ReturnType<typeof at>[]) => tidyLines([row(words)])[0].text;
+    expect(text([at("Total", 10, 40), at("1,250.", 60, 90), at("00", 95, 105)])).toBe(
+      "Total 1,250.00",
+    );
+    expect(text([at("Day", 10, 40), at("08:", 60, 78), at("30", 82, 94)])).toBe("Day 08:30");
+    expect(text([at("Room", 10, 40), at("2:", 60, 70), at("75", 74, 86)])).toBe("Room 2: 75");
+    expect(text([at("1.", 10, 16), at("25", 20, 30), at("eggs", 34, 60)])).toBe("1. 25 eggs");
   });
 });

@@ -31,7 +31,7 @@ src/
     pageColors.ts          Background/text colour sampling for replaced text
     platform.ts            Desktop (Tauri) and browser file access
   workers/                 Web Worker that runs PDF operations off the main thread
-public/ocr/                Bangla and English data for reading scanned pages (tessdata_fast)
+public/ocr/                Data for reading pictures: ben (tessdata), Bengali and eng (tessdata_fast)
 src-tauri/                 Rust: file access, atomic saves, LibreOffice conversions
 src-tauri/dictionary/      The built-in dictionary (made by scripts/build-dictionary.py)
 tests/                     Vitest unit tests
