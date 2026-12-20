@@ -11,6 +11,7 @@ import {
 import type { OpenedFile } from "../lib/platform";
 import { getDropHandler } from "../lib/dropTarget";
 import { isPdfPath } from "../lib/pdf/pdfFiles";
+import { keptWorkReady, reopenWork } from "../lib/work/keeper";
 import { useDocumentStore } from "../store/documentStore";
 import { usePreferencesStore } from "../store/preferencesStore";
 
@@ -41,7 +42,9 @@ export function usePdfOpener() {
           failures.push(errorMessage(error));
         }
       }
-      addDocuments(opened);
+      // The tabs of the last time come first.
+      await keptWorkReady();
+      addDocuments(await reopenWork(opened));
       usePreferencesStore
         .getState()
         .addRecent(opened.flatMap((file) => (file.path ? [file.path] : [])));

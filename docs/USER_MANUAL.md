@@ -32,7 +32,7 @@ PDF Studio has three main areas. You can reach all of them from the buttons at t
 
 Click the logo at the top left to go to the start screen. Your PDFs stay open; click a tab to return to one. The moon/sun button switches between your last light and dark themes. The **?** button opens themes, preferences, updates and help.
 
-> **Toolbar buttons are icons.** To keep the window tidy, buttons show only their icon. Rest the pointer on one (or reach it with Tab) to see its name and keyboard shortcut, for example "Save a copy ⌘S".
+> **Toolbar buttons are icons.** To keep the window tidy, buttons show only their icon. Rest the pointer on one (or reach it with Tab) to see its name and keyboard shortcut, for example "Export as PDF… ⌘S".
 
 **Opening PDFs.** Click **Open PDF**, or drag one or more PDF files onto the window. Each file opens in its own tab at the top.
 
@@ -42,7 +42,7 @@ Click the logo at the top left to go to the start screen. Your PDFs stay open; c
 - **Mac:** click a PDF in Finder and press ⌘ I. Pick PDF Studio under **Open with**, then click **Change All…**.
 - **Ubuntu:** right-click a PDF, choose **Open With…**, pick PDF Studio and turn on **Always use for this file type**. (The `.AppImage` is not listed there.)
 
-A dot on a tab means the document has unsaved changes. Click the **×** on a tab to close it; PDF Studio asks before closing anything you haven't saved.
+A dot on a tab means the document has changes you haven't exported. Click the **×** on a tab to close it; PDF Studio asks before closing anything you haven't exported.
 
 **Password-protected PDFs.** PDF Studio asks for the password when you open them. You can read and search them; **Edit** and **Organize** are not available for them.
 
@@ -70,7 +70,7 @@ When a PDF is open, the toolbar has three modes on the left: **View**, **Edit** 
 | Hide the toolbar             | Click the small arrow at its right end. The handle at the top of the page brings it back.                                                                                                                                                                                                                                                                                                                          |
 | Look up a word               | Select a word or phrase and click the small book button above it. See [Dictionary](#dictionary).                                                                                                                                                                                                                                                                                                                   |
 | Copy text                    | Select it with the mouse and press Ctrl/⌘ + C.                                                                                                                                                                                                                                                                                                                                                                     |
-| Print                        | Click the printer button, or press Ctrl/⌘ + P. Marks you have not saved yet are printed too.                                                                                                                                                                                                                                                                                                                       |
+| Print                        | Click the printer button, or press Ctrl/⌘ + P. Marks you have not exported yet are printed too.                                                                                                                                                                                                                                                                                                                    |
 | See the details of a PDF     | Click the **ⓘ** button: file size, pages, page size, title, author and dates.                                                                                                                                                                                                                                                                                                                                      |
 
 The buttons at the bottom right (zoom, book view, full screen) hide while the pointer rests. Move it to bring them back.
@@ -115,6 +115,7 @@ Everything you can add to a page is under the **Insert** button at the left end 
 | **Underline**               | Select text to underline it.                                                                                                                                                                           |
 | **Strikethrough**           | Select text to strike it out.                                                                                                                                                                          |
 | **Pen**                     | Draw freehand with a mouse, trackpad or pen.                                                                                                                                                           |
+| **Eraser**                  | Appears next to the pen. Drag over pen drawings. **Part** erases what you move over, **Whole line** the line you touch.                                                                                |
 
 ### Colours and sizes
 
@@ -147,11 +148,15 @@ Sticky notes have their own six colours at the top of the note. Drag the note's 
 
 ### Undo and redo
 
-Use the curved arrows at the top right, or press Ctrl/⌘ + Z to undo and Ctrl/⌘ + Shift + Z (or Ctrl/⌘ + Y) to redo. Undo works for every edit, page change and stamp until you close the document.
+Use the curved arrows at the top right, or press Ctrl/⌘ + Z to undo and Ctrl/⌘ + Shift + Z (or Ctrl/⌘ + Y) to redo. Undo works for every edit, page change and stamp, also after you closed the document or PDF Studio.
 
-### How edits are saved
+### Edit history
 
-Your marks are saved as standard PDF annotations, so they show up in other PDF apps (Preview, Acrobat, browsers) and can still be edited there.
+Click the clock with the arrow, next to undo and redo, to see every step with its time, newest first. Click a step to see the PDF as it was then; click a later one to go forward again. If you change something after going back, the steps after it are replaced. PDF Studio keeps up to 300 steps, and up to 20 for changes to the pages themselves.
+
+### How edits are exported
+
+Your marks are exported as standard PDF annotations, so they show up in other PDF apps (Preview, Acrobat, browsers) and can still be edited there.
 
 > **Edit existing text covers, it doesn't erase.** The old text is hidden under a box in the page's colour with the new text on top, but it is still inside the file. Don't use it to remove private information such as account numbers.
 
@@ -184,7 +189,7 @@ If you switch to Organize pages while you have marks from Edit mode, they're add
 
 ![The Create screen](screenshots/create.webp)
 
-Click **Create** at the top. Choose one of four tools. Whatever you create opens in a new tab, ready to edit and save.
+Click **Create** at the top. Choose one of four tools. Whatever you create opens in a new tab, ready to edit and export.
 
 ### Blank PDF
 
@@ -256,7 +261,7 @@ Images to PDF, PDF to images and PDF to text never need LibreOffice. To remove a
 
 ### Where the new files go
 
-The new PDFs open in PDF Studio, so you can check them and save them where you like.
+The new PDFs open in PDF Studio, so you can check them and export them where you like.
 
 ### From PDF
 
@@ -275,13 +280,21 @@ The text of scanned pages is read on your computer, in Bangla and English, so th
 
 ---
 
-## Saving your work
+## Keeping and exporting your work
 
-Click **Save as…** at the top right, or press Ctrl/⌘ + S, and choose where to save. PDF Studio writes the file safely, so a crash can't leave you with a half-written PDF.
+**Keeping.** PDF Studio stores every change on your computer as soon as you make it. If it crashes or your computer loses power, your PDFs open again with your changes the next time. Only text you are typing at that very moment can be missing.
 
-If the document has no changes, the button says **Save a copy**.
+**Exporting.** Your PDF file itself changes only when you export. Click **Export as PDF…** at the top right, or press Ctrl/⌘ + S, and choose where to put the file. PDF Studio writes it safely, so a crash can't leave you with a half-written PDF.
 
-When you quit with unsaved changes, PDF Studio asks whether to save them first.
+**Closing.** When you close a PDF or quit with new changes, PDF Studio asks what to do:
+
+| Choice                | What happens                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| **Export…**           | Writes the PDF file first, then closes.                                                            |
+| **Close** or **Quit** | Keeps your changes. Open the PDF again, or pick it under **Not exported yet** on the start screen. |
+| **Discard changes**   | Deletes your changes and their history for good. Your PDF file stays as it was.                    |
+
+The history of a PDF you exported and closed is deleted after 30 days, or when you clear it under **?** → **Preferences** → **Edit history**. Changes you haven't exported stay until you export or delete them. If another app changed the PDF in the meantime, it opens as it is now, and your earlier changes stay on the start screen.
 
 ---
 
@@ -291,7 +304,7 @@ Click the **?** button at the top right (or press Ctrl/⌘ + , for preferences).
 
 **Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the app icon. On Windows the icon changes while PDF Studio is open. On a Mac it changes everywhere; if **Themes** shows **App icon**, click **Allow…** once and enter your password to have it in Finder, Launchpad and the Dock of a closed app too. On Linux the title bar follows too, and the dock icon may need a few seconds; with the AppImage, the desktop chooses the icon.
 
-**Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen.
+**Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen. You can also clear the edit history of exported PDFs.
 
 **Updates.** When a new version is out, PDF Studio can:
 
@@ -302,7 +315,7 @@ Click the **?** button at the top right (or press Ctrl/⌘ + , for preferences).
 | **Install automatically**      | The update is downloaded and then installed when you quit.                        |
 | **Off**                        | PDF Studio never checks. **Check now** still works.                               |
 
-PDF Studio asks about unsaved changes before it restarts for an update. A Mac, and Ubuntu with the `.deb`, then ask for your password, because the app belongs to the system there.
+PDF Studio asks about changes you haven't exported before it restarts for an update. A Mac, and Ubuntu with the `.deb`, then ask for your password, because the app belongs to the system there.
 
 ---
 
@@ -324,7 +337,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 | Shortcut            | Action                                                                      |
 | ------------------- | --------------------------------------------------------------------------- |
-| ⌘ S                 | Save as                                                                     |
+| ⌘ S                 | Export as PDF                                                               |
 | ⌘ P                 | Print                                                                       |
 | ⌘ ,                 | Preferences                                                                 |
 | ⌘ F                 | Search (Enter / Shift Enter for next / previous match)                      |
@@ -346,7 +359,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 ## Good to know
 
 - **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates, and to download LibreOffice if you ask for it.
-- **Your original is safe.** Changes are only written when you save, and you choose where.
+- **Your original is safe.** Changes are only written to a PDF file when you export, and you choose where.
 - **Characters in added text.** Text boxes, replaced text, page numbers, headers, footers and watermarks work with Bangla and most other languages. Bangla from old PDFs that store it in drawing order (for example "িক" for "কি") is put back in typing order when you edit it.
 - **Converted Word files** are a close match, not a perfect copy. Check the result, especially complex layouts.
 

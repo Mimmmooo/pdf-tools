@@ -8,17 +8,22 @@ export interface UnsavedChangesPrompt {
 
 interface UnsavedChangesDialogProps {
   prompt: UnsavedChangesPrompt;
+  /** The changes stay on this computer when they are not exported. */
+  kept: boolean;
   busy: boolean;
-  onSave: () => void;
+  onExport: () => void;
+  onKeep: () => void;
   onDiscard: () => void;
   onCancel: () => void;
 }
 
-/** "Save changes?" dialog shown before closing a tab or quitting with unsaved edits. */
+/** Shown before closing a tab or quitting with changes that are in no PDF file yet. */
 export default function UnsavedChangesDialog({
   prompt,
+  kept,
   busy,
-  onSave,
+  onExport,
+  onKeep,
   onDiscard,
   onCancel,
 }: UnsavedChangesDialogProps) {
@@ -31,17 +36,15 @@ export default function UnsavedChangesDialog({
   }, [busy, onCancel]);
 
   const single = prompt.names.length === 1;
-  const title =
-    prompt.kind === "close"
-      ? `Save changes to “${prompt.names[0]}” before closing?`
-      : single
-        ? `Save changes to “${prompt.names[0]}” before quitting?`
-        : `You have unsaved changes in ${prompt.names.length} documents. Save them before quitting?`;
+  const closing = prompt.kind === "close" ? "closing" : "quitting";
+  const title = single
+    ? `Export “${prompt.names[0]}” before ${closing}?`
+    : `${prompt.names.length} documents have changes you haven’t exported. Export them before quitting?`;
 
   return (
     <div className="modal-backdrop" role="presentation">
       <div
-        className="modal"
+        className="modal unsaved-dialog"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="unsaved-title"
@@ -56,18 +59,27 @@ export default function UnsavedChangesDialog({
               ))}
             </ul>
           )}
-          <p>Your changes will be lost if you don’t save them.</p>
+          <p>
+            {kept
+              ? "Your PDF file doesn’t have your latest changes yet. They are kept in PDF Studio, so you can go on later."
+              : "Your changes could not be kept on this computer. They will be lost if you don’t export them."}
+          </p>
         </div>
         <div className="modal-actions">
-          <button className="secondary-button" disabled={busy} onClick={onDiscard}>
-            Don’t Save
+          <button className="secondary-button danger" disabled={busy} onClick={onDiscard}>
+            Discard changes
           </button>
           <span className="modal-spacer" />
           <button className="secondary-button" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
-          <button className="primary-button compact" disabled={busy} autoFocus onClick={onSave}>
-            {single ? "Save…" : "Save All…"}
+          {kept && (
+            <button className="secondary-button" disabled={busy} onClick={onKeep}>
+              {prompt.kind === "close" ? "Close" : "Quit"}
+            </button>
+          )}
+          <button className="primary-button compact" disabled={busy} autoFocus onClick={onExport}>
+            {single ? "Export…" : "Export all…"}
           </button>
         </div>
       </div>

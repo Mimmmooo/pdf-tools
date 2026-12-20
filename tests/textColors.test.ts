@@ -54,4 +54,16 @@ describe("text colours from drawing operations", () => {
     expect(colors.colorOf("Gradient")).toBeUndefined();
     expect(colors.colorOf("Missing")).toBeUndefined();
   });
+
+  it("knows ligatures that the font names as one letter", () => {
+    const colors = TextColors.fromOperators(
+      [OPS.showText, OPS.setFillRGBColor, OPS.showText],
+      [[glyphs("sta\ufb00 o\ufb03ce")], [255, 0, 0], [glyphs("o\ufb00er")]],
+      OPS,
+    );
+    expect(["sta", "ff", "o", "ffi", "ce"].map((text) => colors.colorOf(text))).toEqual(
+      Array(5).fill("#000000"),
+    );
+    expect(["o", "ff", "er"].map((text) => colors.colorOf(text))).toEqual(Array(3).fill("#ff0000"));
+  });
 });

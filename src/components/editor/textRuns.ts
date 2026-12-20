@@ -6,6 +6,7 @@ import { readShapes } from "../../lib/convert/pageShapes";
 import { readTextContent } from "../../lib/convert/pdfExport";
 import { loadDocumentFont } from "../../lib/documentFonts";
 import type { PdfFontObject } from "../../lib/documentFonts";
+import { joinLinePieces } from "../../lib/linePieces";
 import { measureInk } from "../../lib/measureText";
 import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
 import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
@@ -33,6 +34,8 @@ export interface TextRun {
   italic: boolean;
   /** The colour the PDF draws the text in, when it is one plain colour. */
   color?: string;
+  /** The pieces the line came in, when there are several. */
+  pieces?: TextRun[];
 }
 
 /** Lines read from the page's picture, for pages whose letters are only shapes. */
@@ -150,14 +153,16 @@ export async function loadTextRuns(
   }
   const argsArray = (operators?.argsArray ?? []) as unknown[][];
   const fnArray = operators?.fnArray ?? [];
+  const drawn = drawnText(fnArray, argsArray);
+  const borders = readShapes(fnArray, argsArray).segments;
   // One line of Bangla often comes in many pieces; it is replaced as a whole.
-  const joined: TextRun[] = runs.some((run) => BENGALI.test(run.text))
+  const bangla: TextRun[] = runs.some((run) => BENGALI.test(run.text))
     ? joinBanglaPieces(
         runs.map((run) => ({ ...run, y: run.baseline, size: run.fontSize })),
-        drawnText(fnArray, argsArray),
+        drawn,
         (one, other) => one.fontName === other.fontName,
         {
-          lines: readShapes(fnArray, argsArray).segments,
+          lines: borders,
           merge: (into, added) => {
             into.box = unionBoxes([into.box, added.box]);
             into.color ??= added.color;
@@ -165,6 +170,8 @@ export async function loadTextRuns(
         },
       )
     : runs;
+  // So does a line with ligatures.
+  const joined: TextRun[] = joinLinePieces(bangla, drawn, borders);
   const text = joined.map((run) => run.text).join("");
   if (!(await needsRecognition(page, text, [...fontNames]))) return joined;
   await beforeRecognizing?.();

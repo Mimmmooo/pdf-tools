@@ -3,18 +3,33 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnsavedChangesPrompt } from "../components/UnsavedChangesDialog";
 import { logError } from "../lib/log";
 import { isDesktop } from "../lib/platform";
-import { saveDocumentAs } from "../lib/saveDocument";
+import { finishTyping } from "../lib/pendingTyping";
+import { exportDocument } from "../lib/exportDocument";
+import { discardOnClose, finishKeeping, isKeeping } from "../lib/work/keeper";
 import { useDocumentStore } from "../store/documentStore";
+import type { PdfDocumentEntry } from "../store/documentStore";
 import { installsOnQuit, useUpdateStore } from "../store/updateStore";
+import { useWorkStore } from "../store/workStore";
 
 interface PendingClose {
   prompt: UnsavedChangesPrompt;
   ids: string[];
-  /** Runs once the documents are saved or the user chose not to save. */
+  /** Runs once the user has chosen what to do with the changes. */
   proceed: () => void;
 }
 
-const dirtyDocuments = () => useDocumentStore.getState().documents.filter((doc) => doc.dirty);
+/**
+ * Whether to mention that a document's changes are not exported. Not again for changes that were
+ * only brought back, unless they could not be kept.
+ */
+const needsReminder = (doc: PdfDocumentEntry) =>
+  doc.dirty && (!doc.restored || useWorkStore.getState().failed.includes(doc.id));
+
+/** Documents to ask about, counting text that is still being typed. */
+const unexportedDocuments = () => {
+  finishTyping();
+  return useDocumentStore.getState().documents.filter(needsReminder);
+};
 
 /** Close the app. `installUpdate` is false when it is about to be uninstalled. */
 export async function quitApp(installUpdate = true): Promise<void> {
@@ -28,23 +43,24 @@ export async function quitApp(installUpdate = true): Promise<void> {
 }
 
 /**
- * Asks "Save changes?" before a tab with unsaved changes closes, and before the app quits
- * (window close button, Cmd+Q, Alt+F4) while any document has unsaved changes.
+ * Before a tab closes or the app quits (window close button, Cmd+Q, Alt+F4), says that changes
+ * are not in a PDF file yet. They are kept on this computer, unless the user discards them.
  */
 export function useUnsavedChangesGuard() {
   const [pending, setPending] = useState<PendingClose | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
 
   const closeDocument = useDocumentStore((state) => state.closeDocument);
 
-  /** Close a tab, asking first when it has unsaved changes. */
+  /** Close a tab, asking first when it has changes that are not exported. */
   const requestCloseDocument = useCallback(
     (id: string) => {
+      finishTyping();
       const doc = useDocumentStore.getState().documents.find((entry) => entry.id === id);
       if (!doc) return;
-      if (!doc.dirty) {
+      if (!needsReminder(doc)) {
         closeDocument(id);
         return;
       }
@@ -57,10 +73,12 @@ export function useUnsavedChangesGuard() {
     [closeDocument],
   );
 
-  /** Run something that ends the app, asking first when documents have unsaved changes. */
-  const requestQuit = useCallback((proceed: () => void) => {
+  /** Run something that ends the app, asking first when changes are not exported. */
+  const requestQuit = useCallback((end: () => void) => {
+    // Nothing may be left half written.
+    const proceed = () => void finishKeeping().then(end);
     if (pendingRef.current?.prompt.kind === "quit") return;
-    const dirty = dirtyDocuments();
+    const dirty = unexportedDocuments();
     if (dirty.length === 0) {
       proceed();
       return;
@@ -76,7 +94,9 @@ export function useUnsavedChangesGuard() {
   useEffect(() => {
     if (!isDesktop()) {
       const onBeforeUnload = (event: BeforeUnloadEvent) => {
-        if (dirtyDocuments().length === 0) return;
+        if (unexportedDocuments().length === 0) return;
+        // Changes that are kept come back the next time.
+        if (!isKeeping() && useWorkStore.getState().failed.length === 0) return;
         event.preventDefault();
         event.returnValue = "";
       };
@@ -89,7 +109,14 @@ export function useUnsavedChangesGuard() {
     void getCurrentWindow()
       .onCloseRequested((event) => {
         const installing = useUpdateStore.getState().status === "installing";
-        if (dirtyDocuments().length === 0 && !installsOnQuit() && !installing) return;
+        if (
+          unexportedDocuments().length === 0 &&
+          !isKeeping() &&
+          !installsOnQuit() &&
+          !installing
+        ) {
+          return;
+        }
         event.preventDefault();
         // The app closes or restarts by itself once the installation is done.
         if (!installing) requestQuit(() => void quitApp());
@@ -108,23 +135,35 @@ export function useUnsavedChangesGuard() {
 
   const cancel = useCallback(() => setPending(null), []);
 
-  const discard = useCallback(() => {
+  /** Go on without exporting. The changes are kept. */
+  const keep = useCallback(() => {
     const current = pendingRef.current;
     setPending(null);
     current?.proceed();
   }, []);
 
-  /** Save each document in turn; stop (and stay open) if any save is cancelled or fails. */
-  const save = useCallback(async () => {
+  /** Go on, and delete the changes. */
+  const discard = useCallback(() => {
     const current = pendingRef.current;
     if (!current) return;
-    setSaving(true);
+    for (const id of current.ids) {
+      discardOnClose(id);
+      closeDocument(id);
+    }
+    keep();
+  }, [closeDocument, keep]);
+
+  /** Export each document in turn; stop (and stay open) if any is cancelled or fails. */
+  const exportAll = useCallback(async () => {
+    const current = pendingRef.current;
+    if (!current) return;
+    setExporting(true);
     try {
       for (const id of current.ids) {
         const stillDirty = useDocumentStore
           .getState()
           .documents.some((doc) => doc.id === id && doc.dirty);
-        if (stillDirty && !(await saveDocumentAs(id))) {
+        if (stillDirty && !(await exportDocument(id))) {
           setPending(null);
           return;
         }
@@ -132,16 +171,21 @@ export function useUnsavedChangesGuard() {
       setPending(null);
       current.proceed();
     } finally {
-      setSaving(false);
+      setExporting(false);
     }
   }, []);
 
+  const kept = useWorkStore((state) => !pending?.ids.some((id) => state.failed.includes(id)));
+
   return {
     prompt: pending?.prompt ?? null,
-    saving,
+    /** The changes are safe on this computer. */
+    kept,
+    exporting,
     requestCloseDocument,
     requestQuit,
-    save: () => void save(),
+    exportAll: () => void exportAll(),
+    keep,
     discard,
     cancel,
   };

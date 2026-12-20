@@ -1,33 +1,44 @@
 import { create } from "zustand";
 import type { Annotation } from "../lib/annotations";
+import { describeChange } from "../lib/editHistory";
+import type { EditStep } from "../lib/editHistory";
 import type { OpenedFile } from "../lib/platform";
 
-/** How many earlier versions of a document are kept for undo. */
+/** How many different versions of the PDF itself are kept for undo. */
 export const UNDO_LIMIT = 20;
+/** How many steps are kept. Most change annotations only, which takes little room. */
+export const STEP_LIMIT = 300;
 
 /** One undoable state of a document: its PDF bytes and the annotations not yet written in. */
 export interface DocumentSnapshot {
   bytes: Uint8Array;
   annotations: Annotation[];
+  /** What led to this state. */
+  step: EditStep;
 }
 
-export interface PdfDocumentEntry {
+/**
+ * `annotations` are drawn in Edit mode. They are shown over the pages and written into the PDF
+ * when it is exported (or before a page operation).
+ */
+export interface PdfDocumentEntry extends DocumentSnapshot {
+  /** Stays the same when the document is brought back the next time the app runs. */
   id: string;
   name: string;
-  /** Path on disk when opened or saved on the desktop; null for browser uploads. */
+  /** Path on disk when opened or exported on the desktop; null for browser uploads. */
   path: string | null;
-  bytes: Uint8Array;
-  /**
-   * Annotations drawn in Edit mode. They are shown over the pages and written into the PDF
-   * when it is saved (or before a page operation).
-   */
-  annotations: Annotation[];
   /** Earlier versions, most recent last. */
   history: DocumentSnapshot[];
   /** Versions undone, most recent last. */
   future: DocumentSnapshot[];
-  /** True when there are changes that have not been saved. */
+  /** The PDF with the annotations written in, as "Organize pages" shows it. */
+  flattened?: Uint8Array;
+  /** True when there are changes that have not been exported. */
   dirty: boolean;
+  /** Brought back from an earlier time, and not changed since. */
+  restored?: boolean;
+  /** Of the exported file; before the first export it is that of the file opened. */
+  fingerprint?: string;
 }
 
 interface DocumentState {
@@ -37,30 +48,65 @@ interface DocumentState {
   openings: number;
   error: string;
   busy: boolean;
-  addDocuments: (files: OpenedFile[]) => void;
+  /** `created`: made in the app, so they are in no file yet. */
+  addDocuments: (files: OpenedFile[], created?: boolean) => void;
+  /** Open documents kept from an earlier time, with their history. */
+  restoreDocuments: (documents: PdfDocumentEntry[]) => void;
   closeDocument: (id: string) => void;
   setActive: (id: string) => void;
   setError: (message: string) => void;
   setBusy: (busy: boolean) => void;
   /**
-   * Replace a document's contents with an edited version (undoable). The pending annotations
-   * are replaced too, by default with none, because the caller has written them into `bytes`.
+   * Replace a document's contents with an edited version (undoable), in which the caller has
+   * written the pending annotations. `label` names the step in the history.
    */
-  applyEdit: (id: string, bytes: Uint8Array, annotations?: Annotation[]) => void;
+  applyEdit: (id: string, bytes: Uint8Array, label?: string) => void;
+  /** Keep the PDF with its annotations written in, for showing it. The document stays the same. */
+  flatten: (id: string, bytes: Uint8Array) => void;
   /** Replace the pending annotations (undoable). */
   setAnnotations: (id: string, annotations: Annotation[]) => void;
   undo: (id: string) => void;
   redo: (id: string) => void;
-  markSaved: (id: string, path: string | null, name: string) => void;
+  /** Go to a step of the history, counted from the oldest. Later steps can be redone. */
+  jumpTo: (id: string, index: number) => void;
+  markSaved: (id: string, path: string | null, name: string, fingerprint?: string) => void;
 }
 
-let nextId = 1;
-const createId = () => `doc-${nextId++}`;
+const createId = () => `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-const snapshot = (doc: PdfDocumentEntry): DocumentSnapshot => ({
-  bytes: doc.bytes,
-  annotations: doc.annotations,
+const snapshot = ({ bytes, annotations, step }: PdfDocumentEntry): DocumentSnapshot => ({
+  bytes,
+  annotations,
+  step,
 });
+
+/** The history with one more state, without the oldest ones when it gets too large. */
+function withSnapshot(doc: PdfDocumentEntry): DocumentSnapshot[] {
+  const history = [...doc.history, snapshot(doc)].slice(-STEP_LIMIT);
+  const versions = new Set<Uint8Array>();
+  let first = history.length;
+  while (first > 0) {
+    versions.add(history[first - 1].bytes);
+    if (versions.size > UNDO_LIMIT) break;
+    first -= 1;
+  }
+  return history.slice(first);
+}
+
+/** What every change of a document's state has in common. */
+const changed = { dirty: true, restored: false, flattened: undefined };
+
+/** Move to a step of the history, counted from the oldest. */
+function atStep(doc: PdfDocumentEntry, index: number): Partial<PdfDocumentEntry> | null {
+  const states = [...doc.history, snapshot(doc), ...[...doc.future].reverse()];
+  if (index === doc.history.length || !states[index]) return null;
+  return {
+    ...states[index],
+    ...changed,
+    history: states.slice(0, index),
+    future: states.slice(index + 1).reverse(),
+  };
+}
 
 function updateDocument(
   documents: PdfDocumentEntry[],
@@ -81,7 +127,7 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   error: "",
   busy: false,
 
-  addDocuments: (files) =>
+  addDocuments: (files, created = false) =>
     set((state) => {
       if (files.length === 0) return state;
 
@@ -98,14 +144,28 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
           id: createId(),
           ...file,
           annotations: [],
+          step: { label: created ? "Created" : "Opened", at: Date.now() },
           history: [],
           future: [],
-          dirty: false,
+          dirty: created,
         };
         documents.push(entry);
         activeId = entry.id;
       }
       return { documents, activeId, openings: state.openings + 1, error: "" };
+    }),
+
+  restoreDocuments: (restored) =>
+    set((state) => {
+      const added = restored.filter((doc) => !state.documents.some(({ id }) => id === doc.id));
+      const last = restored.at(-1);
+      if (!last) return state;
+      return {
+        documents: [...state.documents, ...added],
+        activeId: last.id,
+        openings: state.openings + 1,
+        error: "",
+      };
     }),
 
   closeDocument: (id) =>
@@ -125,16 +185,20 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   setError: (error) => set({ error }),
   setBusy: (busy) => set({ busy }),
 
-  applyEdit: (id, bytes, annotations = []) =>
+  applyEdit: (id, bytes, label = "Pages changed") =>
     set((state) => ({
       documents: updateDocument(state.documents, id, (doc) => ({
+        ...changed,
         bytes,
-        annotations,
-        history: [...doc.history, snapshot(doc)].slice(-UNDO_LIMIT),
+        annotations: [],
+        step: { label, at: Date.now() },
+        history: withSnapshot(doc),
         future: [],
-        dirty: true,
       })),
     })),
+
+  flatten: (id, flattened) =>
+    set((state) => ({ documents: updateDocument(state.documents, id, () => ({ flattened })) })),
 
   setAnnotations: (id, annotations) =>
     set((state) => ({
@@ -142,47 +206,39 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
         doc.annotations === annotations
           ? null
           : {
+              ...changed,
               annotations,
-              history: [...doc.history, snapshot(doc)].slice(-UNDO_LIMIT),
+              step: { label: describeChange(doc.annotations, annotations), at: Date.now() },
+              history: withSnapshot(doc),
               future: [],
-              dirty: true,
             },
       ),
     })),
 
   undo: (id) =>
     set((state) => ({
-      documents: updateDocument(state.documents, id, (doc) => {
-        const previous = doc.history.at(-1);
-        if (!previous) return null;
-        return {
-          bytes: previous.bytes,
-          annotations: previous.annotations,
-          history: doc.history.slice(0, -1),
-          future: [...doc.future, snapshot(doc)],
-          dirty: true,
-        };
-      }),
+      documents: updateDocument(state.documents, id, (doc) => atStep(doc, doc.history.length - 1)),
     })),
 
   redo: (id) =>
     set((state) => ({
-      documents: updateDocument(state.documents, id, (doc) => {
-        const next = doc.future.at(-1);
-        if (!next) return null;
-        return {
-          bytes: next.bytes,
-          annotations: next.annotations,
-          history: [...doc.history, snapshot(doc)].slice(-UNDO_LIMIT),
-          future: doc.future.slice(0, -1),
-          dirty: true,
-        };
-      }),
+      documents: updateDocument(state.documents, id, (doc) => atStep(doc, doc.history.length + 1)),
     })),
 
-  markSaved: (id, path, name) =>
+  jumpTo: (id, index) =>
     set((state) => ({
-      documents: updateDocument(state.documents, id, () => ({ path, name, dirty: false })),
+      documents: updateDocument(state.documents, id, (doc) => atStep(doc, index)),
+    })),
+
+  markSaved: (id, path, name, fingerprint) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, () => ({
+        path,
+        name,
+        dirty: false,
+        restored: false,
+        ...(fingerprint && { fingerprint }),
+      })),
     })),
 }));
 

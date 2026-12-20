@@ -6,6 +6,7 @@ import type { PageSizeName } from "../convert/imagesToPdf";
 import type { FontFiles } from "../annotations";
 import { FontCache, drawTextParts, partsWidth, splitByFont } from "./pdfAnnotations";
 import type { FontChoice, FontPart } from "./pdfAnnotations";
+import { pinDestinations } from "./pdfDestinations";
 import { loadSource } from "./pdfOperations";
 import { parsePageRanges } from "./pdfPageRanges";
 
@@ -56,6 +57,7 @@ export async function insertBlankPages(
   if (!Number.isInteger(position) || position < 0 || position > total) {
     throw new RangeError(`Pages can be inserted from 1 to ${total + 1}.`);
   }
+  pinDestinations(document);
   const neighbour = document.getPage(Math.max(0, Math.min(total - 1, position - 1)));
   const { width, height } = neighbour.getSize();
   const turned = neighbour.getRotation().angle % 180 !== 0;

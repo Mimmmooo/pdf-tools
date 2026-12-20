@@ -15,7 +15,7 @@ interface AppHeaderProps {
   onShowDocuments: () => void;
   /** Show the start screen; open PDFs stay open in their tabs. */
   onHome: () => void;
-  /** Close a tab; asks first when it has unsaved changes. */
+  /** Close a tab; asks first when it has changes that are not exported. */
   onRequestClose: (id: string) => void;
   updateVersion: string | null;
   onOpenSettings: (section: SettingsSection) => void;
@@ -82,7 +82,7 @@ export default function AppHeader({
                   onShowDocuments();
                 }}
               >
-                {doc.dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}
+                {doc.dirty && <span className="dirty-dot" aria-label="Changes not exported" />}
                 {doc.name}
               </button>
               <button

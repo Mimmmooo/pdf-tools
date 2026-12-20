@@ -35,6 +35,8 @@ import type {
 } from "../../lib/annotations";
 import { X } from "lucide-react";
 import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/measureText";
+import { eraseInk } from "../../lib/eraser";
+import { onFinishTyping } from "../../lib/pendingTyping";
 import { coverForLine } from "../../lib/pageBackground";
 import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
 import { logError } from "../../lib/log";
@@ -68,6 +70,8 @@ interface AnnotationLayerProps {
   onAdd: (annotation: Annotation) => void;
   onChange: (annotation: Annotation) => void;
   onRemove: (id: string) => void;
+  /** Pen drawings changed by the eraser, as one step; null for those it erased altogether. */
+  onErase: (changed: ReadonlyMap<string, Annotation | null>) => void;
   /** An item was double-clicked that is changed in a dialog (a formula). */
   onOpen?: (annotation: Annotation) => void;
   registerViewport: (pageNumber: number, viewport: PageViewport | null) => void;
@@ -92,7 +96,8 @@ interface Editing {
 type Drag =
   | { mode: "move"; start: Point; original: Annotation; moved: boolean }
   | { mode: "resize"; handle: ResizeHandle; original: Annotation; moved: boolean }
-  | { mode: "draw" };
+  | { mode: "draw" }
+  | { mode: "erase"; last: Point };
 
 /** The last item matching `test` (topmost when drawn in order). */
 function lastWhere<T>(items: readonly T[], test: (item: T) => boolean): T | undefined {
@@ -101,6 +106,8 @@ function lastWhere<T>(items: readonly T[], test: (item: T) => boolean): T | unde
   }
   return undefined;
 }
+
+const NOTHING_ERASED: ReadonlyMap<string, Annotation | null> = new Map();
 
 const insideBox = ([x, y]: Point, box: Box) =>
   x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
@@ -121,6 +128,7 @@ export default function AnnotationLayer({
   onAdd,
   onChange,
   onRemove,
+  onErase,
   onOpen,
   registerViewport,
   styleChange = null,
@@ -136,6 +144,9 @@ export default function AnnotationLayer({
   const [textRuns, setTextRuns] = useState<TextRun[] | null>(null);
   const [reading, setReading] = useState<"reading" | "failed" | null>(null);
   const [hoverRun, setHoverRun] = useState<TextRun | null>(null);
+  /** Pen drawings as the eraser leaves them, until the mouse button is released. */
+  const [erased, setErased] = useState<ReadonlyMap<string, Annotation | null>>(NOTHING_ERASED);
+  const [eraserAt, setEraserAt] = useState<Point | null>(null);
   const [hoverNoteId, setHoverNoteId] = useState<string | null>(null);
 
   const scale = viewport.scale;
@@ -274,10 +285,11 @@ export default function AnnotationLayer({
   const commitRef = useRef(commitEditing);
   commitRef.current = commitEditing;
 
-  // Picking another tool finishes the text being typed.
+  // Picking another tool finishes the text being typed, and so do saving, closing and quitting.
   useEffect(() => {
     commitRef.current();
   }, [tool]);
+  useEffect(() => onFinishTyping(() => commitRef.current()), []);
 
   // A click anywhere outside the open editor saves it. The click only finishes the edit: it
   // does not also start a new note or text box (on this page or another). This does not rely
@@ -363,9 +375,12 @@ export default function AnnotationLayer({
     );
 
   /** The original line of text at a point, unless it has been replaced already. */
-  const runAt = (point: Point) =>
-    textRuns
-      ? lastWhere(textRuns, (run) => insideBox(point, run.box) && !isReplaced(run))
+  const runAt = (point: Point, runs = textRuns) =>
+    runs
+      ? lastWhere(
+          runs,
+          (run) => insideBox(point, run.box) && !hiddenRuns.current.has(run) && !isReplaced(run),
+        )
       : undefined;
 
   /** The line that was clicked last; its text opens once the page behind it is known. */
@@ -377,19 +392,44 @@ export default function AnnotationLayer({
     [page, tool],
   );
 
+  /** Lines of text that cannot be seen: they lie under the cover of an edit that was saved. */
+  const hiddenRuns = useRef(new WeakSet<TextRun>());
+
   /** Type in place of a line of the page: the same spot, font, size and colour. */
-  const openRun = async (run: TextRun, base: { id: string; page: number }) => {
-    if (!textRuns || opening.current === run) return;
+  const openRun = async (
+    run: TextRun,
+    base: { id: string; page: number },
+    point: Point,
+    runs = textRuns,
+  ): Promise<void> => {
+    if (!runs || opening.current === run) return;
     opening.current = run;
     const behind = await coverForLine(
       page,
       run,
-      textRuns,
-      textRuns.filter(isReplaced),
+      runs,
+      runs.filter(isReplaced),
       scale * (window.devicePixelRatio || 1),
     );
     if (opening.current !== run) return;
     opening.current = null;
+    if (behind?.hidden) {
+      hiddenRuns.current.add(run);
+      setHoverRun(null);
+      const below = runAt(point, runs);
+      if (below) await openRun(below, base, point, runs);
+      return;
+    }
+    if (behind?.partlyHidden && run.pieces) {
+      // An earlier edit covers part of the line, so its pieces are no longer one text.
+      const { pieces } = run;
+      const apart = runs.flatMap((item) => (item === run ? pieces : [item]));
+      setTextRuns(apart);
+      setHoverRun(null);
+      const piece = runAt(point, apart);
+      if (piece) await openRun(piece, base, point, apart);
+      return;
+    }
     const background = behind?.background ?? "#ffffff";
     startEditing(
       {
@@ -418,6 +458,19 @@ export default function AnnotationLayer({
       true,
     );
   };
+
+  const eraserRadius = style.eraser === "line" ? tolerance : style.width / 2;
+  const erase = (from: Point, to: Point) =>
+    setErased((previous) => {
+      const next = new Map(previous);
+      for (const item of annotations) {
+        const current = next.has(item.id) ? next.get(item.id) : item;
+        if (current?.kind !== "ink") continue;
+        const left = eraseInk(current, from, to, eraserRadius, style.eraser ?? "part");
+        if (left !== current) next.set(item.id, left);
+      }
+      return next;
+    });
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
@@ -449,6 +502,12 @@ export default function AnnotationLayer({
         drag.current = { mode: "draw" };
         setDraft({ ...base, kind: "ink", width: style.width, strokes: [[...point]] });
         event.currentTarget.setPointerCapture(event.pointerId);
+        break;
+      case "eraser":
+        drag.current = { mode: "erase", last: point };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setEraserAt(point);
+        erase(point, point);
         break;
       case "rectangle":
       case "ellipse":
@@ -518,7 +577,7 @@ export default function AnnotationLayer({
         const run = runAt(point);
         if (run) {
           if (run === wasOpening) opening.current = run;
-          else void openRun(run, { id: base.id, page: base.page });
+          else void openRun(run, { id: base.id, page: base.page }, point);
         }
         break;
       }
@@ -529,6 +588,7 @@ export default function AnnotationLayer({
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
+    if (tool === "eraser") setEraserAt(toPdf(event));
     if (!current) {
       if (tool === "editText" && textRuns) {
         const run = runAt(toPdf(event)) ?? null;
@@ -537,6 +597,11 @@ export default function AnnotationLayer({
       return;
     }
     const point = toPdf(event);
+    if (current.mode === "erase") {
+      erase(current.last, point);
+      current.last = point;
+      return;
+    }
     if (current.mode === "resize") {
       current.moved = true;
       setDraft(resizeAnnotation(current.original, current.handle, point));
@@ -572,6 +637,11 @@ export default function AnnotationLayer({
   const onPointerUp = () => {
     const current = drag.current;
     drag.current = null;
+    if (current?.mode === "erase") {
+      if (erased.size > 0) onErase(erased);
+      setErased(NOTHING_ERASED);
+      return;
+    }
     if (!current || !draft) {
       setDraft(null);
       return;
@@ -606,7 +676,11 @@ export default function AnnotationLayer({
         : draft && drag.current && drag.current.mode !== "draw"
           ? draft.id
           : null;
-    const list = annotations.filter((annotation) => annotation.id !== hiddenId);
+    const list = annotations.flatMap((annotation) => {
+      if (annotation.id === hiddenId) return [];
+      const left = erased.has(annotation.id) ? erased.get(annotation.id) : annotation;
+      return left ? [left] : [];
+    });
     if (draft) {
       // A moved item keeps its place among the others.
       const place = annotations.findIndex((annotation) => annotation.id === draft.id);
@@ -622,7 +696,7 @@ export default function AnnotationLayer({
     const layer = (item: Annotation) =>
       item.kind === "textEdit" ? 0 : item.kind === "image" || item.kind === "equation" ? 1 : 2;
     return list.sort((a, b) => layer(a) - layer(b));
-  }, [annotations, draft, editing]);
+  }, [annotations, draft, editing, erased]);
 
   const selected = shown.find((annotation) => annotation.id === selectedId) ?? null;
 
@@ -924,7 +998,8 @@ export default function AnnotationLayer({
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Ctrl/Cmd+F opens search from anywhere, even while typing.
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") return;
+    // Ctrl/Cmd+S saves the document, with this text.
+    if ((event.metaKey || event.ctrlKey) && ["f", "s"].includes(event.key.toLowerCase())) return;
     event.stopPropagation();
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
       const key = event.key.toLowerCase();
@@ -991,12 +1066,21 @@ export default function AnnotationLayer({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={() => setEraserAt(null)}
       onDoubleClick={onDoubleClick}
     >
       <svg className="annotation-svg" width={viewport.width} height={viewport.height}>
         <g transform={`matrix(${viewport.transform.join(" ")})`}>{shown.map(renderShape)}</g>
         {shown.map(renderText)}
         {hoverRun && !editing && outline(hoverRun.box, "ann-hover")}
+        {tool === "eraser" && !readOnly && eraserAt && (
+          <circle
+            className="ann-eraser"
+            cx={toView(eraserAt)[0]}
+            cy={toView(eraserAt)[1]}
+            r={eraserRadius * scale}
+          />
+        )}
         {selection && outline(annotationBounds(selection), "ann-selection")}
         {selection &&
           resizeHandles(selection).map((handle, index) => {

@@ -24,6 +24,7 @@ import { useConverterStore } from "./store/converterStore";
 import { selectActiveDocument, useDocumentStore } from "./store/documentStore";
 import { usePreferencesStore } from "./store/preferencesStore";
 import { useUpdateStore } from "./store/updateStore";
+import { useWorkStore } from "./store/workStore";
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -32,6 +33,7 @@ export default function App() {
   const guard = useUnsavedChangesGuard();
   const activeDocument = useDocumentStore(selectActiveDocument);
   const error = useDocumentStore((state) => state.error);
+  const restored = useWorkStore((state) => state.restored);
   const busy = useDocumentStore((state) => state.busy);
   const setError = useDocumentStore((state) => state.setError);
   const addDocuments = useDocumentStore((state) => state.addDocuments);
@@ -104,7 +106,7 @@ export default function App() {
     };
   }, [checkUpdates, openSettings]);
 
-  // "Save changes?" must not end up behind another window.
+  // "Export before closing?" must not end up behind another window.
   const installNow = () => {
     setSettings(null);
     update.closePrompt();
@@ -173,6 +175,18 @@ export default function App() {
         </div>
       )}
 
+      {restored.length > 0 && (
+        <div className="notice" role="status">
+          <span>
+            Your changes to {restored.join(", ")} are back. <strong>Edit history</strong> in the
+            toolbar shows every step.
+          </span>
+          <button className="link-button" onClick={() => useWorkStore.setState({ restored: [] })}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {justUpdated && (
         <div className="notice" role="status">
           <span>PDF Studio was updated to version {__APP_VERSION__}.</span>
@@ -214,7 +228,7 @@ export default function App() {
         <ConvertPage
           activeDocument={activeDocument}
           onOpenPdfs={(files) => {
-            addDocuments(files);
+            addDocuments(files, true);
             show("documents");
           }}
           onBack={() => setTool(null)}
@@ -225,7 +239,7 @@ export default function App() {
         <CreatePage
           activeDocument={activeDocument}
           onOpenPdfs={(files) => {
-            addDocuments(files);
+            addDocuments(files, true);
             show("documents");
           }}
           onShowDocument={() => show("documents")}
@@ -253,8 +267,10 @@ export default function App() {
       {guard.prompt && (
         <UnsavedChangesDialog
           prompt={guard.prompt}
-          busy={guard.saving}
-          onSave={guard.save}
+          kept={guard.kept}
+          busy={guard.exporting}
+          onExport={guard.exportAll}
+          onKeep={guard.keep}
           onDiscard={guard.discard}
           onCancel={guard.cancel}
         />

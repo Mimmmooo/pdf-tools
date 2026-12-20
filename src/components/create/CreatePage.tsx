@@ -559,6 +559,7 @@ function StampWorkspace({
         applyEdit(
           activeDocument.id,
           await runPdfOperation("stampPages", base, await withShades(base), await stampFonts()),
+          "Page numbers, header, footer or watermark added",
         );
         onShowDocument();
         return "";

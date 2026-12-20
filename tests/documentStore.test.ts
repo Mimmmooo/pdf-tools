@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { selectActiveDocument, UNDO_LIMIT, useDocumentStore } from "../src/store/documentStore";
+import {
+  selectActiveDocument,
+  STEP_LIMIT,
+  UNDO_LIMIT,
+  useDocumentStore,
+} from "../src/store/documentStore";
 
 const file = (name: string, path: string | null = null) => ({
   name,
@@ -128,5 +133,71 @@ describe("document store", () => {
       path: "/docs/b.pdf",
       dirty: false,
     });
+  });
+
+  it("keeps the document as it is while a flattened copy is shown", () => {
+    state().addDocuments([file("a.pdf", "/docs/a.pdf")]);
+    const id = state().activeId!;
+    const note = { id: "n", page: 1, kind: "note", color: "#fff", x: 0, y: 0, text: "x" } as const;
+    state().setAnnotations(id, [note]);
+    state().markSaved(id, "/docs/a.pdf", "a.pdf");
+    const before = state().documents[0];
+
+    const flattened = new Uint8Array([1]);
+    state().flatten(id, flattened);
+    expect(state().documents[0]).toEqual({ ...before, flattened });
+    // The copy is no longer right after a change.
+    state().setAnnotations(id, []);
+    expect(state().documents[0].flattened).toBeUndefined();
+  });
+
+  it("names its steps and jumps to any of them", () => {
+    state().addDocuments([file("a.pdf")]);
+    const id = state().activeId!;
+    const note = { id: "n", page: 2, kind: "note", color: "#fff", x: 0, y: 0, text: "Hi" } as const;
+    state().setAnnotations(id, [note]);
+    state().applyEdit(id, new Uint8Array([1]), "Page 1 rotated");
+    state().setAnnotations(id, [{ ...note, id: "m", text: "Last" }]);
+    const labels = () => {
+      const { history, step, future } = state().documents[0];
+      return [
+        ...history.map((item) => item.step),
+        step,
+        ...[...future].reverse().map((item) => item.step),
+      ].map((item) => item.label);
+    };
+    const all = [
+      "Opened",
+      "Note added: “Hi” · page 2",
+      "Page 1 rotated",
+      "Note added: “Last” · page 2",
+    ];
+    expect(labels()).toEqual(all);
+
+    state().jumpTo(id, 1);
+    expect(state().documents[0].annotations).toEqual([note]);
+    expect(labels()).toEqual(all);
+    state().jumpTo(id, 3);
+    expect(state().documents[0].annotations[0]).toMatchObject({ text: "Last" });
+    state().jumpTo(id, 0);
+    expect(state().documents[0]).toMatchObject({ annotations: [], history: [] });
+    state().jumpTo(id, 9);
+    expect(labels()).toEqual(all);
+    state().setAnnotations(id, [note]);
+    expect(labels()).toEqual(all.slice(0, 2));
+  });
+
+  it("keeps many small steps, but few versions of the PDF", () => {
+    state().addDocuments([file("a.pdf")]);
+    const id = state().activeId!;
+    for (let index = 0; index < UNDO_LIMIT * 3; index += 1) state().setAnnotations(id, []);
+    expect(state().documents[0].history).toHaveLength(UNDO_LIMIT * 3);
+    for (let index = 0; index < STEP_LIMIT; index += 1) state().setAnnotations(id, []);
+    expect(state().documents[0].history).toHaveLength(STEP_LIMIT);
+  });
+
+  it("counts PDFs made in the app as not exported", () => {
+    state().addDocuments([file("Untitled.pdf")], true);
+    expect(state().documents[0]).toMatchObject({ dirty: true, step: { label: "Created" } });
   });
 });

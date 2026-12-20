@@ -35,9 +35,14 @@ interface OrganizeViewProps {
   aspectRatio: number;
 }
 
+const pagesLabel = (pages: number[]) =>
+  `${pages.length === 1 ? "Page" : "Pages"} ${formatPageRanges(pages)}`;
+
 /** Page grid for selecting, reordering, rotating, deleting, extracting and splitting. */
 export default function OrganizeView({ pdf, doc, actions, aspectRatio }: OrganizeViewProps) {
   const pageCount = pdf.numPages;
+  /** With the items of Edit mode, as the pages show them. */
+  const shownBytes = doc.flattened ?? doc.bytes;
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [dragging, setDragging] = useState<number | null>(null);
@@ -70,15 +75,17 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
     setAnchor(page);
   };
 
-  const applyEdits = async (edits: ReturnType<typeof deleteEdits>) => {
+  const applyEdits = async (label: string, edits: ReturnType<typeof deleteEdits>) => {
     if (isIdentity(edits, pageCount)) return;
-    const ok = await actions.edit((bytes) => runPdfOperation("rearrangePages", bytes, edits));
+    const ok = await actions.edit(label, (bytes) =>
+      runPdfOperation("rearrangePages", bytes, edits),
+    );
     if (ok) setSelected(new Set());
   };
 
-  const tryEdits = (build: () => ReturnType<typeof deleteEdits>) => {
+  const tryEdits = (label: string, build: () => ReturnType<typeof deleteEdits>) => {
     try {
-      void applyEdits(build());
+      void applyEdits(label, build());
     } catch (error) {
       void actions.runTask(() => Promise.reject(error));
     }
@@ -87,7 +94,7 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
   const extract = () =>
     void actions.runTask(async () => {
       const edits = selection.map((source) => ({ source, rotation: 0 }));
-      const bytes = await runPdfOperation("rearrangePages", doc.bytes, edits);
+      const bytes = await runPdfOperation("rearrangePages", shownBytes, edits);
       await actions.exportBytes(
         bytes,
         derivedFileName(doc.name, `pages ${formatPageRanges(selection)}`),
@@ -100,7 +107,7 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
         .split(/[;\n]/)
         .map((part) => part.trim())
         .filter(Boolean);
-      const outputs = await runPdfOperation("splitByRanges", doc.bytes, parts);
+      const outputs = await runPdfOperation("splitByRanges", shownBytes, parts);
       for (const [index, bytes] of outputs.entries()) {
         const saved = await actions.exportBytes(
           bytes,
@@ -114,7 +121,7 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
   /** One blank page after the last selected page (or at the end), the size of its neighbour. */
   const insertBlank = async () => {
     const position = selection.length > 0 ? Math.max(...selection) : pageCount;
-    const ok = await actions.edit((bytes) =>
+    const ok = await actions.edit("Blank page added", (bytes) =>
       runPdfOperation("insertBlankPages", bytes, position, 1),
     );
     if (ok) setSelected(new Set());
@@ -139,7 +146,9 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
       others = opened?.map((file) => file.bytes) ?? [];
     }
     if (others.length > 0) {
-      const ok = await actions.edit((bytes) => runPdfOperation("appendPdfs", bytes, others));
+      const ok = await actions.edit("Other PDFs added", (bytes) =>
+        runPdfOperation("appendPdfs", bytes, others),
+      );
       if (ok) setSelected(new Set());
     }
   };
@@ -149,7 +158,9 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
   const finishDrag = useRef<(dragged: number, before: number) => void>(() => undefined);
   finishDrag.current = (dragged, before) => {
     const moving = selected.has(dragged) ? selection : [dragged];
-    tryEdits(() => moveEdits(pageCount, moving, before > pageCount ? null : before));
+    tryEdits(`${pagesLabel(moving)} moved`, () =>
+      moveEdits(pageCount, moving, before > pageCount ? null : before),
+    );
   };
 
   useEffect(() => {
@@ -228,7 +239,11 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
           className="secondary-button icon-only"
           aria-label="Rotate selected pages left"
           disabled={!hasSelection || actions.busy}
-          onClick={() => tryEdits(() => rotateEdits(pageCount, selection, -90))}
+          onClick={() =>
+            tryEdits(`${pagesLabel(selection)} rotated`, () =>
+              rotateEdits(pageCount, selection, -90),
+            )
+          }
         >
           <RotateCcw size={16} />
         </button>
@@ -236,7 +251,11 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
           className="secondary-button icon-only"
           aria-label="Rotate selected pages right"
           disabled={!hasSelection || actions.busy}
-          onClick={() => tryEdits(() => rotateEdits(pageCount, selection, 90))}
+          onClick={() =>
+            tryEdits(`${pagesLabel(selection)} rotated`, () =>
+              rotateEdits(pageCount, selection, 90),
+            )
+          }
         >
           <RotateCw size={16} />
         </button>
@@ -244,7 +263,9 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
           className="secondary-button icon-only danger"
           aria-label="Delete selected pages"
           disabled={!hasSelection || actions.busy}
-          onClick={() => tryEdits(() => deleteEdits(pageCount, selection))}
+          onClick={() =>
+            tryEdits(`${pagesLabel(selection)} deleted`, () => deleteEdits(pageCount, selection))
+          }
         >
           <Trash2 size={16} />
         </button>
@@ -319,7 +340,7 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
 
       <p className="organize-hint">
         Click to select, Shift-click to select a range, drag to reorder. Changes can be undone with
-        Ctrl+Z and are only written to disk when you save.
+        Ctrl+Z. Your PDF file changes only when you export.
       </p>
 
       <div className={`organize-grid${dragging !== null ? " is-dragging" : ""}`}>

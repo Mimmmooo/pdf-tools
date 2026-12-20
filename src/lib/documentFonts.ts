@@ -26,7 +26,10 @@ interface DocumentFont {
 }
 
 const PREFIX = "PDF font ";
+/** Kept work names its fonts, so the fonts of another time must not have the same names. */
+const SESSION = Date.now().toString(36);
 const fonts = new Map<string, DocumentFont>();
+let count = 0;
 const known = new WeakMap<PdfFontObject, Promise<string | null>>();
 
 export const isDocumentFont = (face: string | null | undefined): boolean =>
@@ -34,6 +37,28 @@ export const isDocumentFont = (face: string | null | undefined): boolean =>
 
 /** The font file behind a name made by {@link loadDocumentFont}. */
 export const documentFontBytes = (face: string): Uint8Array | undefined => fonts.get(face)?.bytes;
+
+/** A font with the name it is known by, to keep it with the text that uses it. */
+export function documentFont(face: string): (DocumentFont & { face: string }) | undefined {
+  const font = fonts.get(face);
+  return font && { face, ...font };
+}
+
+async function addFont(face: string, font: DocumentFont): Promise<void> {
+  // No weight or style: the file is already the bold or italic one.
+  const loaded = await new FontFace(face, font.bytes as BufferSource, { weight: "1 1000" }).load();
+  document.fonts.add(loaded);
+  fonts.set(face, font);
+}
+
+/** Make a font available again under the name it had. */
+export async function restoreDocumentFont({
+  face,
+  label,
+  bytes,
+}: DocumentFont & { face: string }): Promise<void> {
+  if (!fonts.has(face)) await addFont(face, { label, bytes });
+}
 
 /** A font's name for the font menu. */
 export const fontLabel = (face: string): string => fonts.get(face)?.label ?? face;
@@ -55,13 +80,12 @@ async function load(font: PdfFontObject): Promise<string | null> {
   try {
     const bytes = withUnicodeMap(font.data, font.toUnicode._map, font.toFontChar, font.widths);
     if (!bytes) return null;
-    const face = `${PREFIX}${fonts.size + 1}`;
-    // No weight or style: the file is already the bold or italic one.
-    const loaded = await new FontFace(face, bytes as BufferSource, {
-      weight: "1 1000",
-    }).load();
-    document.fonts.add(loaded);
-    fonts.set(face, { label: `${readableFontName(font.name) || "PDF font"} (original)`, bytes });
+    count += 1;
+    const face = `${PREFIX}${SESSION}-${count}`;
+    await addFont(face, {
+      label: `${readableFontName(font.name) || "PDF font"} (original)`,
+      bytes,
+    });
     return face;
   } catch {
     return null;

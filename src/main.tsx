@@ -5,6 +5,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { applyPreferences } from "./hooks/useTheme";
 import { currentSystem } from "./lib/changelog";
 import { installGlobalErrorLogging } from "./lib/log";
+import { startKeeping } from "./lib/work/keeper";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./styles.css";
 
@@ -13,6 +14,7 @@ installGlobalErrorLogging();
 document.documentElement.classList.toggle("mac", currentSystem() === "macOS");
 // Before the first render, so the window never flashes in another theme.
 applyPreferences();
+startKeeping();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

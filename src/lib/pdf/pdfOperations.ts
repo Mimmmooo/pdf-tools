@@ -1,4 +1,5 @@
 import { PDFDocument, degrees } from "pdf-lib";
+import { copyPagesWithLinks, writeOutline } from "./pdfDestinations";
 import { parsePageRanges } from "./pdfPageRanges";
 
 /** One page of an output document: which source page, and extra rotation. */
@@ -45,7 +46,8 @@ export async function loadSource(bytes: Uint8Array): Promise<PDFDocument> {
  * Build a new PDF from pages of `bytes`, in the given order and with the given
  * extra rotation. Deleting, reordering, rotating and extracting are all this
  * operation. The output is rebuilt from scratch, so content only used by
- * removed pages is dropped and the file shrinks accordingly.
+ * removed pages is dropped and the file shrinks accordingly. The contents list and the links
+ * between pages are carried over.
  */
 export async function rearrangePages(bytes: Uint8Array, edits: PageEdit[]): Promise<Uint8Array> {
   const source = await loadSource(bytes);
@@ -60,8 +62,9 @@ export async function rearrangePages(bytes: Uint8Array, edits: PageEdit[]): Prom
 
   const output = await PDFDocument.create({ updateMetadata: false });
   copyMetadata(source, output);
-  const pages = await output.copyPages(
+  const { pages, outline } = copyPagesWithLinks(
     source,
+    output,
     edits.map((edit) => edit.source - 1),
   );
   pages.forEach((page, index) => {
@@ -69,8 +72,8 @@ export async function rearrangePages(bytes: Uint8Array, edits: PageEdit[]): Prom
     if (extra !== 0) {
       page.setRotation(degrees(normalizeAngle(page.getRotation().angle + extra)));
     }
-    output.addPage(page);
   });
+  writeOutline(output, outline);
   return output.save();
 }
 
@@ -101,17 +104,18 @@ export async function splitByRanges(
   return outputs;
 }
 
-/** Append every page of `others` to the end of `base`. */
+/** Append every page of `others` to the end of `base`, and their contents lists to its own. */
 export async function appendPdfs(base: Uint8Array, others: Uint8Array[]): Promise<Uint8Array> {
   if (others.length === 0) throw new Error("Choose at least one PDF to add.");
   const source = await loadSource(base);
   const output = await PDFDocument.create({ updateMetadata: false });
   copyMetadata(source, output);
 
-  for (const document of [source, ...(await Promise.all(others.map(loadSource)))]) {
-    const pages = await output.copyPages(document, document.getPageIndices());
-    pages.forEach((page) => output.addPage(page));
-  }
+  const documents = [source, ...(await Promise.all(others.map(loadSource)))];
+  const outline = documents.flatMap(
+    (document) => copyPagesWithLinks(document, output, document.getPageIndices()).outline,
+  );
+  writeOutline(output, outline);
   return output.save();
 }
 

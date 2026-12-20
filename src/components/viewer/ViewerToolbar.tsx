@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ChevronUp,
   Eye,
@@ -7,7 +8,7 @@ import {
   Redo2,
   Printer,
   SquarePen,
-  Save,
+  Share,
   Search,
   Undo2,
   ChevronLeft,
@@ -36,7 +37,9 @@ interface ViewerToolbarProps {
   busy: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onSave: () => void;
+  /** The button with the steps made so far. */
+  history: ReactNode;
+  onExport: () => void;
   onPrint: () => void;
   onDetails: () => void;
   pageNumber: number;
@@ -63,7 +66,8 @@ export default function ViewerToolbar({
   busy,
   onUndo,
   onRedo,
-  onSave,
+  history,
+  onExport,
   onPrint,
   onDetails,
   pageNumber,
@@ -196,6 +200,7 @@ export default function ViewerToolbar({
         >
           <Redo2 size={17} />
         </button>
+        {history}
         {mode !== "organize" && (
           <>
             <button
@@ -214,12 +219,12 @@ export default function ViewerToolbar({
         )}
         <button
           className={`save-button${dirty ? " is-dirty" : ""}`}
-          aria-label={dirty ? "Save as… (unsaved changes)" : "Save a copy"}
+          aria-label={dirty ? "Export as PDF… (changes not exported yet)" : "Export as PDF…"}
           data-shortcut="Mod+S"
           disabled={busy}
-          onClick={onSave}
+          onClick={onExport}
         >
-          <Save size={17} />
+          <Share size={17} />
           {dirty && <span className="save-dot" aria-hidden="true" />}
         </button>
         {onHide && (

@@ -51,6 +51,7 @@ import {
 import type { EditTool, TextCase, ToolStyle } from "../editor/tools";
 import DictionaryPopup from "./DictionaryPopup";
 import DetailsDialog from "./DetailsDialog";
+import HistoryMenu from "./HistoryMenu";
 import OrganizeView from "./OrganizeView";
 import OutlineList from "./OutlineList";
 import PageView from "./PageView";
@@ -112,7 +113,10 @@ interface PdfViewerProps {
 export default function PdfViewer({ document }: PdfViewerProps) {
   const [password, setPassword] = useState<string | undefined>();
   const [mode, setMode] = useState<ViewerMode>("view");
-  const state = usePdfDocument(document.bytes, password);
+  const state = usePdfDocument(
+    (mode === "organize" && document.flattened) || document.bytes,
+    password,
+  );
   const actions = useDocumentActions(document);
   // Kept here, because the pages are loaded anew after some edits.
   const [book, setBook] = useState(false);
@@ -663,6 +667,17 @@ function LoadedViewer({
     [updateAnnotations],
   );
 
+  const eraseInk = useCallback(
+    (changed: ReadonlyMap<string, Annotation | null>) =>
+      updateAnnotations((list) =>
+        list.flatMap((item) => {
+          const left = changed.has(item.id) ? changed.get(item.id) : item;
+          return left ? [left] : [];
+        }),
+      ),
+    [updateAnnotations],
+  );
+
   const changeTool = (next: EditTool) => {
     setTool(next);
     if (next !== "select") setSelectedId(null);
@@ -838,10 +853,16 @@ function LoadedViewer({
     });
   };
 
-  // Page operations work on the PDF itself, so pending annotations are written in first.
+  // "Organize pages" shows a copy with the items written in; in the other modes they stay
+  // editable. Undo and the history can bring items back while the pages are shown.
+  const unwritten = doc.annotations.length > 0 && !doc.flattened;
+  useEffect(() => {
+    if (mode === "organize" && unwritten) void flattenAnnotations();
+  }, [doc.annotations, flattenAnnotations, mode, unwritten]);
+
   const changeMode = async (next: ViewerMode) => {
     if (next === mode || (encrypted && next !== "view")) return;
-    if (next === "organize" && doc.annotations.length > 0 && !(await flattenAnnotations())) {
+    if (next === "organize" && !(await flattenAnnotations())) {
       return;
     }
     setSelectedId(null);
@@ -984,6 +1005,7 @@ function LoadedViewer({
             onAdd={addAnnotation}
             onChange={changeAnnotation}
             onRemove={removeAnnotation}
+            onErase={eraseInk}
             onOpen={(item) => item.kind === "equation" && setEquation(item)}
             registerViewport={registerViewport}
             styleChange={styleChange}
@@ -1110,7 +1132,8 @@ function LoadedViewer({
           busy={actions.busy}
           onUndo={actions.undo}
           onRedo={actions.redo}
-          onSave={() => void actions.saveAs()}
+          onExport={() => void actions.exportPdf()}
+          history={<HistoryMenu doc={doc} busy={actions.busy} onJump={actions.jumpTo} />}
           onPrint={() => void print()}
           onDetails={() => setDetailsOpen(true)}
           pageNumber={currentPage}

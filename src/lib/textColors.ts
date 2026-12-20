@@ -52,7 +52,9 @@ const glyphText = (glyphs: unknown): string => {
   return text;
 };
 
-const squash = (text: string) => text.replace(/\s+/g, "");
+/** Without spaces, and with the letters of ligatures (ﬁ as fi), as pdf.js gives text items. */
+const squash = (text: string) =>
+  text.replace(/\s+/g, "").replace(/[\ufb00-\ufb06]/g, (ligature) => ligature.normalize("NFKC"));
 
 /** Finds the colour of text items, in the order pdf.js reports them. */
 export class TextColors {
