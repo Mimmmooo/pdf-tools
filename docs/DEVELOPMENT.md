@@ -25,6 +25,8 @@ src/
     create/                The "Write a document" HTML
     dictionary/            Looking up selected text: word forms, phrases, reading the files
     annotations.ts         Edit-mode annotation model and geometry
+    pageObjects.ts         Finds the pictures and drawings a page already has
+    pageBackground.ts      What a page looks like without some of its text or pictures
     textSearch.ts          Search index, matches and highlight boxes
     pageColors.ts          Background/text colour sampling for replaced text
     platform.ts            Desktop (Tauri) and browser file access

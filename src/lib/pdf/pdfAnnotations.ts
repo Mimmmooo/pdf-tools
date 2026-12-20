@@ -2,11 +2,14 @@
 // build expects as a global. Without it, writing Bangla text throws.
 import "regenerator-runtime/runtime.js";
 import {
+  PDFArray,
+  PDFDict,
   PDFHexString,
   PDFName,
   PDFNumber,
   PDFOperator,
   PDFOperatorNames,
+  PDFRef,
   PDFString,
   StandardFonts,
   beginText,
@@ -26,7 +29,7 @@ import {
   setFontAndSize,
   setTextMatrix,
 } from "pdf-lib";
-import type { PDFDocument, PDFFont, PDFImage, PDFPage, PDFRef } from "pdf-lib";
+import type { PDFDocument, PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { fixFontkit } from "./fontkitFix";
 import { shapeText, shapedOperators } from "./shapedText";
@@ -40,7 +43,7 @@ import {
   NOTE_SIZE,
   normalizeBox,
   padBox,
-  savedCover,
+  pageCover,
   textFormat,
   textLines,
   unionBoxes,
@@ -56,11 +59,13 @@ import type {
   InkAnnotation,
   MarkupAnnotation,
   NoteAnnotation,
+  PageCoverPart,
   ShapeAnnotation,
   TextAnnotation,
   TextEditAnnotation,
   TextFormat,
 } from "../annotations";
+import { COVER_MARK } from "./coverMark";
 import { loadSource } from "./pdfOperations";
 import {
   BENGALI,
@@ -666,11 +671,11 @@ function shapedPageOperators(shaped: Shaped): PDFOperator[] {
   return raised ? [...operators, rise(0)] : operators;
 }
 
-/** Hide the original text with the page as it is behind it. */
-async function drawCover(page: PDFPage, annotation: TextEditAnnotation) {
-  const [x1, y1, x2, y2] = annotation.cover;
-  const { background, image, parts } = savedCover(annotation);
+/** Hide the original text or picture with the page as it is behind it. */
+async function drawCover(page: PDFPage, { box, background, image, parts }: PageCoverPart) {
+  const [x1, y1, x2, y2] = box;
   const cover = await embedCover(page, image);
+  page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContent, [PDFName.of(COVER_MARK)]));
   if (cover) {
     // The page behind the old text, drawn only where its letters stood.
     page.pushOperators(pushGraphicsState());
@@ -689,6 +694,7 @@ async function drawCover(page: PDFPage, annotation: TextEditAnnotation) {
     const [br, bg, bb] = hexToRgb(background);
     page.drawRectangle({ x: x1, y: y1, width: x2 - x1, height: y2 - y1, color: rgb(br, bg, bb) });
   }
+  page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent));
 }
 
 /** Draw `name` upright in the annotation's box, from a drawing of the given size. */
@@ -716,6 +722,50 @@ async function drawPicture(
     drawObject(name),
     popGraphicsState(),
   );
+}
+
+/** Move a highlight, comment or the like of the PDF itself to a new box, or remove it. */
+function moveNote(page: PDFPage, { id, from }: { id: string; from: Box }, to: Box | null) {
+  const { context } = page.doc;
+  const notes = page.node.Annots();
+  const refOf = (index: number) => {
+    const ref = notes!.get(index);
+    return ref instanceof PDFRef ? ref : null;
+  };
+  const numberOf = (ref: PDFRef | null) =>
+    ref && `${ref.objectNumber}R${ref.generationNumber || ""}`;
+  const at = Array.from({ length: notes?.size() ?? 0 }).findIndex(
+    (_, index) => numberOf(refOf(index)) === id,
+  );
+  if (!notes || at < 0) return;
+  const ref = refOf(at)!;
+  const note = context.lookup(ref, PDFDict);
+  if (!to) {
+    const popup = note.get(PDFName.of("Popup"));
+    notes.remove(at);
+    for (let index = notes.size() - 1; index >= 0; index -= 1) {
+      if (popup && notes.get(index) === popup) notes.remove(index);
+    }
+    return;
+  }
+  const mapX = (x: number) => to[0] + ((x - from[0]) * (to[2] - to[0])) / (from[2] - from[0]);
+  const mapY = (y: number) => to[1] + ((y - from[1]) * (to[3] - to[1])) / (from[3] - from[1]);
+  // All of these are lists of points: x, y, x, y…
+  const mapped = (list: PDFArray): PDFArray => {
+    const next = context.obj([]);
+    list.asArray().forEach((entry, index) => {
+      const value = context.lookup(entry);
+      if (value instanceof PDFArray) next.push(mapped(value));
+      else if (value instanceof PDFNumber) {
+        next.push(PDFNumber.of((index % 2 ? mapY : mapX)(value.asNumber())));
+      } else next.push(entry);
+    });
+    return next;
+  };
+  for (const key of ["Rect", "QuadPoints", "InkList", "L", "Vertices", "CL"]) {
+    const list = context.lookup(note.get(PDFName.of(key)));
+    if (list instanceof PDFArray) note.set(PDFName.of(key), mapped(list));
+  }
 }
 
 /** PDF path operators for the M, L, C and Z commands of a formula. */
@@ -857,11 +907,15 @@ export async function applyAnnotations(
   }
   for (const annotation of drawn) {
     const page = pages[annotation.page - 1];
-    if (page && annotation.kind === "textEdit") await drawCover(page, annotation);
+    const cover = page && pageCover(annotation, true);
+    if (cover) await drawCover(page, cover);
   }
   for (const annotation of drawn) {
     const page = pages[annotation.page - 1];
-    if (page && annotation.kind === "image") await drawPicture(page, annotation, pictures);
+    if (page && annotation.kind === "image" && annotation.note) {
+      moveNote(page, annotation.note, annotation.src ? annotation.box : null);
+    } else if (page && annotation.kind === "image" && annotation.src)
+      await drawPicture(page, annotation, pictures);
     else if (page && annotation.kind === "equation") drawEquation(page, annotation);
   }
 

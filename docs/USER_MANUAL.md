@@ -91,7 +91,7 @@ Select a word or a phrase in a PDF and click the book button that appears above 
 
 ### Text in pictures
 
-You can select, copy and search the text inside pictures: scans, photos, screenshots and posters. PDF Studio reads the pictures of a page when you open it, in Bangla and English, on your computer. This takes a second or two; a small note shows while it is busy. Then drag over the words as usual, or look them up in the dictionary.
+You can select, copy and search the text inside pictures: scans, photos, screenshots and posters. PDF Studio reads the pictures of a page when you open it, in Bangla and English, on your computer. This takes a second or two; a small note shows while it is busy. Then drag over the words as usual, or look them up in the dictionary. You can start and end the drag beside the words too: the nearest text is taken. To change the words, choose **Edit existing text** in Edit mode.
 
 Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
 
@@ -117,7 +117,7 @@ Everything you can add to a page is under the **Insert** button at the left end 
 
 | Tool                        | How to use it                                                                                                                                                                                          |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Select and move** (arrow) | Click an item to select it, then drag to move it. Drag one of its handles to resize it, and click the red **×** (or press Delete) to remove it. Double-click text, a note or an equation to change it. |
+| **Select and move** (arrow) | Click anything on the page to select it: what you added, and the text, pictures, drawings and notes the PDF had already. Drag to move it, drag a handle to resize it, and click the red **×** (or press Delete) to remove it. Double-click text, a note or an equation to change it. See [Moving what is on the page](#moving-what-is-on-the-page). |
 | **Edit existing text**      | Click a line of text in the PDF, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, and the PDF's own font where possible.     |
 | **Highlight**               | Select text on the page with the mouse. It's highlighted as soon as you let go.                                                                                                                        |
 | **Underline**               | Select text to underline it.                                                                                                                                                                           |
@@ -151,9 +151,22 @@ With a **Text box** or **Edit existing text**, or when a text item is selected, 
 
 Replaced text uses the PDF's own font, shown as **(original)** in the font list. Letters that this font lacks, and fonts that cannot be used again, get the closest other font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. Only the letters change: pictures, table lines, coloured cells and other lines of text behind or next to them stay as they are. In a scan, where the letters are part of the picture, they are painted out with the paper around them.
 
-**Scanned pages.** When the letters of a page are only pictures or drawn shapes, as in scans and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. This takes a few seconds per page and happens on your computer. Then click a line as usual, and check its wording: a letter may have been read wrong.
+**Scans and pictures.** When letters are only part of a picture or drawn shapes, as in scans, screenshots and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. The new text gets the closest of the standard fonts, bold if the old text was. This takes a few seconds per page and happens on your computer. Then click a line as usual, and check its wording: a letter may have been read wrong.
 
 Changes apply straight away to the text you are typing or the selected text item.
+
+### Moving what is on the page
+
+**Select and move** takes hold of everything on a page, not only what you added. Rest the pointer on something to see its outline.
+
+- **Several at once:** drag over empty space to draw a box around them, or hold Shift (or ⌘ / Ctrl) and click each one. ⌘ A selects everything on the page. Then drag, or press Delete, and all of them follow.
+- **Small steps:** the arrow keys move the selection by one point, with Shift by ten.
+- Text that stands on a picture, a coloured box or in a frame moves along with it.
+- Text is taken line by line. A drawing is moved as a picture, and so is text that runs at an angle.
+- A picture that fills the whole page, such as a scan, is the page's background and stays in place. The lines of text in it can be moved and removed.
+- To edit the words in a picture you have moved, change them before you move it, or export the PDF and open it again.
+
+> **Removed is covered, not erased.** The old text or picture is hidden under the page's own background, but its data stays in the PDF file. Do not rely on this to hide secrets.
 
 The small arrow button at the right end of the Edit ribbon hides the ribbon and the toolbar above it, to give the page more room. Click the small handle at the top of the page to bring them back.
 
@@ -363,7 +376,10 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 | Alt ←               | Back to the page before a jump                                              |
 | ⌘ Shift F           | Full screen (Esc to leave; arrow keys, Page Up/Down or Space to turn pages) |
 | ⌘ C                 | Copy selected text                                                          |
-| Delete or Backspace | Delete the selected mark (Edit mode)                                        |
+| ⌘ A                 | Select everything on the page (Select and move)                             |
+| Shift click         | Add an item to the selection, or take it out (Select and move)              |
+| Arrow keys          | Move the selected items; with Shift in larger steps (Edit mode)             |
+| Delete or Backspace | Delete the selected items (Edit mode)                                       |
 | Esc                 | Cancel typing, or deselect                                                  |
 | Enter               | Finish replacing text (Edit existing text)                                  |
 | ⌘ Enter             | Finish a text box or sticky note                                            |

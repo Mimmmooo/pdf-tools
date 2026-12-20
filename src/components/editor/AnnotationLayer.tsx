@@ -1,27 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { loadTextRuns, untilVisible } from "./textRuns";
+import { loadPageObjects, loadPictureRuns, loadTextRuns, untilVisible } from "./textRuns";
 import type { TextRun } from "./textRuns";
+import {
+  boxOfItem,
+  editOfRun,
+  isReplaced as isItemReplaced,
+  isRunReplaced,
+  itemAt,
+  liftItems,
+  pageItems,
+} from "./pageItems";
+import type { Lifted } from "./pageItems";
 import {
   annotationBounds,
   arrowHead,
-  coverPicture,
   createAnnotationId,
   cssTextStyle,
   fitScale,
   hitTest,
   hitsAnnotation,
   isMeaningful,
+  isRemoved,
   lineBaseline,
   NOTE_SIZE,
   normalizeBox,
+  pageCover,
   resizeAnnotation,
   resizeHandles,
   simplifyStroke,
   textFormat,
   textLines,
   translateAnnotation,
+  unionBoxes,
   uprightMatrix,
+  withCarried,
+  withChanges,
 } from "../../lib/annotations";
 import type {
   Annotation,
@@ -34,12 +48,15 @@ import type {
   TextFormat,
 } from "../../lib/annotations";
 import { X } from "lucide-react";
+import { viewerCovered } from "../../lib/viewerCovered";
 import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/measureText";
 import { eraseInk } from "../../lib/eraser";
 import { onFinishTyping } from "../../lib/pendingTyping";
 import { coverForLine } from "../../lib/pageBackground";
+import { coverBoxes } from "../../lib/pageObjects";
+import type { PageObject } from "../../lib/pageObjects";
 import { isPickingColor } from "../../lib/pickColor";
-import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
+import { ensureWebFontsFor } from "../../lib/systemFonts";
 import { logError } from "../../lib/log";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import type { ActualTextSource } from "../../lib/convert/actualText";
@@ -66,8 +83,13 @@ interface AnnotationLayerProps {
   annotations: Annotation[];
   tool: EditTool;
   style: ToolStyle;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  /** Items of one page, also of those that the page had already. */
+  selectedIds: readonly string[];
+  onSelect: (ids: string[]) => void;
+  /** Change and add several items and remove others, as one step. */
+  onCommit: (changed: Annotation[], removed?: string[]) => void;
+  /** Goes up each time everything on this page is to be selected. */
+  selectAll?: number;
   onAdd: (annotation: Annotation) => void;
   onChange: (annotation: Annotation) => void;
   onRemove: (id: string) => void;
@@ -95,8 +117,9 @@ interface Editing {
 }
 
 type Drag =
-  | { mode: "move"; start: Point; original: Annotation; moved: boolean }
-  | { mode: "resize"; handle: ResizeHandle; original: Annotation; moved: boolean }
+  | { mode: "move"; start: Point; moved: boolean; /** Selected alone by a click. */ id: string }
+  | { mode: "resize"; handle: ResizeHandle; moved: boolean }
+  | { mode: "marquee"; start: Point; keep: string[] }
   | { mode: "draw" }
   | { mode: "erase"; last: Point };
 
@@ -107,6 +130,21 @@ function lastWhere<T>(items: readonly T[], test: (item: T) => boolean): T | unde
   }
   return undefined;
 }
+
+/** A change of the selected items that is not kept yet, such as while they are dragged. */
+interface Change {
+  ids: string[];
+  /** The place of an item as it changes, from the place it had. */
+  apply: <T extends Annotation>(item: T) => T;
+}
+
+const NOTHING_LIFTED: Lifted = { items: [], unseen: [], broken: [], attached: [] };
+/** Arrow keys move by this many points, and by ten times as many with Shift. */
+const NUDGE = 1;
+/** Steps with the arrow keys that follow each other this fast are one step of the history. */
+const NUDGE_PAUSE = 450;
+
+const touches = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 const NOTHING_ERASED: ReadonlyMap<string, Annotation | null> = new Map();
 
@@ -124,8 +162,10 @@ export default function AnnotationLayer({
   annotations,
   tool,
   style,
-  selectedId,
+  selectedIds,
   onSelect,
+  onCommit,
+  selectAll = 0,
   onAdd,
   onChange,
   onRemove,
@@ -139,10 +179,22 @@ export default function AnnotationLayer({
   actualTexts,
 }: AnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
+  /** Lines of text that cannot be seen: they lie under the cover of an edit that was saved. */
+  const hiddenRuns = useRef(new WeakSet<TextRun>());
   const drag = useRef<Drag | null>(null);
   const [draft, setDraft] = useState<Annotation | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [textRuns, setTextRuns] = useState<TextRun[] | null>(null);
+  /** Lines of text in pictures, on pages with text of their own. */
+  const [pictureRuns, setPictureRuns] = useState<TextRun[]>([]);
+  const [objects, setObjects] = useState<PageObject[]>([]);
+  /** Items of the page that cannot be seen, so they cannot be selected. */
+  const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  const [change, setChange] = useState<Change | null>(null);
+  /** Items taken off the page for `change`, in their old place. */
+  const [lifted, setLifted] = useState<Lifted>(NOTHING_LIFTED);
   const [reading, setReading] = useState<"reading" | "failed" | null>(null);
   const [hoverRun, setHoverRun] = useState<TextRun | null>(null);
   /** Pen drawings as the eraser leaves them, until the mouse button is released. */
@@ -158,9 +210,10 @@ export default function AnnotationLayer({
     return () => registerViewport(pageNumber, null);
   }, [pageNumber, registerViewport, viewport]);
 
-  // The original text is only needed by the "Edit text" tool.
+  // The original text is only needed by the tools that change it.
+  const needsText = !readOnly && (tool === "editText" || tool === "select");
   useEffect(() => {
-    if (readOnly || tool !== "editText" || textRuns) return;
+    if (!needsText || textRuns) return;
     let cancelled = false;
     const onScreen = new AbortController();
     loadTextRuns(page, actualTexts, async () => {
@@ -184,9 +237,104 @@ export default function AnnotationLayer({
       onScreen.abort();
       setReading(null);
     };
-  }, [actualTexts, page, readOnly, textRuns, tool]);
+  }, [actualTexts, needsText, page, textRuns]);
 
-  useEffect(() => setTextRuns(null), [page]);
+  useEffect(() => {
+    setTextRuns(null);
+    setPictureRuns([]);
+    setObjects([]);
+    setUnseen(new Set());
+  }, [page]);
+
+  // The text in pictures, when the page has other text too.
+  const readsPictures = !readOnly && tool === "editText" && textRuns !== null;
+  const pageRuns = useRef<TextRun[]>([]);
+  pageRuns.current = textRuns ?? [];
+  useEffect(() => {
+    if (!readsPictures) return;
+    let cancelled = false;
+    const onScreen = new AbortController();
+    const timer = window.setTimeout(() => !cancelled && setReading("reading"), 500);
+    (async () => {
+      if (layerRef.current) await untilVisible(layerRef.current, onScreen.signal);
+      const runs = await loadPictureRuns(page, pageRuns.current);
+      if (cancelled) return;
+      setPictureRuns(runs);
+      setReading(null);
+    })()
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        logError("Text in the pictures of the page could not be read:", error);
+        setReading("failed");
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      onScreen.abort();
+      setReading(null);
+    };
+  }, [page, readsPictures]);
+
+  // Pictures and drawings, and what earlier edits have covered.
+  const selects = !readOnly && tool === "select";
+  useEffect(() => {
+    if (!selects) return;
+    let cancelled = false;
+    loadPageObjects(page)
+      .then((found) => !cancelled && setObjects(found))
+      .catch((error: unknown) => logError("The pictures of a page could not be found:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [page, selects]);
+  useEffect(() => {
+    if (!selects || !textRuns) return;
+    let cancelled = false;
+    (async () => {
+      const operators = await page.getOperatorList();
+      const covers = coverBoxes(
+        operators.fnArray,
+        operators.argsArray as unknown[][],
+        page.view as Box,
+      );
+      const under = textRuns.filter(
+        (run) => !hiddenRuns.current.has(run) && covers.some((cover) => touches(cover, run.box)),
+      );
+      const nothing = { lines: [], objects: [] };
+      for (const run of under) {
+        const behind = await coverForLine(page, run, textRuns, nothing, 2);
+        if (cancelled) return;
+        if (behind?.hidden) hiddenRuns.current.add(run);
+        else if (behind?.partlyHidden && run.pieces) {
+          const { pieces } = run;
+          // Its pieces are looked at in the next round.
+          setTextRuns(textRuns.flatMap((item) => (item === run ? pieces : [item])));
+          return;
+        }
+      }
+      if (under.length > 0) setUnseen((previous) => new Set(previous));
+    })().catch((error: unknown) => logError("Covered text could not be told apart:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [page, selects, textRuns]);
+
+  const allItems = useMemo(
+    () => (selects ? pageItems(pageNumber, textRuns ?? [], objects) : []),
+    [objects, pageNumber, selects, textRuns],
+  );
+  /** What the page had already and is still as it was. */
+  const items = useMemo(
+    () =>
+      allItems.filter(
+        (item) =>
+          !unseen.has(item.id) &&
+          !(item.run && hiddenRuns.current.has(item.run)) &&
+          !isItemReplaced(item, annotations),
+      ),
+    [allItems, annotations, unseen],
+  );
 
   // Fonts that come with the app (and the Bangla font for Bangla text) are loaded on demand.
   useEffect(() => {
@@ -219,7 +367,7 @@ export default function AnnotationLayer({
   const tolerance = 4 / scale;
 
   const startEditing = (annotation: Editing["annotation"], isNew: boolean) => {
-    onSelect(isNew ? null : annotation.id);
+    onSelect(isNew ? [] : [annotation.id]);
     setEditing({ annotation, isNew, value: annotation.text });
   };
 
@@ -256,7 +404,7 @@ export default function AnnotationLayer({
         if (!isNew) onRemove(annotation.id);
       } else if (isNew) {
         onAdd(next);
-        onSelect(next.id);
+        onSelect([next.id]);
       } else if (value !== annotation.text) onChange(next);
     } else if (annotation.kind === "note") {
       const original = annotations.find((item) => item.id === annotation.id);
@@ -278,7 +426,7 @@ export default function AnnotationLayer({
       const next = withTextWidth({ ...annotation, text });
       if (isNew) {
         onAdd(next);
-        onSelect(text.trim() ? next.id : null);
+        onSelect(text.trim() ? [next.id] : []);
       } else if (text !== annotation.text) onChange(next);
     }
   };
@@ -352,37 +500,28 @@ export default function AnnotationLayer({
           | undefined) ?? editing.annotation)
     : null;
 
-  const editingStyleKey =
-    liveEditing && liveEditing.kind !== "note" ? JSON.stringify(styleFromText(liveEditing)) : "";
-  // Every page has a layer; only the one with open text reports, so others do not clear it.
-  const reportedStyle = useRef(false);
-  useEffect(() => {
-    if (!editingStyleKey && !reportedStyle.current) return;
-    reportedStyle.current = Boolean(editingStyleKey);
-    onEditingStyle?.(editingStyleKey ? (JSON.parse(editingStyleKey) as Partial<ToolStyle>) : null);
-  }, [editingStyleKey, onEditingStyle]);
-  useEffect(
-    () => () => {
-      if (reportedStyle.current) onEditingStyle?.(null);
-    },
-    [onEditingStyle],
+  const editableRuns = useMemo(
+    () => textRuns && [...textRuns, ...(tool === "editText" ? pictureRuns : [])],
+    [pictureRuns, textRuns, tool],
   );
-
-  const isReplaced = (run: TextRun) =>
-    annotations.some(
-      (item) =>
-        item.kind === "textEdit" &&
-        insideBox([run.x + run.width / 2, run.baseline + run.fontSize * 0.2], item.cover),
-    );
+  const isReplaced = (run: TextRun) => isRunReplaced(run, annotations);
 
   /** The original line of text at a point, unless it has been replaced already. */
-  const runAt = (point: Point, runs = textRuns) =>
+  const runAt = (point: Point, runs = editableRuns) =>
     runs
       ? lastWhere(
           runs,
           (run) => insideBox(point, run.box) && !hiddenRuns.current.has(run) && !isReplaced(run),
         )
       : undefined;
+
+  /** What the page shows without the items that edits have hidden. */
+  const alreadyHidden = (runs: TextRun[]) => ({
+    lines: runs.filter(isReplaced),
+    objects: allItems.flatMap((item) =>
+      item.object && isItemReplaced(item, annotations) ? [item.object] : [],
+    ),
+  });
 
   /** The line that was clicked last; its text opens once the page behind it is known. */
   const opening = useRef<TextRun | null>(null);
@@ -393,15 +532,12 @@ export default function AnnotationLayer({
     [page, tool],
   );
 
-  /** Lines of text that cannot be seen: they lie under the cover of an edit that was saved. */
-  const hiddenRuns = useRef(new WeakSet<TextRun>());
-
   /** Type in place of a line of the page: the same spot, font, size and colour. */
   const openRun = async (
     run: TextRun,
     base: { id: string; page: number },
     point: Point,
-    runs = textRuns,
+    runs = editableRuns,
   ): Promise<void> => {
     if (!runs || opening.current === run) return;
     opening.current = run;
@@ -409,7 +545,7 @@ export default function AnnotationLayer({
       page,
       run,
       runs,
-      runs.filter(isReplaced),
+      alreadyHidden(runs),
       scale * (window.devicePixelRatio || 1),
     );
     if (opening.current !== run) return;
@@ -424,40 +560,15 @@ export default function AnnotationLayer({
     if (behind?.partlyHidden && run.pieces) {
       // An earlier edit covers part of the line, so its pieces are no longer one text.
       const { pieces } = run;
-      const apart = runs.flatMap((item) => (item === run ? pieces : [item]));
-      setTextRuns(apart);
+      const split = (list: TextRun[]) => list.flatMap((item) => (item === run ? pieces : [item]));
+      const apart = split(runs);
+      setTextRuns((previous) => previous && split(previous));
       setHoverRun(null);
       const piece = runAt(point, apart);
       if (piece) await openRun(piece, base, point, apart);
       return;
     }
-    const background = behind?.background ?? "#ffffff";
-    startEditing(
-      {
-        ...base,
-        color: (behind?.painted ? undefined : run.color) ?? behind?.text ?? "#000000",
-        background,
-        pageColor: background,
-        coverImage: behind?.image,
-        coverParts: behind?.parts,
-        savedCover: behind?.saved,
-        fitWidth: run.width,
-        originalText: run.text,
-        kind: "textEdit",
-        cover: behind?.cover ?? run.box,
-        x: run.x,
-        baseline: run.baseline,
-        fontSize: run.fontSize,
-        font: run.font,
-        // The PDF's own font; else the same font, or its look-alike, on this computer.
-        fontFace: run.face ?? matchInstalledFamily(cachedSystemFonts(), run.fontName),
-        fallbackFace: run.face ? matchInstalledFamily(cachedSystemFonts(), run.fontName) : null,
-        bold: run.bold,
-        italic: run.italic,
-        text: run.text,
-      },
-      true,
-    );
+    startEditing(editOfRun(run, behind, base), true);
   };
 
   const eraserRadius = style.eraser === "line" ? tolerance : style.width / 2;
@@ -473,27 +584,229 @@ export default function AnnotationLayer({
       return next;
     });
 
+  /** The selected items on this page: ids of annotations, and of what the page had already. */
+  const selectedHere = useMemo(() => {
+    const ids = new Set([...annotations, ...items].map((item) => item.id));
+    return selectedIds.filter((id) => ids.has(id));
+  }, [annotations, items, selectedIds]);
+  const selectionRef = useRef(selectedHere);
+  selectionRef.current = selectedHere;
+
+  /** The taking of items off the page for the change that is going on. */
+  const lifting = useRef<Promise<Lifted> | null>(null);
+  /** The change is being kept: nothing else can start until that is done. */
+  const settling = useRef(false);
+  const changeRef = useRef(change);
+  changeRef.current = change;
+
+  /** Take the chosen items that the page had off it. Those changed before need nothing. */
+  const lift = (ids: readonly string[]): Promise<Lifted> | Lifted => {
+    const chosen = items.filter((item) => ids.includes(item.id));
+    if (chosen.length === 0) return NOTHING_LIFTED;
+    const zoom = scale * (window.devicePixelRatio || 1);
+    const usable = allItems.filter(
+      (item) => items.includes(item) || isItemReplaced(item, annotations),
+    );
+    return liftItems(page, chosen, usable, annotations, zoom);
+  };
+
+  const beginChange = (next: Change) => {
+    setHoverId(null);
+    if (!changeRef.current) {
+      const taken = lift(next.ids);
+      if (taken instanceof Promise) {
+        const running = taken.catch((error: unknown) => {
+          logError("Items could not be taken off the page:", error);
+          return { ...NOTHING_LIFTED, unseen: [] };
+        });
+        lifting.current = running;
+        void running.then((result) => lifting.current === running && setLifted(result));
+      }
+    }
+    changeRef.current = next;
+    setChange(next);
+  };
+
+  /** Items that cannot be seen are not offered again; lines in parts are offered by the part. */
+  const learn = ({ unseen: lost, broken }: Lifted) => {
+    if (lost.length > 0) setUnseen((previous) => new Set([...previous, ...lost]));
+    if (broken.length > 0) {
+      setTextRuns(
+        (previous) =>
+          previous?.flatMap((run) => (broken.includes(run) ? (run.pieces ?? [run]) : [run])) ??
+          null,
+      );
+    }
+  };
+
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  /** Keep the change that is going on, or with `remove` take the selected items away. */
+  const keepChange = (remove = false) => {
+    const current = changeRef.current;
+    if (!current || settling.current) return;
+    const keep = (taken: Lifted) => {
+      const { ids, apply } = current;
+      const ready = [...taken.items, ...taken.attached];
+      if (remove) {
+        const there = new Set([...annotationsRef.current, ...ready].map((item) => item.id));
+        onCommit(
+          ready,
+          ids.filter((id) => there.has(id)),
+        );
+        onSelect([]);
+      } else {
+        const all = withChanges(annotationsRef.current, ready);
+        const moving = withCarried(all, ids);
+        const changed = all.filter((item) => moving.has(item.id)).map((item) => apply(item));
+        onCommit([...ready.filter((item) => !moving.has(item.id)), ...changed]);
+      }
+      learn(taken);
+      lifting.current = null;
+      settling.current = false;
+      changeRef.current = null;
+      setChange(null);
+      setLifted(NOTHING_LIFTED);
+    };
+    if (lifting.current) {
+      settling.current = true;
+      void lifting.current.then(keep);
+    } else keep(NOTHING_LIFTED);
+  };
+  const keepRef = useRef(keepChange);
+  keepRef.current = keepChange;
+
+  const removeSelected = () => {
+    if (settling.current) return;
+    if (changeRef.current) keepChange();
+    if (settling.current) return;
+    beginChange({ ids: selectionRef.current, apply: (item) => item });
+    keepChange(true);
+  };
+
+  // The arrow keys move the selection; a few steps in a row are one change.
+  const nudge = useRef({ x: 0, y: 0, timer: 0 });
+  const endNudge = () => {
+    if (!nudge.current.timer) return;
+    window.clearTimeout(nudge.current.timer);
+    nudge.current = { x: 0, y: 0, timer: 0 };
+    keepRef.current();
+  };
+  const endNudgeRef = useRef(endNudge);
+  endNudgeRef.current = endNudge;
+  const nudgeBy = (right: number, down: number) => {
+    if (settling.current || drag.current) return;
+    const [x0, y0] = viewport.convertToPdfPoint(0, 0);
+    const [x1, y1] = viewport.convertToPdfPoint(right * scale, down * scale);
+    const { current } = nudge;
+    current.x += x1 - x0;
+    current.y += y1 - y0;
+    const { x, y } = current;
+    window.clearTimeout(current.timer);
+    current.timer = window.setTimeout(() => endNudgeRef.current(), NUDGE_PAUSE);
+    beginChange({
+      ids: changeRef.current?.ids ?? selectionRef.current,
+      apply: (item) => translateAnnotation(item, x, y),
+    });
+  };
+  // Saving, closing and quitting keep the last steps too.
+  useEffect(() => onFinishTyping(() => endNudgeRef.current()), []);
+
+  const onKey = (event: globalThis.KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (viewerCovered() || target?.closest("input, textarea, select, [role=menu]")) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      endNudge();
+      return;
+    }
+    const step = NUDGE * (event.shiftKey ? 10 : 1);
+    const ways: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      endNudge();
+      removeSelected();
+    } else if (ways[event.key]) {
+      event.preventDefault();
+      nudgeBy(...ways[event.key]);
+    }
+  };
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  const takesKeys = selects && selectedHere.length > 0 && editing === null;
+  useEffect(() => {
+    if (!takesKeys) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => onKeyRef.current(event);
+    // Before undo and the like, which wait for the last steps with the arrow keys.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [takesKeys]);
+
+  const everything = () => [
+    ...annotations.filter((item) => !isRemoved(item)).map((item) => item.id),
+    ...items.map((item) => item.id),
+  ];
+  const everythingRef = useRef(everything);
+  everythingRef.current = everything;
+  const seenSelectAll = useRef(selectAll);
+  useEffect(() => {
+    if (selectAll === seenSelectAll.current) return;
+    seenSelectAll.current = selectAll;
+    if (selectAll) onSelect(everythingRef.current());
+  }, [onSelect, selectAll]);
+
+  const pointerDownOnItem = (event: PointerEvent<HTMLDivElement>, point: Point) => {
+    const id =
+      hitTest(annotations, pageNumber, point, tolerance)?.id ??
+      itemAt(items, point, tolerance)?.id ??
+      null;
+    const adding = event.shiftKey || event.ctrlKey || event.metaKey;
+    if (id && adding) {
+      onSelect(
+        selectedHere.includes(id)
+          ? selectedHere.filter((other) => other !== id)
+          : [...selectedHere, id],
+      );
+      return;
+    }
+    if (id) {
+      if (!selectedHere.includes(id)) onSelect([id]);
+      const ids = selectedHere.includes(id) ? selectedHere : [id];
+      selectionRef.current = ids;
+      drag.current = { mode: "move", start: point, moved: false, id };
+    } else {
+      const keep = adding ? selectedHere : [];
+      onSelect(keep);
+      drag.current = { mode: "marquee", start: point, keep };
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || editing || readOnly) return;
+    endNudge();
+    if (settling.current) return;
     const wasOpening = opening.current;
     opening.current = null;
     const point = toPdf(event);
 
     const grip = (event.target as Element).closest<SVGElement>("[data-handle]");
-    if (grip && selected) {
-      const handle = resizeHandles(selected)[Number(grip.dataset.handle)];
-      drag.current = { mode: "resize", handle, original: selected, moved: false };
+    if (grip && single) {
+      const handle = resizeHandles(single)[Number(grip.dataset.handle)];
+      drag.current = { mode: "resize", handle, moved: false };
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
 
     if (tool === "select") {
-      const hit = hitTest(annotations, pageNumber, point, tolerance);
-      onSelect(hit?.id ?? null);
-      if (hit) {
-        drag.current = { mode: "move", start: point, original: hit, moved: false };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }
+      // The browser would start to drag or select what is under the page.
+      event.preventDefault();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      pointerDownOnItem(event, point);
       return;
     }
 
@@ -594,6 +907,11 @@ export default function AnnotationLayer({
       if (tool === "editText" && textRuns) {
         const run = runAt(toPdf(event)) ?? null;
         if (run !== hoverRun) setHoverRun(run);
+      } else if (selects && !change) {
+        const over = toPdf(event);
+        const hit =
+          hitTest(annotations, pageNumber, over, tolerance) ?? itemAt(items, over, tolerance);
+        if ((hit?.id ?? null) !== hoverId) setHoverId(hit?.id ?? null);
       }
       return;
     }
@@ -605,7 +923,11 @@ export default function AnnotationLayer({
     }
     if (current.mode === "resize") {
       current.moved = true;
-      setDraft(resizeAnnotation(current.original, current.handle, point));
+      const { handle } = current;
+      beginChange({
+        ids: selectionRef.current.slice(0, 1),
+        apply: (item) => resizeAnnotation(item, handle, point),
+      });
       return;
     }
     if (current.mode === "move") {
@@ -613,7 +935,27 @@ export default function AnnotationLayer({
       const dy = point[1] - current.start[1];
       if (!current.moved && Math.hypot(dx, dy) * scale < 3) return;
       current.moved = true;
-      setDraft(translateAnnotation(current.original, dx, dy));
+      beginChange({
+        ids: selectionRef.current,
+        apply: (item) => translateAnnotation(item, dx, dy),
+      });
+      return;
+    }
+    if (current.mode === "marquee") {
+      const box = normalizeBox(...current.start, ...point);
+      if (!marquee && Math.hypot(box[2] - box[0], box[3] - box[1]) * scale < 3) return;
+      setMarquee(box);
+      const inside = [
+        ...annotations.filter((item) => !isRemoved(item) && touches(annotationBounds(item), box)),
+        ...items.filter((item) => {
+          const [x1, y1, x2, y2] = boxOfItem(item);
+          if (item.run) return touches([x1, y1, x2, y2], box);
+          // A large picture is not meant when the mouse only passes its edge.
+          return insideBox([(x1 + x2) / 2, (y1 + y2) / 2], box);
+        }),
+      ].map((item) => item.id);
+      const next = [...new Set([...current.keep, ...inside])];
+      if (next.join() !== selectedHere.join()) onSelect(next);
       return;
     }
     setDraft((previous) => {
@@ -643,25 +985,34 @@ export default function AnnotationLayer({
       setErased(NOTHING_ERASED);
       return;
     }
+    setMarquee(null);
+    if (current?.mode === "move" || current?.mode === "resize") {
+      if (current.moved) keepChange();
+      // A click on one of several selected items chooses that one.
+      else if (current.mode === "move" && selectedHere.length > 1) onSelect([current.id]);
+      return;
+    }
     if (!current || !draft) {
       setDraft(null);
       return;
     }
-    if (current.mode !== "draw") {
-      if (current.moved) onChange(draft.kind === "text" ? withTextWidth(draft) : draft);
-    } else {
-      const finished: Annotation =
-        draft.kind === "ink"
-          ? { ...draft, strokes: draft.strokes.map((stroke) => simplifyStroke(stroke)) }
-          : draft;
-      if (isMeaningful(finished)) onAdd(finished);
-    }
+    const finished: Annotation =
+      draft.kind === "ink"
+        ? { ...draft, strokes: draft.strokes.map((stroke) => simplifyStroke(stroke)) }
+        : draft;
+    if (isMeaningful(finished)) onAdd(finished);
     setDraft(null);
   };
 
   const onDoubleClick = (event: { clientX: number; clientY: number }) => {
     if (readOnly || tool !== "select") return;
-    const hit = hitTest(annotations, pageNumber, toPdf(event), tolerance);
+    const point = toPdf(event);
+    const hit = hitTest(annotations, pageNumber, point, tolerance);
+    if (!hit && !settling.current) {
+      const item = itemAt(items, point, tolerance);
+      if (item?.run) void openRun(item.run, { id: item.id, page: pageNumber }, point);
+      return;
+    }
     if (hit && (hit.kind === "text" || hit.kind === "note" || hit.kind === "textEdit")) {
       startEditing(hit, false);
     } else if (hit?.kind === "equation") {
@@ -669,37 +1020,131 @@ export default function AnnotationLayer({
     }
   };
 
-  // While an item is being moved or edited, draw the moved copy instead of the original.
+  /** The items with those that are just being changed, where they are now. */
+  const current = useMemo(() => {
+    const list = withChanges(annotations, [...lifted.items, ...lifted.attached]);
+    if (!change) return list;
+    const ids = withCarried(list, change.ids);
+    return list.map((item) => {
+      if (!ids.has(item.id)) return item;
+      const next = change.apply(item);
+      return next.kind === "text" ? withTextWidth(next) : next;
+    });
+  }, [annotations, change, lifted]);
+
   const shown = useMemo(() => {
-    const hiddenId =
-      editing && !editing.isNew && editing.annotation.kind !== "note"
-        ? editing.annotation.id
-        : draft && drag.current && drag.current.mode !== "draw"
-          ? draft.id
-          : null;
-    const list = annotations.flatMap((annotation) => {
-      if (annotation.id === hiddenId) return [];
+    const editedId = editing && editing.annotation.kind !== "note" ? editing.annotation.id : null;
+    const list = current.flatMap((annotation) => {
+      // The cover over old text stays while its new text is typed, wherever that stands.
+      if (annotation.id === editedId) {
+        return annotation.kind === "textEdit" ? [{ ...annotation, text: "" }] : [];
+      }
       const left = erased.has(annotation.id) ? erased.get(annotation.id) : annotation;
       return left ? [left] : [];
     });
-    if (draft) {
-      // A moved item keeps its place among the others.
-      const place = annotations.findIndex((annotation) => annotation.id === draft.id);
-      list.splice(place < 0 ? list.length : place, 0, draft);
-    }
-    // The cover over old text stays while its new text is typed, wherever that stands.
-    const edited = annotations.find((annotation) => annotation.id === hiddenId);
-    if (editing && edited?.kind === "textEdit") list.push({ ...edited, text: "" });
-    else if (editing?.isNew && editing.annotation.kind === "textEdit") {
+    if (draft) list.push(draft);
+    if (editing?.isNew && editing.annotation.kind === "textEdit") {
       list.push({ ...editing.annotation, text: "" });
     }
-    // The same order as in the saved page: covers, then pictures and formulas, then the rest.
+    // The same order as in the saved page: pictures and formulas, then the rest. What covers old
+    // text and pictures is drawn before all of them.
     const layer = (item: Annotation) =>
-      item.kind === "textEdit" ? 0 : item.kind === "image" || item.kind === "equation" ? 1 : 2;
-    return list.sort((a, b) => layer(a) - layer(b));
-  }, [annotations, draft, editing, erased]);
+      item.kind === "image" || item.kind === "equation" ? 1 : item.kind === "textEdit" ? 0 : 2;
+    return { covers: list, items: [...list].sort((a, b) => layer(a) - layer(b)) };
+  }, [current, draft, editing, erased]);
 
-  const selected = shown.find((annotation) => annotation.id === selectedId) ?? null;
+  /** The selected items where they are now; for those of the page itself, their stand-ins. */
+  const selection = useMemo(() => {
+    if (readOnly || editing || !selects) return [];
+    return selectedHere.flatMap((id): Annotation[] => {
+      const item = current.find((other) => other.id === id);
+      if (item) return isRemoved(item) ? [] : [item];
+      const standIn = items.find((other) => other.id === id)?.standIn;
+      if (!standIn) return [];
+      return [change?.ids.includes(id) ? change.apply(standIn) : standIn];
+    });
+  }, [change, current, editing, items, readOnly, selectedHere, selects]);
+  const single = selection.length === 1 ? selection[0] : null;
+  const hovered =
+    !change && !marquee && hoverId && !selectedHere.includes(hoverId)
+      ? items.find((item) => item.id === hoverId)
+      : undefined;
+
+  // The toolbar shows the look of a selected line of the page, and can change it.
+  const selectedRun =
+    single && items.find((item) => item.id === single.id)?.run
+      ? (single as TextEditAnnotation)
+      : null;
+  const selectedRunRef = useRef(selectedRun);
+  selectedRunRef.current = selectedRun;
+  const liftRef = useRef(lift);
+  liftRef.current = lift;
+  useEffect(() => {
+    const run = selectedRunRef.current;
+    if (!styleChange || !run || settling.current || changeRef.current) return;
+    settling.current = true;
+    void Promise.resolve(liftRef.current([run.id]))
+      .then((taken) => {
+        const changed = taken.items.map((item) => {
+          if (item.kind !== "textEdit") return item;
+          const text = styleChange.textCase
+            ? applyTextCase(item.text, styleChange.textCase)
+            : item.text + (styleChange.insert ?? "");
+          return withTextWidth({ ...item, ...textChanges(item, styleChange.change), text });
+        });
+        if (changed.length > 0) onCommit([...changed, ...taken.attached]);
+      })
+      .catch((error: unknown) => logError("The look of a line could not be changed:", error))
+      .finally(() => {
+        settling.current = false;
+      });
+  }, [onCommit, styleChange]);
+
+  const styled = liveEditing ?? selectedRun;
+  const editingStyleKey =
+    styled && styled.kind !== "note" ? JSON.stringify(styleFromText(styled)) : "";
+  // Every page has a layer; only the one with open text reports, so others do not clear it.
+  const reportedStyle = useRef(false);
+  useEffect(() => {
+    if (!editingStyleKey && !reportedStyle.current) return;
+    reportedStyle.current = Boolean(editingStyleKey);
+    onEditingStyle?.(editingStyleKey ? (JSON.parse(editingStyleKey) as Partial<ToolStyle>) : null);
+  }, [editingStyleKey, onEditingStyle]);
+  useEffect(
+    () => () => {
+      if (reportedStyle.current) onEditingStyle?.(null);
+    },
+    [onEditingStyle],
+  );
+
+  /** What hides the old text or picture of an item. */
+  const renderCover = (annotation: Annotation): ReactNode => {
+    const cover = pageCover(annotation);
+    if (!cover) return null;
+    const { background, image, parts } = cover;
+    const [x1, y1, x2, y2] = cover.box;
+    const place = { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+    if (!image) return <rect key={annotation.id} {...place} fill={background} />;
+    const clip = parts && `cover-${annotation.id}`;
+    // Shapes are drawn in PDF space (y up), so flip the picture back upright.
+    return (
+      <g key={annotation.id} clipPath={clip && `url(#${clip})`}>
+        {clip && (
+          <clipPath id={clip}>
+            {parts.map(([left, bottom, right, top], index) => (
+              <rect key={index} x={left} y={bottom} width={right - left} height={top - bottom} />
+            ))}
+          </clipPath>
+        )}
+        <image
+          href={image}
+          {...place}
+          preserveAspectRatio="none"
+          transform={`translate(0 ${y1 + y2}) scale(1 -1)`}
+        />
+      </g>
+    );
+  };
 
   const renderShape = (annotation: Annotation): ReactNode => {
     const key = annotation.id;
@@ -791,43 +1236,8 @@ export default function AnnotationLayer({
           </g>
         );
       }
-      case "textEdit": {
-        const [x1, y1, x2, y2] = annotation.cover;
-        const fill = textFormat(annotation).background ?? "#ffffff";
-        const picture = coverPicture(annotation);
-        if (picture) {
-          const clip = picture.parts && `cover-${annotation.id}`;
-          // Shapes are drawn in PDF space (y up), so flip the picture back upright.
-          return (
-            <g key={key} clipPath={clip && `url(#${clip})`}>
-              {clip && (
-                <clipPath id={clip}>
-                  {picture.parts!.map(([left, bottom, right, top], index) => (
-                    <rect
-                      key={index}
-                      x={left}
-                      y={bottom}
-                      width={right - left}
-                      height={top - bottom}
-                    />
-                  ))}
-                </clipPath>
-              )}
-              <image
-                href={picture.image}
-                x={x1}
-                y={y1}
-                width={x2 - x1}
-                height={y2 - y1}
-                preserveAspectRatio="none"
-                transform={`translate(0 ${y1 + y2}) scale(1 -1)`}
-              />
-            </g>
-          );
-        }
-        return <rect key={key} x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill={fill} />;
-      }
       case "image": {
+        if (!annotation.src) return null;
         const [a, b, c, d, e, f] = uprightMatrix(annotation.box, annotation.turn);
         return (
           <image
@@ -937,10 +1347,11 @@ export default function AnnotationLayer({
     );
   };
 
-  const outline = (box: Box, className: string) => {
+  const outline = (box: Box, className: string, key?: string) => {
     const rect = boxToView(box);
     return (
       <rect
+        key={key}
         className={className}
         x={rect.left}
         y={rect.top}
@@ -1026,9 +1437,8 @@ export default function AnnotationLayer({
     }
   };
 
-  /** The outline, handles and remove button of the selected item. */
-  const selection = selected && !editing && !readOnly ? selected : null;
-  const selectionBox = selection ? boxToView(annotationBounds(selection)) : null;
+  const selectionBox =
+    selection.length > 0 ? boxToView(unionBoxes(selection.map(annotationBounds))) : null;
   const handlePoint = (annotation: Annotation, handle: ResizeHandle): Point => {
     if (typeof handle === "string") {
       return annotation.kind === "line" || annotation.kind === "arrow"
@@ -1048,13 +1458,8 @@ export default function AnnotationLayer({
     if (handle.y === 0) return sideways ? "ns-resize" : "ew-resize";
     return (handle.x === handle.y) !== sideways ? "nesw-resize" : "nwse-resize";
   };
-  const removeSelection = (annotation: Annotation) => {
-    onRemove(annotation.id);
-    onSelect(null);
-  };
-
   const passThrough = readOnly || MARKUP_TOOLS.has(tool);
-  const notes = shown.filter(
+  const notes = shown.items.filter(
     (annotation): annotation is NoteAnnotation => annotation.kind === "note",
   );
   if (editing?.isNew && editing.annotation.kind === "note") notes.push(editing.annotation);
@@ -1062,17 +1467,26 @@ export default function AnnotationLayer({
   return (
     <div
       ref={layerRef}
+      data-over-item={selects && hoverId ? "" : undefined}
       className={`annotation-layer${readOnly ? "" : ` tool-${tool}`}${passThrough ? " is-passthrough" : ""}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onPointerLeave={() => setEraserAt(null)}
+      onPointerLeave={() => {
+        setEraserAt(null);
+        setHoverId(null);
+      }}
       onDoubleClick={onDoubleClick}
     >
       <svg className="annotation-svg" width={viewport.width} height={viewport.height}>
-        <g transform={`matrix(${viewport.transform.join(" ")})`}>{shown.map(renderShape)}</g>
-        {shown.map(renderText)}
+        <g transform={`matrix(${viewport.transform.join(" ")})`}>
+          {shown.covers.map(renderCover)}
+          {shown.items.map(renderShape)}
+        </g>
+        {shown.items.map(renderText)}
+        {hovered && outline(boxOfItem(hovered), "ann-hover")}
+        {marquee && outline(marquee, "ann-marquee")}
         {hoverRun && !editing && outline(hoverRun.box, "ann-hover")}
         {tool === "eraser" && !readOnly && eraserAt && (
           <circle
@@ -1082,10 +1496,11 @@ export default function AnnotationLayer({
             r={eraserRadius * scale}
           />
         )}
-        {selection && outline(annotationBounds(selection), "ann-selection")}
-        {selection &&
-          resizeHandles(selection).map((handle, index) => {
-            const [x, y] = handlePoint(selection, handle);
+        {selection.map((item) => outline(annotationBounds(item), "ann-selection", item.id))}
+        {single &&
+          !marquee &&
+          resizeHandles(single).map((handle, index) => {
+            const [x, y] = handlePoint(single, handle);
             return (
               <g
                 key={index}
@@ -1100,23 +1515,23 @@ export default function AnnotationLayer({
           })}
       </svg>
 
-      {selection && selectionBox && !draft && (
+      {selectionBox && !change && !marquee && (
         <button
           className="ann-remove"
-          aria-label="Remove"
+          aria-label={selection.length > 1 ? `Remove ${selection.length} items` : "Remove"}
           data-shortcut="Delete"
           style={{
             left: Math.min(viewport.width - 26, selectionBox.left + selectionBox.width + 8),
             top: Math.max(2, selectionBox.top - 28),
           }}
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => removeSelection(selection)}
+          onClick={removeSelected}
         >
           <X size={14} />
         </button>
       )}
 
-      {reading && tool === "editText" && !readOnly && (
+      {reading && needsText && (
         <p className={`page-reading${reading === "failed" ? " is-failed" : ""}`} role="status">
           {reading === "reading"
             ? "Reading the text of this page…"
@@ -1129,7 +1544,7 @@ export default function AnnotationLayer({
         return (
           <div
             key={note.id}
-            className={`ann-note${note.id === selectedId ? " is-selected" : ""}`}
+            className={`ann-note${selectedIds.includes(note.id) ? " is-selected" : ""}`}
             aria-label={note.text ? `Sticky note: ${note.text}` : "Sticky note"}
             style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
             onPointerEnter={() => setHoverNoteId(note.id)}
@@ -1144,7 +1559,7 @@ export default function AnnotationLayer({
 
       {!editing &&
         notes
-          .filter((note) => note.id === hoverNoteId || note.id === selectedId)
+          .filter((note) => note.id === hoverNoteId || note.id === single?.id)
           .map((note) => (
             <NotePreview
               key={note.id}
