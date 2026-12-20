@@ -4,6 +4,18 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.21.0 (2026-12-21)
+
+- **Exported PDFs carry the text of their pictures.** When you export a PDF, the text read from
+  its scans, photos and screenshots is written into it, invisibly, so it can be selected and
+  searched in every PDF program. There is no separate conversion for this any more: **Searchable
+  PDF** is gone from **Convert**. Pages you have opened before are ready at once.
+- **Numbers and labels in pictures are read more exactly:** "1O5" becomes 105, "64 G8" becomes
+  64 GB, and a label stays apart from its value, as in "No: BX0583216", without the label twice.
+- **Install with one command.** The README has a command for Windows, Mac and Ubuntu that
+  downloads and installs the newest version from the terminal.
+- The user manual's contents list leads to every section again.
+
 ## 0.20.0 (2026-12-21)
 
 - **Scans you have opened before are ready at once.** What was read from their pictures is kept on

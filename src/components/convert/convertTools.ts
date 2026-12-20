@@ -8,7 +8,6 @@ import {
   Hash,
   Images,
   Presentation,
-  ScanText,
 } from "lucide-react";
 import type { FromPdfFormat, PageImageFormat } from "../../lib/convert/formats";
 import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
@@ -137,15 +136,6 @@ export const FROM_PDF_TARGETS: FromPdfTarget[] = [
     icon: Presentation,
     title: "PDF to PowerPoint",
     description: "One slide for every page.",
-  },
-  {
-    id: "pdf",
-    label: "Searchable PDF",
-    extension: ".pdf",
-    icon: ScanText,
-    title: "Scan to searchable PDF",
-    description:
-      "The same PDF, with the text in its pictures and scans selectable and searchable in every PDF program.",
   },
   {
     id: "images",

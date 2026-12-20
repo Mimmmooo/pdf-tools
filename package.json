@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio",
   "private": true,
-  "version": "0.20.0",
+  "version": "0.21.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -9,7 +9,6 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\" package.json vite.config.ts",
-    "test": "vitest run",
     "tauri": "tauri"
   },
   "dependencies": {

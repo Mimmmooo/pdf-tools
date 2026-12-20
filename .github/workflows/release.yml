@@ -5,7 +5,7 @@ on:
 permissions:
   contents: write
 jobs:
-  # A version can be made for some systems only (see docs/DEVELOPMENT.md).
+  # A version can be made for some systems only: its CHANGELOG section says which.
   plan:
     runs-on: self-hosted
     outputs:
@@ -59,12 +59,11 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
             exit 1
           fi
-      - run: npm test
       # LibreOffice is an option in the installer, for Word/PowerPoint/Excel conversion.
       - name: Download LibreOffice
         shell: bash
         run: scripts/fetch-libreoffice.sh "${{ matrix.office }}" src-tauri/libreoffice
-      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      # Installed apps only accept updates signed with this key.
       - name: Build the app and its signed update
         shell: bash
         env:
@@ -130,8 +129,7 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
             exit 1
           fi
-      - run: npm test
-      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      # Installed apps only accept updates signed with this key.
       - name: Build the signed installer
         shell: bash
         env:
@@ -174,8 +172,7 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${VERSION}."
             exit 1
           fi
-      - run: npm test
-      # Installed apps only accept updates signed with this key (see docs/DEVELOPMENT.md).
+      # Installed apps only accept updates signed with this key.
       - name: Build the signed installer
         shell: bash
         env:

@@ -37,13 +37,13 @@ PDF Studio is released under the [MIT License](LICENSE). It includes or is built
 
 ### Fonts
 
-PDF Studio includes 135 open-source font families (in the `fonts` folder of the app), from [Google Fonts](https://github.com/google/fonts) and, for Noto Sans Bengali, the [Noto project](https://notofonts.github.io/). Most are under the [SIL Open Font License 1.1](https://openfontlicense.org/); Permanent Marker, Roboto Slab, Satisfy and Special Elite are under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Each family's licence file is next to its fonts. They were converted to fixed styles (Regular, Bold, Italic, Bold Italic) and their hinting was removed; `scripts/build-fonts.py` makes them from the original files.
+PDF Studio includes 135 open-source font families (in the `fonts` folder of the app), from [Google Fonts](https://github.com/google/fonts) and, for Noto Sans Bengali, the [Noto project](https://notofonts.github.io/). Most are under the [SIL Open Font License 1.1](https://openfontlicense.org/); Permanent Marker, Roboto Slab, Satisfy and Special Elite are under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Each family's licence file is next to its fonts. They were converted to fixed styles (Regular, Bold, Italic, Bold Italic) and their hinting was removed.
 
-When you use a font, the letters you use are embedded into the PDF you save, as any app does when it prints to PDF. Fonts you add from Google Fonts are downloaded to your computer under their own open licences, and the list of them, `src/lib/googleFonts.json`, is made by `scripts/build-font-list.py`. The same goes for fonts installed on your computer.
+When you use a font, the letters you use are embedded into the PDF you save, as any app does when it prints to PDF. Fonts you add from Google Fonts are downloaded to your computer under their own open licences; the list of them is `src/lib/googleFonts.json`. The same goes for fonts installed on your computer.
 
 ### Dictionary
 
-The files in the `dictionary` folder of the app are made by `scripts/build-dictionary.py` from these open sources. Meanings were selected, shortened, combined and, where none existed in Bangla, translated.
+The files in the `dictionary` folder of the app are made from these open sources. Meanings were selected, shortened, combined and, where none existed in Bangla, translated.
 
 | Source                                                                                                                                                                                | What is taken from it                                                                               | License                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |

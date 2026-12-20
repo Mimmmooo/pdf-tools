@@ -1,5 +1,4 @@
-//! Reading the built-in dictionary (the `dictionary` resource folder, made by
-//! `scripts/build-dictionary.py`). Each language is one file of small gzip blocks, so a lookup
+//! Reading the built-in dictionary (the `dictionary` resource folder). Each language is one file of small gzip blocks, so a lookup
 //! reads and unpacks only a few kilobytes. `src/lib/dictionary` knows what is in them.
 
 use std::fs::File;

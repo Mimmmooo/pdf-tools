@@ -2,8 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "../platform";
 
 /**
- * The built-in dictionary: one file per language of the words in it, made by
- * `scripts/build-dictionary.py`. Entries are sorted by key and packed in small blocks; the index
+ * The built-in dictionary: one file per language of the words in it. Entries are sorted by key and packed in small blocks; the index
  * has the first key of every block, so a lookup reads only the blocks it needs.
  */
 export type WordLanguage = "en" | "bn";

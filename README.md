@@ -49,21 +49,57 @@ Not sure which Mac you have? Look at **Apple menu → About This Mac**.
 
 ## Install
 
-The installers are not signed with a paid certificate yet, so Windows and macOS show a warning the first time.
+### With one command
 
-### Windows
+Open a terminal, paste the command for your computer and press Enter. It downloads the newest version and installs it; there is nothing else to download.
+
+**Windows** 10 or 11: open **PowerShell** from the Start menu.
+
+```powershell
+$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+$list = "$env:TEMP\pdf-studio.json"; $setup = "$env:TEMP\pdf-studio-setup.exe"
+Invoke-WebRequest https://github.com/Mimmmooo/pdf-tools/releases/latest/download/latest-windows.json -OutFile $list -UseBasicParsing
+$url = (Select-String -Path $list -Pattern 'https://[^"]*_x64-setup\.exe').Matches[0].Value
+Invoke-WebRequest $url -OutFile $setup -UseBasicParsing
+Start-Process $setup -ArgumentList '/S' -Wait; Remove-Item $list, $setup
+```
+
+**Mac**, Apple Silicon or Intel: open **Terminal** from Applications → Utilities. It asks for your Mac password, and installs the document converter (LibreOffice) too.
+
+```bash
+a=$([ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && echo aarch64 || echo x64)
+url=$(curl -fsSL https://github.com/Mimmmooo/pdf-tools/releases/latest/download/latest-darwin.json | grep -o "https://[^\"]*_${a}\.app\.tar\.gz" | head -n 1)
+curl -fL "${url%.app.tar.gz}.pkg" -o /tmp/PDF-Studio.pkg && sudo installer -pkg /tmp/PDF-Studio.pkg -target /
+rm -f /tmp/PDF-Studio.pkg
+```
+
+**Ubuntu** 24.04 or newer, or Debian 13: open **Terminal**. It asks for your password.
+
+```bash
+url=$(curl -fsSL https://github.com/Mimmmooo/pdf-tools/releases/latest/download/latest-linux.json | grep -o 'https://[^"]*_amd64\.deb' | head -n 1)
+curl -fL "$url" -o /tmp/pdf-studio.deb && sudo apt install -y /tmp/pdf-studio.deb
+rm -f /tmp/pdf-studio.deb
+```
+
+Then open **PDF Studio** from the Start menu, Applications or your apps. Run the same command again to update, after closing PDF Studio.
+
+### From a download
+
+The installers are not signed with a paid certificate yet, so Windows and macOS show a warning the first time you open a downloaded one.
+
+#### Windows
 
 1. Open the `.exe` file. If Windows shows a warning, choose **More info → Run anyway**.
 2. Follow the steps. You don't need to be an administrator.
 3. Open **PDF Studio** from the Start menu.
 
-### Mac
+#### Mac
 
 1. Open the `.pkg` file. When macOS blocks it, go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
 2. Choose what to install. Untick **Document converter (LibreOffice)** to save about 800 MB.
 3. Enter your Mac password, then open **PDF Studio** from Applications.
 
-### Ubuntu
+#### Ubuntu
 
 1. Open a terminal in the folder with the download.
 2. Run `sudo apt install ./PDF.Studio_*_amd64.deb`
@@ -110,20 +146,6 @@ The **[User manual](docs/USER_MANUAL.md)** explains every tool and shortcut, and
 ## Privacy
 
 PDF Studio goes online only to check GitHub for updates, which you can turn off, and to download LibreOffice or a font when you ask for it. Nothing about you or your files is sent. More in [SECURITY.md](SECURITY.md).
-
-## For developers
-
-Built with Tauri 2 (Rust), React and TypeScript. You need Node.js 22, stable Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
-
-```bash
-git clone https://github.com/Mimmmooo/pdf-tools.git
-cd pdf-tools
-npm install
-npm run tauri dev    # run the app
-npm test             # run the tests
-```
-
-Building installers, releases and CI are covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Credits and license
 

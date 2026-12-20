@@ -48,6 +48,8 @@ interface DocumentState {
   openings: number;
   error: string;
   busy: boolean;
+  /** What a long task is doing now, shown until it is done; empty when nothing is. */
+  status: string;
   /** `created`: made in the app, so they are in no file yet. */
   addDocuments: (files: OpenedFile[], created?: boolean) => void;
   /** Open documents kept from an earlier time, with their history. */
@@ -56,6 +58,7 @@ interface DocumentState {
   setActive: (id: string) => void;
   setError: (message: string) => void;
   setBusy: (busy: boolean) => void;
+  setStatus: (status: string) => void;
   /**
    * Replace a document's contents with an edited version (undoable), in which the caller has
    * written the pending annotations. `label` names the step in the history.
@@ -126,6 +129,7 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   openings: 0,
   error: "",
   busy: false,
+  status: "",
 
   addDocuments: (files, created = false) =>
     set((state) => {
@@ -184,6 +188,7 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   setActive: (id) => set({ activeId: id }),
   setError: (error) => set({ error }),
   setBusy: (busy) => set({ busy }),
+  setStatus: (status) => set({ status }),
 
   applyEdit: (id, bytes, label = "Pages changed") =>
     set((state) => ({
