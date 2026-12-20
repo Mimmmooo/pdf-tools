@@ -144,17 +144,6 @@ export async function convertFromPdf(
         bytes: image,
       }));
     }
-    case "pdf": {
-      const result = await makeSearchable(bytes, (done, total) =>
-        progress(`Reading page ${done} of ${total}…`),
-      );
-      if (result.words === 0) {
-        throw new Error(
-          "No text was found in the pictures of this PDF. Its other text is selectable already.",
-        );
-      }
-      return [{ name: `${base}-searchable.pdf`, bytes: result.bytes }];
-    }
     case "txt":
     case "md":
     case "html": {

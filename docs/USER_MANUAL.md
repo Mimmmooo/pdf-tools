@@ -10,8 +10,9 @@ This guide explains where everything is in PDF Studio and how to use it. You don
 - [Organizing pages](#organizing-pages)
 - [Creating a PDF](#creating-a-pdf)
 - [Converting files](#converting-files)
-- [Saving your work](#saving-your-work)
+- [Keeping and exporting your work](#keeping-and-exporting-your-work)
 - [Themes, preferences and updates](#themes-preferences-and-updates)
+- [Uninstalling](#uninstalling)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Good to know](#good-to-know)
 - [Troubleshooting](#troubleshooting)
@@ -93,7 +94,7 @@ Select a word or a phrase in a PDF and click the book button that appears above 
 
 You can select, copy and search the text inside pictures: scans, photos, screenshots and posters. PDF Studio reads the pictures of a page when you open it, in Bangla and English, on your computer. This takes a second or two; a small note shows while it is busy. Then drag over the words as usual, or look them up in the dictionary. You can start and end the drag beside the words too: the nearest text is taken. To change the words, choose **Edit existing text** in Edit mode.
 
-Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
+Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. When you export the PDF, this text is written into it, invisibly over the pictures, so it can be selected and searched in every PDF program too. Pages you have opened before are ready at once; for a long scan you have not read yet, a note shows how far it is. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
 
 ---
 
@@ -297,7 +298,6 @@ Use the PDF you have open, or choose another one, and pick a format. Under **Pag
 | -------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Word** or **OpenDocument**                 | An editable .docx or .odt                                                           | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
 | **PowerPoint**                               | A .pptx with one slide per page                                                     |                                                                                                                                                                                                                                                                                                                           |
-| **Searchable PDF**                           | The same PDF, with the text in its pictures and scans selectable in any PDF program |                                                                                                                                                                                                                                                                                                                           |
 | **Images**                                   | One picture per page: PNG, JPG, WebP, TIFF, BMP or GIF                              | **Automatic** looks at the PDF and picks JPG for photos and scans, and PNG for text and drawings. **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. WebP is not available on Macs.                                                                                  |
 | **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file                                  |                                                                                                                                                                                                                                                                                                                           |
 

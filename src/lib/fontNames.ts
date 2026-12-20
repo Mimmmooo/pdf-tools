@@ -70,7 +70,7 @@ for (const [name, open] of Object.entries(LOOK_ALIKES)) {
 /** The well-known fonts that an open font looks like. */
 export const looksLike = (family: string): string[] => likes.get(family) ?? [];
 
-/** A family of Google Fonts, from the list made by `scripts/build-font-list.py`. */
+/** A family of Google Fonts, from the list of every Google Docs font. */
 export interface GoogleFont {
   name: string;
   kind: string;

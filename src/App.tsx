@@ -36,6 +36,7 @@ export default function App() {
   const error = useDocumentStore((state) => state.error);
   const restored = useWorkStore((state) => state.restored);
   const busy = useDocumentStore((state) => state.busy);
+  const status = useDocumentStore((state) => state.status);
   const setError = useDocumentStore((state) => state.setError);
   const addDocuments = useDocumentStore((state) => state.addDocuments);
   // Convert and Create open on top of the PDFs or the start screen, and go back to the same one.
@@ -173,6 +174,12 @@ export default function App() {
           <button className="link-button" onClick={() => setError("")}>
             Dismiss
           </button>
+        </div>
+      )}
+
+      {status && (
+        <div className="notice" role="status">
+          <span>{status}</span>
         </div>
       )}
 

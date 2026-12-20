@@ -68,8 +68,7 @@ export type PageImageFormat = (typeof PAGE_IMAGE_FORMATS)[number];
 export const isPageImageFormat = (format: string): format is PageImageFormat =>
   (PAGE_IMAGE_FORMATS as readonly string[]).includes(format);
 
-/** "pdf" is the same PDF with the text of its pictures made selectable. */
-type AppFormat = PageImageFormat | "txt" | "md" | "html" | "pdf";
+type AppFormat = PageImageFormat | "txt" | "md" | "html";
 export type FromPdfFormat = OfficeFormat | AppFormat;
 
 /** File name for page `index` (0-based) of `total` when a PDF becomes one file per page. */

@@ -33,6 +33,7 @@ import type { OcrLine, PageDrawing } from "./ocrLines";
 import { onPage, sheetOf, standSideBySide } from "./pieces";
 import type { Piece } from "./pieces";
 import { correctSpelling } from "./spelling";
+import { withLatinFixes } from "./latinFixes";
 
 /**
  * Reading pages whose letters are only shapes: scans, and PDFs from design programs that turned
@@ -359,7 +360,7 @@ async function readWell(
   // Pages of one document are mostly in one language.
   if (result.lines.length > 0) usual = banglaShare(result.lines) > 0.6 ? "Bengali" : "ben+eng";
   result.lines = await correctSpelling(result.lines, (word) => isKnownWord(dictionary, word));
-  result.lines = withoutNoise(tidyLines(result.lines));
+  result.lines = withoutNoise(tidyLines(withLatinFixes(result.lines)));
   return result;
 }
 
