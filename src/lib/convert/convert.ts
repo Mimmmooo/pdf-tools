@@ -9,6 +9,8 @@ import { readPagesForWord } from "./pdfToWord";
 import { fixPdfImport } from "./docxExact";
 import { setDocxPageColor } from "./docxPageColor";
 import { buildWordHtml, documentBackground } from "./wordLayout";
+import { logError } from "../log";
+import { makeSearchable } from "../ocr/searchablePdf";
 import { toBlocks, toHtml, toMarkdown, toPlainText } from "./textLayout";
 
 export interface OutputFile {
@@ -48,6 +50,8 @@ export async function imageFilesToPdf(
   files: Array<{ name: string; bytes: Uint8Array }>,
   options: ImagePageOptions,
   outputName: string,
+  /** Write the text of the pictures into the PDF, so it can be selected in every program. */
+  searchable?: { progress: Progress },
 ): Promise<OutputFile> {
   const images: PdfImage[] = [];
   for (const file of files) {
@@ -57,7 +61,18 @@ export async function imageFilesToPdf(
       throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  return { name: outputName, bytes: await imagesToPdf(images, options) };
+  const bytes = await imagesToPdf(images, options);
+  if (!searchable) return { name: outputName, bytes };
+  try {
+    const result = await makeSearchable(bytes, (done, total) =>
+      searchable.progress(`Reading the text: picture ${done} of ${total}…`),
+    );
+    return { name: outputName, bytes: result.bytes };
+  } catch (error) {
+    // The pictures are what matters; the app reads them again when it shows them.
+    logError("Reading the text of the pictures failed:", error);
+    return { name: outputName, bytes };
+  }
 }
 
 /** Convert a PDF to another format. Images give one file per page. */
@@ -128,6 +143,17 @@ export async function convertFromPdf(
         name: pageFileName(base, index, images.length, format),
         bytes: image,
       }));
+    }
+    case "pdf": {
+      const result = await makeSearchable(bytes, (done, total) =>
+        progress(`Reading page ${done} of ${total}…`),
+      );
+      if (result.words === 0) {
+        throw new Error(
+          "No text was found in the pictures of this PDF. Its other text is selectable already.",
+        );
+      }
+      return [{ name: `${base}-searchable.pdf`, bytes: result.bytes }];
     }
     case "txt":
     case "md":

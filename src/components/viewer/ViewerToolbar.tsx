@@ -56,6 +56,9 @@ interface ViewerToolbarProps {
   onHide?: () => void;
 }
 
+/** Between groups of buttons that belong together. */
+const Divider = () => <span className="format-divider" aria-hidden="true" />;
+
 export default function ViewerToolbar({
   mode,
   readOnlyReason,
@@ -119,6 +122,7 @@ export default function ViewerToolbar({
 
       {mode !== "organize" && (
         <>
+          <Divider />
           <button
             className="tool-button"
             aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
@@ -128,6 +132,7 @@ export default function ViewerToolbar({
             <PanelLeft size={17} />
           </button>
 
+          <Divider />
           <div className="toolbar-group">
             <button
               className="tool-button"
@@ -159,6 +164,7 @@ export default function ViewerToolbar({
             </button>
           </div>
 
+          <Divider />
           <div className="toolbar-group">
             <button className="tool-button" aria-label="Rotate left" onClick={() => onRotate(-90)}>
               <RotateCcw size={17} />
@@ -172,15 +178,18 @@ export default function ViewerToolbar({
 
       <div className="toolbar-group toolbar-end">
         {mode !== "organize" && (
-          <button
-            className="tool-button search-toggle"
-            aria-label="Search this PDF"
-            data-shortcut="Mod+F"
-            aria-pressed={searchOpen}
-            onClick={onToggleSearch}
-          >
-            <Search size={17} />
-          </button>
+          <>
+            <button
+              className="tool-button search-toggle"
+              aria-label="Search this PDF"
+              data-shortcut="Mod+F"
+              aria-pressed={searchOpen}
+              onClick={onToggleSearch}
+            >
+              <Search size={17} />
+            </button>
+            <Divider />
+          </>
         )}
         <button
           className="tool-button"
@@ -201,6 +210,7 @@ export default function ViewerToolbar({
           <Redo2 size={17} />
         </button>
         {history}
+        <Divider />
         {mode !== "organize" && (
           <>
             <button

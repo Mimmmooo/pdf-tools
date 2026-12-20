@@ -180,9 +180,12 @@ export const SWATCHES = [
 ];
 /** Paper colours for sticky notes (soft enough to read dark text on). */
 export const NOTE_COLORS = ["#ffd84d", "#ffb871", "#ff9ec2", "#97e3a5", "#93cbff", "#cdb4ff"];
-export const STROKE_WIDTHS = [1, 2, 3, 5, 8];
+/** Widths of the pen and of shapes' lines, in points, as stops of their slider. */
+export const STROKE_WIDTHS = [
+  0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32,
+];
 /** Widths of the eraser, in points. */
-export const ERASER_SIZES = [5, 10, 20, 40];
+export const ERASER_SIZES = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 50, 60, 80];
 export const FONT_SIZES = [
   6, 7, 8, 9, 10, 10.5, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 44, 48, 54, 60,
   66, 72, 80, 96,

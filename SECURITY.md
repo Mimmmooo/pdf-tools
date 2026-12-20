@@ -11,10 +11,11 @@ version of PDF Studio. You will get an answer as soon as possible.
 - Everything runs on your computer: there is no telemetry, no analytics and no cloud
   conversion. The content security policy only allows the app's own files and its connection to
   the desktop shell.
-- The app goes online for two things only: looking for updates on this project's GitHub releases
-  (and downloading one if you want it), and downloading LibreOffice from The Document Foundation
-  when you choose to install it. It sends nothing about you or your files (the server sees your
-  IP address, as with any download). Turn it off under **?** → **Check for updates** → **Off**.
+- The app goes online for three things only: looking for updates on this project's GitHub releases
+  (and downloading one if you want it), downloading LibreOffice from The Document Foundation
+  when you choose to install it, and downloading a font from Google Fonts when you click **Add**
+  next to its name. It sends nothing about you or your files (the server sees your IP address, as
+  with any download, and Google the name of the font). Turn the update check off under **?** → **Check for updates** → **Off**.
 - Updates are signed. The app checks the signature and the version it was made for after the
   download and again before installing, and refuses anything that does not match.
 - LibreOffice downloads are compared with a SHA-256 that is part of the app, and refused if they

@@ -17,6 +17,8 @@ export interface Preferences {
   reduceMotion: boolean;
   defaultZoom: DefaultZoom;
   showThumbnails: boolean;
+  /** Make the text in pictures and scans selectable. */
+  readPictures: boolean;
   rememberRecent: boolean;
   dictionaryLanguage: DictionaryLanguage;
   updateMode: UpdateMode;
@@ -41,6 +43,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reduceMotion: false,
   defaultZoom: "actual",
   showThumbnails: true,
+  readPictures: true,
   rememberRecent: true,
   dictionaryLanguage: "bn",
   updateMode: "notify",
@@ -104,6 +107,7 @@ export function parsePreferences(saved: string | null, legacyTheme: string | nul
     reduceMotion: flag(raw.reduceMotion, defaults.reduceMotion),
     defaultZoom: oneOf(raw.defaultZoom, ["actual", "fit-width"], defaults.defaultZoom),
     showThumbnails: flag(raw.showThumbnails, defaults.showThumbnails),
+    readPictures: flag(raw.readPictures, defaults.readPictures),
     rememberRecent: flag(raw.rememberRecent, defaults.rememberRecent),
     dictionaryLanguage: oneOf(raw.dictionaryLanguage, ["bn", "en"], defaults.dictionaryLanguage),
     updateMode: oneOf(

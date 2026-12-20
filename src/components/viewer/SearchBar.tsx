@@ -3,9 +3,12 @@ import type { KeyboardEvent, PointerEvent } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import { readTextContent } from "../../lib/convert/pdfExport";
+import { pictureSearchItems, readPictureText } from "../../lib/ocr/pictureText";
 import type { PDFDocumentProxy } from "../../lib/pdfjs";
+import { logError } from "../../lib/log";
 import { clampSearchSize, loadSearchSize, saveSearchSize } from "../../lib/searchSize";
 import { buildPageIndex, searchPage } from "../../lib/textSearch";
+import { usePreferencesStore } from "../../store/preferencesStore";
 import type { PageTextIndex, SearchHit, SearchTextItem } from "../../lib/textSearch";
 
 /** Results shown in the list; the counter still counts every match. */
@@ -42,6 +45,9 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const indexes = useRef(new Map<number, PageTextIndex>());
+  const readsPictures = usePreferencesStore((state) => state.preferences.readPictures);
+  /** Pages whose pictures are in the index too. */
+  const picturesRead = useRef(new Set<number>());
   // The letters of complex scripts such as Bangla, read from the PDF itself when needed.
   const actualTexts = useRef<{ pdf: PDFDocumentProxy; reader: Promise<ActualTextReader> } | null>(
     null,
@@ -50,6 +56,8 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(-1);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  /** The page whose pictures are being read, after the real text was searched. */
+  const [pictures, setPictures] = useState<{ done: number; total: number } | null>(null);
   const [listOpen, setListOpen] = useState(true);
 
   // A click anywhere else puts the search away; the words stay for the next time.
@@ -96,7 +104,8 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
   // Text is read once per page and document.
   useEffect(() => {
     indexes.current = new Map();
-  }, [pdf]);
+    picturesRead.current = new Set();
+  }, [pdf, readsPictures]);
 
   useEffect(() => {
     if (!open) return;
@@ -113,9 +122,11 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
       setHits([]);
       setActive(-1);
       setProgress(null);
+      setPictures(null);
       return;
     }
     let cancelled = false;
+    const wanted = new AbortController();
     const timer = window.setTimeout(async () => {
       const found: SearchHit[] = [];
       for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
@@ -156,12 +167,64 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
       setHits(found);
       setActive(found.length ? 0 : -1);
       setProgress(null);
+      if (readsPictures) await searchPictures(found);
     }, 200);
+
+    // Text in pictures takes longer, so it comes after the rest: matches are added to the list
+    // as pages are read.
+    const searchPictures = async (found: SearchHit[]) => {
+      let hits = found;
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        if (cancelled || hits.length >= TOTAL_LIMIT) break;
+        if (picturesRead.current.has(pageNumber)) continue;
+        setPictures({ done: pageNumber, total: pdf.numPages });
+        try {
+          const page = await pdf.getPage(pageNumber);
+          const read = await readPictureText(page, wanted.signal);
+          if (cancelled || !read) return;
+          picturesRead.current.add(pageNumber);
+          const index = indexes.current.get(pageNumber);
+          if (read.lines.length === 0 || !index) continue;
+          const own = read.replacesText ? [] : index.spans.map((span) => span.item);
+          const last = own.at(-1);
+          const whole = buildPageIndex([
+            ...own.slice(0, -1),
+            ...(last ? [{ ...last, hasEOL: true }] : []),
+            ...pictureSearchItems(page, read.lines),
+          ]);
+          indexes.current.set(pageNumber, whole);
+          const matches = searchPage(whole, trimmed, pageNumber, TOTAL_LIMIT, measureSans);
+          const others = hits.filter((hit) => hit.page !== pageNumber);
+          if (matches.length === hits.length - others.length) continue;
+          const before = hits;
+          hits = [
+            ...others.filter((hit) => hit.page < pageNumber),
+            ...matches,
+            ...others.filter((hit) => hit.page > pageNumber),
+          ];
+          setHits(hits);
+          // The match that is shown stays the one that is shown.
+          setActive((current) => {
+            if (current < 0) return 0;
+            const shown = before[current];
+            const now = hits.findIndex(
+              (hit) => hit.page === shown.page && hit.start === shown.start,
+            );
+            return now < 0 ? Math.min(current, hits.length - 1) : now;
+          });
+        } catch (error) {
+          picturesRead.current.add(pageNumber);
+          logError(`Searching the pictures of page ${pageNumber} failed:`, error);
+        }
+      }
+      if (!cancelled) setPictures(null);
+    };
     return () => {
       cancelled = true;
+      wanted.abort();
       window.clearTimeout(timer);
     };
-  }, [open, pdf, query]);
+  }, [open, pdf, query, readsPictures]);
 
   useEffect(() => {
     onResults(open ? hits : [], open ? active : -1);
@@ -200,10 +263,14 @@ export default function SearchBar({ pdf, open, focusSignal, onClose, onResults }
     : !query.trim()
       ? "Type to search this PDF"
       : total === 0
-        ? "No matches. Scanned pages have no searchable text."
+        ? pictures
+          ? `Reading the pictures of page ${pictures.done} of ${pictures.total}…`
+          : "No matches"
         : `${total >= TOTAL_LIMIT ? `${TOTAL_LIMIT}+` : total} ${total === 1 ? "match" : "matches"} on ${
             new Set(hits.map((hit) => hit.page)).size
-          } ${new Set(hits.map((hit) => hit.page)).size === 1 ? "page" : "pages"}`;
+          } ${new Set(hits.map((hit) => hit.page)).size === 1 ? "page" : "pages"}${
+            pictures ? ` · reading pictures, page ${pictures.done} of ${pictures.total}` : ""
+          }`;
 
   if (!open) return null;
 

@@ -632,15 +632,21 @@ function LoadedViewer({
     else viewports.current.delete(pageNumber);
   }, []);
 
+  /** The line width of the selected drawing while its slider is moved. */
+  const [widthPreview, setWidthPreview] = useState<number | null>(null);
   const annotationsByPage = useMemo(() => {
     const byPage = new Map<number, Annotation[]>();
-    for (const annotation of doc.annotations) {
+    for (const item of doc.annotations) {
+      const annotation =
+        widthPreview !== null && item.id === selectedId && "width" in item && item.kind !== "text"
+          ? ({ ...item, width: widthPreview } as Annotation)
+          : item;
       const list = byPage.get(annotation.page);
       if (list) list.push(annotation);
       else byPage.set(annotation.page, [annotation]);
     }
     return byPage;
-  }, [doc.annotations]);
+  }, [doc.annotations, selectedId, widthPreview]);
 
   const addAnnotation = useCallback(
     (annotation: Annotation) => updateAnnotations((list) => [...list, annotation]),
@@ -1173,6 +1179,7 @@ function LoadedViewer({
               }
               onToolChange={changeTool}
               onStyleChange={changeToolStyle}
+              onWidthPreview={setWidthPreview}
               onTextCase={changeTextCase}
               onInsertSymbol={editingStyle || selectedText ? insertSymbol : undefined}
               onInsertPicture={choosePicture}

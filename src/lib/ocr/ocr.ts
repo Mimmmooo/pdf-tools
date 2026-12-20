@@ -3,15 +3,22 @@ import simdCore from "tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url";
 import plainCore from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
 import workerPath from "tesseract.js/dist/worker.min.js?url";
 import type { Box } from "../annotations";
+import { evenOut } from "./evenOut";
+import { dictionary } from "../dictionary/entries";
+import { isKnownWord } from "../dictionary/lookup";
+import { IDENTITY, imageBoxes } from "../convert/pageShapes";
 import { sampleTextColors } from "../pageColors";
 import { pdfjsLib } from "../pdfjs";
 import type { PDFPageProxy } from "../pdfjs";
 import {
   banglaShare,
+  disputedWords,
   linesFromBlocks,
   mergeReadings,
   mostlyDrawnText,
-  pageConfidence,
+  tidyLines,
+  withoutNoise,
+  worthLookingCloser,
   worthSecondReading,
 } from "./ocrLines";
 import type { OcrLine, PageDrawing } from "./ocrLines";
@@ -32,6 +39,8 @@ export interface RecognizedPage {
 const DPI = 250;
 /** Side of the largest picture given to the recognition engine, in pixels. */
 const MAX_SIDE = 4200;
+/** Small print in very fine pictures is read at up to this. */
+const MAX_DPI = 450;
 
 /** Whether the engine's faster version runs here: a tiny program with one SIMD instruction. */
 const hasSimd = () => {
@@ -55,15 +64,19 @@ const absolute = (path: string) => new URL(path, document.baseURI).href;
  */
 type Languages = "ben" | "ben+eng";
 
+/** Columns and paragraphs, or words anywhere (posters, forms, labels in drawings). */
+type Layout = "page" | "scattered";
+
 interface Engine {
   recognizer: Recognizer;
   languages: Languages;
+  layout: Layout;
 }
 
-async function setUp(recognizer: Recognizer) {
+async function setUp(recognizer: Recognizer, layout: Layout) {
   const { PSM } = (await import("tesseract.js")).default;
   await recognizer.setParameters({
-    tessedit_pageseg_mode: PSM.AUTO,
+    tessedit_pageseg_mode: layout === "page" ? PSM.AUTO : PSM.SPARSE_TEXT,
     user_defined_dpi: String(DPI),
     // The line along the top of Bangla letters looks like noise to these filters, which would
     // drop whole lines of text.
@@ -83,15 +96,16 @@ async function createEngine(): Promise<Engine> {
     // Failures reach the caller through the promises.
     errorHandler: () => undefined,
   });
-  await setUp(recognizer);
-  return { recognizer, languages: "ben+eng" };
+  await setUp(recognizer, "page");
+  return { recognizer, languages: "ben+eng", layout: "page" };
 }
 
-async function speak(engine: Engine, languages: Languages): Promise<Recognizer> {
-  if (engine.languages !== languages) {
-    await engine.recognizer.reinitialize(languages);
-    await setUp(engine.recognizer);
+async function speak(engine: Engine, languages: Languages, layout: Layout): Promise<Recognizer> {
+  if (engine.languages !== languages || engine.layout !== layout) {
+    if (engine.languages !== languages) await engine.recognizer.reinitialize(languages);
+    await setUp(engine.recognizer, layout);
     engine.languages = languages;
+    engine.layout = layout;
   }
   return engine.recognizer;
 }
@@ -134,53 +148,168 @@ export const OCR_PAGES_AT_ONCE = LIMIT;
 /** What the last pages were best read with. */
 let usual: Languages = "ben";
 
-async function recognize(page: PDFPageProxy): Promise<RecognizedPage> {
+/** A part of a page as it is shown, in points from its bottom left corner. */
+export interface Area {
+  box: Box;
+  /** Pixels per point of the pictures in it, when they are finer than usual. */
+  density?: number;
+}
+
+/**
+ * Results by what was on the picture that was read, so a page that comes back (after an edit, a
+ * turn or a new search) is not read again.
+ */
+const results = new Map<string, RecognizedPage>();
+const RESULTS_KEPT = 400;
+/** Words looked up for one picture; noise can give thousands. */
+const MOST_DISPUTED = 300;
+
+/** A short number for a picture's pixels. */
+function pictureKey({ data, width, height }: ImageData): string {
+  const words = new Uint32Array(data.buffer, data.byteOffset, data.length >> 2);
+  let one = 0x811c9dc5;
+  let two = 0x1b873593;
+  for (const word of words) {
+    one = Math.imul(one ^ word, 0x01000193);
+    two = Math.imul(two ^ word, 0xcc9e2d51) ^ (two >>> 15);
+  }
+  return `${width}x${height}:${one >>> 0}:${two >>> 0}`;
+}
+
+/** Two readings as one; where they disagree, words that the dictionary knows win. */
+async function merge(first: OcrLine[], second: OcrLine[]): Promise<OcrLine[]> {
+  const known = new Set<string>();
+  for (const text of disputedWords(first, second).slice(0, MOST_DISPUTED)) {
+    try {
+      if (await isKnownWord(dictionary, text)) known.add(text);
+    } catch {
+      // Without the dictionary, how sure the engine is decides.
+      break;
+    }
+  }
+  return mergeReadings(first, second, known);
+}
+
+/** Every reading a picture needs, put together. */
+async function readWell(
+  engine: Engine,
+  canvas: HTMLCanvasElement,
+  scale: number,
+  height: number,
+): Promise<RecognizedPage> {
+  const read = async (languages: Languages, layout: Layout = "page") => {
+    const recognizer = await speak(engine, languages, layout);
+    const { data } = await recognizer.recognize(canvas, {}, { blocks: true, text: false });
+    return linesFromBlocks(data.blocks ?? [], scale, height);
+  };
+  // Other pages are read at the same time and may change `usual` in between.
+  const language = usual;
+  let result = await read(language);
+  if (language === "ben") {
+    if (result.lines.length === 0 || worthSecondReading(result.lines)) {
+      const both = await read("ben+eng");
+      if (banglaShare(both.lines) < 0.02) result = both;
+      else result = { ...both, lines: await merge(both.lines, result.lines) };
+    }
+  } else if (banglaShare(result.lines) > 0.02) {
+    result.lines = await merge(result.lines, (await read("ben")).lines);
+  }
+  if (result.lines.length === 0 || worthLookingCloser(result.lines)) {
+    const scattered = await read("ben+eng", "scattered");
+    result.lines = await merge(result.lines, scattered.lines);
+  }
+  // Pages of one document are mostly in one language.
+  if (result.lines.length > 0) usual = banglaShare(result.lines) > 0.6 ? "ben" : "ben+eng";
+  result.lines = withoutNoise(tidyLines(result.lines));
+  return result;
+}
+
+async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPage> {
   const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(DPI / 72, MAX_SIDE / Math.max(base.width, base.height));
+  const [left, bottom, right, top] = area?.box ?? [0, 0, base.width, base.height];
+  const width = right - left;
+  const height = top - bottom;
+  const wanted = Math.max(DPI / 72, Math.min(area?.density ?? 0, MAX_DPI / 72));
+  const scale = Math.min(wanted, MAX_SIDE / Math.max(width, height));
   return withEngine(async (engine) => {
-    const viewport = page.getViewport({ scale });
+    const viewport = page.getViewport({
+      scale,
+      offsetX: -left * scale,
+      offsetY: -(base.height - top) * scale,
+    });
     const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
+    canvas.width = Math.ceil(width * scale);
+    canvas.height = Math.ceil(height * scale);
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("This page could not be read.");
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: context, viewport }).promise;
-    const read = async (languages: Languages): Promise<RecognizedPage> => {
-      const recognizer = await speak(engine, languages);
-      const { data } = await recognizer.recognize(canvas, {}, { blocks: true, text: false });
-      return linesFromBlocks(data.blocks ?? [], scale, base.height);
-    };
-    let result = await read(usual);
-    if (usual === "ben+eng" && banglaShare(result.lines) > 0.6) {
-      usual = "ben";
-      result = await read(usual);
-    }
-    if (usual === "ben" && worthSecondReading(result.lines)) {
-      const second = await read("ben+eng");
-      if (banglaShare(second.lines) < 0.3) {
-        // A page in another language: the next ones probably are too.
-        usual = "ben+eng";
-        if (pageConfidence(second.lines) > pageConfidence(result.lines)) result = second;
-      } else result.lines = mergeReadings(result.lines, second.lines);
-    }
-    for (const line of result.lines) {
-      const [x1, y1, x2, y2] = line.box;
-      const left = Math.max(0, Math.floor(x1 * scale));
-      const top = Math.max(0, Math.floor((base.height - y2) * scale));
-      const width = Math.min(canvas.width - left, Math.ceil((x2 - x1) * scale));
-      const height = Math.min(canvas.height - top, Math.ceil((y2 - y1) * scale));
-      if (width > 1 && height > 1) {
-        line.color = sampleTextColors(context.getImageData(left, top, width, height)).text;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    const key = pictureKey(pixels);
+    let result = results.get(key);
+    if (result) results.delete(key);
+    else {
+      const clean = document.createElement("canvas");
+      clean.width = canvas.width;
+      clean.height = canvas.height;
+      evenOut(pixels);
+      clean.getContext("2d")?.putImageData(pixels, 0, 0);
+      result = await readWell(engine, clean, scale, height);
+      clean.width = 0;
+      for (const line of result.lines) {
+        const [x1, y1, x2, y2] = line.box;
+        const x = Math.max(0, Math.floor(x1 * scale));
+        const y = Math.max(0, Math.floor((height - y2) * scale));
+        const wide = Math.min(canvas.width - x, Math.ceil((x2 - x1) * scale));
+        const high = Math.min(canvas.height - y, Math.ceil((y2 - y1) * scale));
+        if (wide > 1 && high > 1) {
+          line.color = sampleTextColors(context.getImageData(x, y, wide, high)).text;
+        }
       }
     }
+    results.set(key, result);
+    if (results.size > RESULTS_KEPT) results.delete(results.keys().next().value!);
     canvas.width = 0;
-    return result;
+    return area ? moved(result, left, bottom) : result;
   });
 }
 
+const movedBox = ([x1, y1, x2, y2]: Box, x: number, y: number): Box => [
+  x1 + x,
+  y1 + y,
+  x2 + x,
+  y2 + y,
+];
+
+/** A result from part of a page, in the points of the whole page. */
+const moved = ({ lines, pictures }: RecognizedPage, x: number, y: number): RecognizedPage => ({
+  lines: lines.map((line) => ({
+    ...line,
+    x: line.x + x,
+    baseline: line.baseline + y,
+    box: movedBox(line.box, x, y),
+    words: line.words.map((word) => ({ ...word, box: movedBox(word.box, x, y) })),
+  })),
+  pictures: pictures.map((box) => movedBox(box, x, y)),
+});
+
+/** Read only a part of a page, such as one picture between paragraphs of text. */
+export const recognizeArea = (page: PDFPageProxy, area: Area) => recognize(page, area);
+
 const pages = new WeakMap<PDFPageProxy, Promise<RecognizedPage>>();
+
+/** Pixels per point of the finest large picture of a page. */
+async function pageDensity(page: PDFPageProxy): Promise<number> {
+  const operators = await page.getOperatorList();
+  const { width, height } = page.getViewport({ scale: 1 });
+  const pictures = imageBoxes(operators.fnArray, operators.argsArray as unknown[][], IDENTITY);
+  return pictures
+    .filter((picture) => picture.width * picture.height > width * height * 0.1)
+    .reduce((most, { pixels, width: wide, height: high }) => {
+      return pixels ? Math.max(most, Math.sqrt((pixels[0] * pixels[1]) / (wide * high))) : most;
+    }, 0);
+}
 
 /**
  * Read the text of a page from its picture. Places are in points as the page is shown, from its
@@ -189,7 +318,10 @@ const pages = new WeakMap<PDFPageProxy, Promise<RecognizedPage>>();
 export function recognizePage(page: PDFPageProxy): Promise<RecognizedPage> {
   let reading = pages.get(page);
   if (!reading) {
-    reading = recognize(page);
+    reading = pageDensity(page).then((density) => {
+      const { width, height } = page.getViewport({ scale: 1 });
+      return recognize(page, { box: [0, 0, width, height], density });
+    });
     pages.set(page, reading);
     reading.catch(() => pages.delete(page));
   }

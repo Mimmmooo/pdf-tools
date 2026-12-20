@@ -6,6 +6,7 @@ import ConverterDialog from "./components/ConverterDialog";
 import ConvertPage from "./components/convert/ConvertPage";
 import CreatePage from "./components/create/CreatePage";
 import HomeScreen from "./components/HomeScreen";
+import ColorDropper from "./components/ColorDropper";
 import HoverTips from "./components/HoverTips";
 import SettingsDialog from "./components/settings/SettingsDialog";
 import type { SettingsSection } from "./components/settings/sections";
@@ -299,6 +300,7 @@ export default function App() {
 
       {view === "home" && <footer>Your files never leave this computer.</footer>}
       <HoverTips />
+      <ColorDropper />
     </main>
   );
 }

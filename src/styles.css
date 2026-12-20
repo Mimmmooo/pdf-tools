@@ -269,7 +269,7 @@ footer {
 .viewer-toolbar {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 8px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--mist);
 }
@@ -440,9 +440,35 @@ footer {
   height: 100%;
 }
 
+/* See-through as a whole, so that pieces of text that overlap do not show as darker stripes. */
 .pdf-page .textLayer {
   position: absolute;
   inset: 0;
+  opacity: 0.3;
+}
+
+.pdf-page .textLayer ::selection {
+  background: var(--iris);
+}
+
+.pdf-page .textLayer br::selection {
+  background: transparent;
+}
+
+/* Says that the text in this page's pictures is being read. */
+.page-reading {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-strong);
+  color: var(--ink-soft);
+  font-size: 12px;
+  pointer-events: none;
+  animation: fade-in 200ms ease;
 }
 
 .pdf-page-error {
@@ -563,19 +589,18 @@ footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px 0;
+  gap: 4px;
+  padding: 10px 16px 0;
 }
 
-.organize-actions .secondary-button {
-  padding: 6px 11px;
-  font-size: 13px;
+.organize-actions .tool-button {
+  grid-auto-flow: column;
+  gap: 5px;
+  padding: 0 7px;
 }
 
-.organize-divider {
-  width: 1px;
-  height: 22px;
-  background: var(--mist-strong);
+.tool-button.danger:not(:disabled) {
+  color: var(--danger-text);
 }
 
 .split-form {
@@ -756,7 +781,8 @@ footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 6px 8px;
+  min-height: 46px;
   padding: 6px 16px;
   border-bottom: 1px solid var(--mist);
   background: #f8fafc;
@@ -768,7 +794,16 @@ footer {
 }
 
 .edit-tools {
+  gap: 10px;
+}
+
+.tool-set {
+  display: flex;
   gap: 2px;
+}
+
+.eraser-mode button {
+  padding: 4px 10px;
 }
 
 .color-swatch {
@@ -793,28 +828,6 @@ footer {
   cursor: pointer;
 }
 
-.edit-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-
-.edit-select select {
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--mist-strong);
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
-.dark .edit-select select {
-  border-color: var(--mist-strong);
-}
-
 .text-format {
   flex-wrap: wrap;
   gap: 4px;
@@ -823,11 +836,6 @@ footer {
 .text-format .tool-button {
   min-width: 28px;
   height: 28px;
-}
-
-.text-format .edit-select select,
-.size-stepper select {
-  color: var(--ink, #172033);
 }
 
 .size-stepper {
@@ -890,8 +898,12 @@ footer {
 }
 
 .edit-hint {
-  flex: 1 1 220px;
+  flex: 1 1 0;
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   color: var(--ink-soft);
   text-align: right;
@@ -1068,24 +1080,467 @@ footer {
   font-weight: 600;
 }
 
-.symbol-picker {
+.ribbon-menu {
   position: relative;
 }
 
-.symbol-panel {
+/* Hangs under its button, inside the ribbon. */
+.ribbon-panel {
   position: absolute;
   top: calc(100% + 8px);
-  left: 50%;
+  left: 0;
   z-index: 30;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lift);
+}
+
+.ribbon-panel h3 {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.symbol-panel {
   width: 344px;
   max-height: min(420px, 60vh);
   padding: 4px 14px 14px;
   overflow-y: auto;
+}
+
+.color-panel .color-group {
+  gap: 7px;
+}
+
+.color-panel .color-swatch {
+  flex: none;
+}
+
+/* The colour in use, as a bar under the sign. */
+.tool-button.color-button {
+  align-content: center;
+  gap: 1px;
+}
+
+.color-button > span {
+  width: 17px;
+  height: 4px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgb(var(--iris-rgb) / 0.25);
+}
+
+.color-button > .is-none {
+  background: transparent;
+}
+
+.spacing-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.spacing-panel label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.spacing-panel select {
+  height: 30px;
+  padding: 0 6px;
   border: 1px solid var(--mist-strong);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-s);
   background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.case-panel {
+  display: grid;
+  padding: 5px;
+}
+
+.case-panel button,
+.font-more {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.case-panel button:hover,
+.font-more:hover,
+.font-row:hover,
+.font-row.is-active {
+  background: rgb(var(--iris-rgb) / 0.1);
+}
+
+/* Fonts */
+
+.text-format .tool-button.font-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 168px;
+  padding: 0 8px;
+  border: 1px solid var(--mist-strong);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.font-button > span {
+  overflow: hidden;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-button > svg {
+  flex: none;
+}
+
+.font-panel {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-height: min(460px, 65vh);
+  padding: 10px;
+}
+
+.font-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink-soft);
+}
+
+.font-search:focus-within {
+  border-color: var(--iris);
+}
+
+.font-search input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.font-list {
+  flex: 1;
+  min-height: 0;
+  margin: 8px -4px 0;
+  overflow-y: auto;
+}
+
+.font-list h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 8px 4px;
+  background: var(--surface);
+}
+
+.font-list h3 span {
+  font-weight: 400;
+}
+
+.font-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  content-visibility: auto;
+  contain-intrinsic-height: 34px;
+}
+
+.font-row svg {
+  flex: none;
+  color: var(--iris-strong);
+  visibility: hidden;
+}
+
+.font-row[aria-selected="true"] svg {
+  visibility: visible;
+}
+
+.font-name {
+  flex: 1 0 auto;
+  max-width: 220px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-row small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.font-none {
+  margin: 12px 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.font-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--iris-strong);
+  font-weight: 600;
+}
+
+.modal.google-fonts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(520px, 100%);
+  height: min(620px, calc(100vh - 60px));
+}
+
+.modal.google-fonts .settings-heading {
+  flex: none;
+  height: auto;
+  padding: 0;
+}
+
+.modal.google-fonts h2 {
+  font-weight: 700;
+}
+
+.google-fonts .update-error {
+  margin: 0;
+}
+
+.font-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.font-filters button {
+  padding: 4px 10px;
+  border: 1px solid var(--mist-strong);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.font-filters button[aria-checked="true"] {
+  border-color: var(--iris);
+  background: rgb(var(--iris-rgb) / 0.12);
+  color: var(--iris-strong);
+}
+
+.google-fonts-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.google-fonts-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--mist);
+  font-size: 14px;
+}
+
+.google-fonts-list strong {
+  font-weight: 600;
+}
+
+.google-fonts-list small {
+  margin-left: 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.google-fonts-list .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-size: 13px;
+}
+
+.google-fonts-list .google-fonts-more {
+  border: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+/* Width of lines and of the eraser: a slider on a track that widens. */
+
+.size-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.size-dot {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+}
+
+.size-dot > span {
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(var(--iris-rgb) / 0.25);
+}
+
+.size-dot > .is-ring {
+  border: 1.5px solid var(--ink-soft);
+  box-shadow: none;
+}
+
+.size-track {
+  position: relative;
+  width: 150px;
+  height: 26px;
+}
+
+.size-track::before {
+  content: "";
+  position: absolute;
+  inset: 6px 8px;
+  background: linear-gradient(
+    to right,
+    var(--iris) calc(var(--at) * 100%),
+    var(--mist-strong) calc(var(--at) * 100%)
+  );
+  clip-path: polygon(0 42%, 100% 0, 100% 100%, 0 58%);
+}
+
+.size-track input {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.size-track input::-webkit-slider-runnable-track {
+  height: 26px;
+  background: transparent;
+}
+
+.size-track input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: 5px;
+  border: 2px solid var(--iris);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgb(23 25 51 / 0.3);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.size-track input:focus-visible {
+  outline: none;
+}
+
+.size-track input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgb(var(--iris-rgb) / 0.3);
+}
+
+.size-slider output {
+  min-width: 24px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Any colour, and the dropper next to it. */
+
+.color-field {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.tool-button.dropper-button {
+  min-width: 28px;
+  height: 28px;
+}
+
+.color-dropper {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  cursor: crosshair;
+}
+
+.color-dropper-tip {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 16px 0 0 16px;
+  padding: 5px 9px;
+  border: 1px solid var(--mist-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
   box-shadow: var(--shadow-lift);
-  transform: translateX(-50%);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.color-dropper-tip > span {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.2);
 }
 
 .symbol-note {
@@ -1094,7 +1549,7 @@ footer {
   font-size: 12.5px;
 }
 
-.symbol-panel h3,
+.ribbon-panel.symbol-panel h3,
 .equation-parts h3 {
   margin: 12px 0 6px;
   color: var(--ink-soft);
@@ -1909,16 +2364,13 @@ footer {
 }
 
 .page-input,
-.dark .page-input,
-.edit-select select,
-.dark .edit-select select {
+.dark .page-input {
   border-color: var(--mist-strong);
   border-radius: var(--radius-s);
   background: var(--surface);
 }
 
 .page-total,
-.edit-select,
 .edit-hint {
   color: var(--ink-faint);
 }
@@ -2982,13 +3434,6 @@ footer {
   }
 }
 
-/* Font menu: wide enough for long names, never wider than the ribbon. */
-.font-picker select {
-  width: 190px;
-  max-width: 40vw;
-  text-overflow: ellipsis;
-}
-
 /* Small button at the right end of the Edit ribbon that folds it to one slim row. */
 .ribbon-toggle {
   min-width: 26px;
@@ -3360,16 +3805,6 @@ footer {
 }
 
 /* Buttons that show only their icon. */
-.secondary-button.icon-only,
-.dark .secondary-button.icon-only {
-  position: relative;
-  justify-content: center;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 9px;
-  gap: 5px;
-}
-
 .back-button.icon-only {
   width: 34px;
   height: 34px;

@@ -189,6 +189,7 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
   const extensions = (basic && tool.basic?.extensions) || tool.extensions;
   const [queue, setQueue] = useState<QueuedFile[]>([]);
   const [combine, setCombine] = useState(true);
+  const [searchable, setSearchable] = useState(true);
   const [imageOptions, setImageOptions] = useState<ImagePageOptions>(DEFAULT_IMAGE_OPTIONS);
   const inputRef = useRef<HTMLInputElement>(null);
   const isImages = tool.id === "images";
@@ -246,14 +247,17 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
   const convert = () =>
     task.run(async () => {
       const results: OutputFile[] = [];
+      const reading = searchable ? { progress: task.setStatus } : undefined;
       if (isImages) {
         if (combine || queue.length === 1) {
           const name = queue.length === 1 ? queue[0].name : "Images";
-          results.push(await imageFilesToPdf(queue, imageOptions, `${baseName(name)}.pdf`));
+          results.push(
+            await imageFilesToPdf(queue, imageOptions, `${baseName(name)}.pdf`, reading),
+          );
         } else {
           for (const image of queue) {
             results.push(
-              await imageFilesToPdf([image], imageOptions, `${baseName(image.name)}.pdf`),
+              await imageFilesToPdf([image], imageOptions, `${baseName(image.name)}.pdf`, reading),
             );
           }
         }
@@ -262,7 +266,7 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
           task.setStatus(`Converting ${file.name} (${index + 1} of ${queue.length})…`);
           results.push(
             inputKind(file.name) === "image"
-              ? await imageFilesToPdf([file], imageOptions, `${baseName(file.name)}.pdf`)
+              ? await imageFilesToPdf([file], imageOptions, `${baseName(file.name)}.pdf`, reading)
               : basic
                 ? await basicDocumentToPdf(file.bytes, file.name)
                 : await documentToPdf(file.bytes, file.name),
@@ -349,6 +353,14 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
               Put all pictures in one PDF, in this order
             </label>
           )}
+          <label className="tool-check">
+            <input
+              type="checkbox"
+              checked={searchable}
+              onChange={(event) => setSearchable(event.target.checked)}
+            />
+            Make the text in pictures selectable
+          </label>
           <label>
             Page size
             <select

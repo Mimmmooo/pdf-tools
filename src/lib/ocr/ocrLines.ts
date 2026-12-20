@@ -1,6 +1,14 @@
 import type { Box } from "../annotations";
 import { BENGALI } from "../scripts";
 
+/** A recognised word, in the same points as its line. */
+export interface OcrWord {
+  text: string;
+  box: Box;
+  /** From 0 to 100. */
+  confidence: number;
+}
+
 /** A piece of recognised text on one line, in points from the bottom left of the shown page. */
 export interface OcrLine {
   text: string;
@@ -12,6 +20,7 @@ export interface OcrLine {
   box: Box;
   /** How sure the engine is, from 0 to 100. */
   confidence: number;
+  words: OcrWord[];
   /** Colour of the letters as #rrggbb. */
   color?: string;
 }
@@ -75,9 +84,62 @@ const union = (boxes: Rect[]): Rect => ({
   y1: Math.max(...boxes.map((box) => box.y1)),
 });
 
+/** Below this the engine is guessing; a line this sure as a whole keeps its doubtful words. */
+const SURE_LINE = 60;
+
 /** Words too doubtful to keep: specks and parts of pictures read as letters. */
-const isNoise = (word: { text: string; confidence: number }) =>
-  word.confidence < 25 || (word.confidence < 50 && !/[\p{L}\p{N}]/u.test(word.text));
+const isNoise = (word: { text: string; confidence: number }, line: number) =>
+  /[\p{L}\p{N}]/u.test(word.text) ? word.confidence < 25 && line < SURE_LINE : word.confidence < 50;
+
+const textOf = (words: OcrWord[]) => words.map((word) => word.text).join(" ");
+
+const wordConfidence = (words: OcrWord[]) =>
+  words.reduce((sum, word) => sum + word.confidence * word.text.length, 0) /
+  Math.max(
+    1,
+    words.reduce((sum, word) => sum + word.text.length, 0),
+  );
+
+const unionBox = (boxes: Box[]): Box => [
+  Math.min(...boxes.map((box) => box[0])),
+  Math.min(...boxes.map((box) => box[1])),
+  Math.max(...boxes.map((box) => box[2])),
+  Math.max(...boxes.map((box) => box[3])),
+];
+
+/**
+ * The engine sometimes gives a word the width of half its line, when a mark of one letter is taken
+ * together with later words. Each word ends where the next one starts.
+ */
+function withoutOverlaps<T extends { bbox: Rect }>(words: T[]): T[] {
+  return words.map((word, index) => {
+    const next = words[index + 1]?.bbox;
+    if (!next || next.x0 <= word.bbox.x0 || word.bbox.x1 <= next.x0) return word;
+    const gap = Math.min((next.y1 - next.y0) * 0.2, (next.x0 - word.bbox.x0) * 0.1);
+    return { ...word, bbox: { ...word.bbox, x1: next.x0 - gap } };
+  });
+}
+
+/**
+ * Words with the danda, which the engine also writes as a vertical bar, at the end of its word.
+ * Other bars are the lines of a table.
+ */
+function joinMarks(words: OcrWord[]): OcrWord[] {
+  const joined: OcrWord[] = [];
+  for (const word of words) {
+    const previous = joined.at(-1);
+    const text = word.text
+      .replace(/([\u0980-\u09ff])\|$/, "$1।")
+      // No English word starts like this: it is a capital I ("ltem", "lmportant").
+      .replace(/^l(?=[bcdfgmnrstvz][a-z]{2})/, "I")
+      .normalize("NFC");
+    if (previous && (text === "।" || (text === "|" && /[\u0980-\u09ff]$/.test(previous.text)))) {
+      previous.text += "।";
+      previous.box = unionBox([previous.box, word.box]);
+    } else if (!/^[|¦_]+$/.test(text)) joined.push({ ...word, text });
+  }
+  return joined;
+}
 
 /** Lines of text and pictures from a recognition result made at `scale` pixels per point. */
 export function linesFromBlocks(
@@ -97,7 +159,9 @@ export function linesFromBlocks(
     let found = 0;
     for (const { lines: rows } of block.paragraphs) {
       for (const row of rows) {
-        const words = row.words.filter((word) => word.text.trim() && !isNoise(word));
+        const words = withoutOverlaps(
+          row.words.filter((word) => word.text.trim() && !isNoise(word, row.confidence)),
+        );
         if (words.length === 0 || row.confidence < 30) continue;
         const height = row.bbox.y1 - row.bbox.y0;
         // Words far apart are columns, answers side by side or cells of a table.
@@ -110,13 +174,11 @@ export function linesFromBlocks(
         const rowHeight = row.rowAttributes?.rowHeight ?? row.rowAttributes?.row_height ?? height;
         for (const group of groups) {
           const rect = union(group.map((word) => word.bbox));
-          const text = group
-            .map((word) => word.text)
-            .join(" ")
-            // The engine writes a danda that stands apart as a vertical bar or the digit one.
-            .replace(/([\u0980-\u09ff]) ?[|](?=\s|$)/g, "$1।")
-            .replace(/ ।/g, "।")
-            .normalize("NFC");
+          const read = joinMarks(
+            group.map(({ text, bbox, confidence }) => ({ text, confidence, box: toBox(bbox) })),
+          );
+          if (read.length === 0) continue;
+          const text = textOf(read);
           // The baseline may slope a little; take it at the middle of the words.
           const { x0, y0, x1, y1 } = row.baseline;
           const middle = (rect.x0 + rect.x1) / 2;
@@ -129,9 +191,8 @@ export function linesFromBlocks(
             width: (rect.x1 - rect.x0) / scale,
             size: Math.max(4, Math.min(height, rowHeight * 1.3) / scale / 1.15),
             box: toBox(rect),
-            confidence:
-              group.reduce((sum, word) => sum + word.confidence * word.text.length, 0) /
-              group.reduce((sum, word) => sum + word.text.length, 0),
+            confidence: wordConfidence(read),
+            words: read,
           });
           found += 1;
         }
@@ -169,30 +230,212 @@ export function worthSecondReading(lines: OcrLine[]): boolean {
   const doubtful = lines
     .filter((line) => line.confidence < DOUBTFUL)
     .reduce((sum, line) => sum + line.text.length, 0);
-  return doubtful >= 8 && doubtful > total * 0.03;
+  // A Bangla word the engine could only guess at comes out in Latin letters.
+  const guessed = lines.some(
+    (line) =>
+      BENGALI.test(line.text) &&
+      line.words.some((word) => LATIN.test(word.text) && word.confidence < GUESS),
+  );
+  return guessed || (doubtful >= 8 && doubtful > total * 0.03);
 }
 
-/** The first reading, with its doubtful lines taken from the second where that is surer. */
-export function mergeReadings(first: OcrLine[], second: OcrLine[]): OcrLine[] {
-  const covers = (a: Box, b: Box) => {
-    const width = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
-    const height = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-    return width > 0 && height > Math.min(a[3] - a[1], b[3] - b[1]) * 0.5;
-  };
-  const kept: OcrLine[] = [];
-  const replaced: OcrLine[] = [];
-  for (const line of first) {
-    const others = second.filter((other) => covers(line.box, other.box));
-    if (line.confidence < DOUBTFUL && pageConfidence(others) > line.confidence + 8) {
-      replaced.push(line);
-    } else kept.push(line);
+const overlap = (a: Box, b: Box, axis: 0 | 1) =>
+  Math.min(a[axis + 2], b[axis + 2]) - Math.max(a[axis], b[axis]);
+
+const sameRow = (a: Box, b: Box) => overlap(a, b, 1) > Math.min(a[3] - a[1], b[3] - b[1]) * 0.5;
+
+/** A word of one reading over a word of another: mostly the same place. */
+const samePlace = (a: Box, b: Box) =>
+  sameRow(a, b) && overlap(a, b, 0) > Math.min(a[2] - a[0], b[2] - b[0]) * 0.5;
+
+const LATIN = /[A-Za-z]/;
+
+/** Surer by this much, the word of another reading is taken. */
+const SURER = 8;
+/** Below this, a word is hardly more than a guess. */
+const GUESS = 30;
+/** Words that only one of the readings has must be this sure. */
+const SURE_ENOUGH = 60;
+
+/** Whether a word should give way to what another reading has in its place. */
+function givesWay(
+  word: OcrWord,
+  other: OcrWord,
+  banglaLine: boolean,
+  known: ReadonlySet<string>,
+): boolean {
+  if (word.text === other.text) return false;
+  // Between Bangla words, letters that look like "SA!" are nearly always Bangla read wrongly.
+  if (banglaLine && LATIN.test(word.text) && !known.has(word.text)) {
+    const guess = word.confidence < SURE_ENOUGH;
+    if (BENGALI.test(other.text) && (guess || other.confidence >= Math.min(50, word.confidence))) {
+      return true;
+    }
   }
-  const added = second.filter(
-    (other) =>
-      replaced.some((line) => covers(line.box, other.box)) &&
-      !kept.some((line) => covers(line.box, other.box)),
+  if (known.has(word.text) !== known.has(other.text)) return known.has(other.text);
+  return other.confidence > word.confidence + SURER;
+}
+
+/** Words that two readings of a page disagree about. */
+export function disputedWords(first: OcrLine[], second: OcrLine[]): string[] {
+  const texts = (lines: OcrLine[]) =>
+    new Set(lines.flatMap((line) => line.words.map((word) => word.text)));
+  const [one, two] = [texts(first), texts(second)];
+  return [
+    ...[...one].filter((text) => !two.has(text)),
+    ...[...two].filter((text) => !one.has(text)),
+  ];
+}
+
+/**
+ * One reading from two of the same page: each word as the surer one has it, and the words and
+ * lines that only the second one found. `known` holds the disputed words that are in a dictionary.
+ */
+export function mergeReadings(
+  first: OcrLine[],
+  second: OcrLine[],
+  known: ReadonlySet<string> = new Set(),
+): OcrLine[] {
+  const spare = new Set(second.flatMap((line) => line.words));
+  // Each word of the second reading belongs to the word of the first that it covers the most.
+  const places = new Map<OcrWord, OcrWord[]>();
+  const own = first.flatMap((line) => line.words);
+  for (const other of spare) {
+    const home = own
+      .filter((word) => samePlace(word.box, other.box))
+      .sort((a, b) => overlap(b.box, other.box, 0) - overlap(a.box, other.box, 0))[0];
+    if (home) places.set(home, [...(places.get(home) ?? []), other]);
+  }
+  const merged = first.map((line) => {
+    const bangla = line.words.filter((word) => BENGALI.test(word.text)).length;
+    const banglaLine = bangla * 2 >= line.words.length && bangla > 0;
+    const words = line.words.flatMap((word) => {
+      const over = (places.get(word) ?? []).sort((a, b) => a.box[0] - b.box[0]);
+      over.forEach((other) => spare.delete(other));
+      if (over.length === 0) return [word];
+      const box = unionBox(over.map((entry) => entry.box));
+      // Words the second reading did not tell apart.
+      if (box[2] - box[0] > (word.box[2] - word.box[0]) * 1.5) return [word];
+      const other: OcrWord = {
+        text: textOf(over),
+        box,
+        confidence: Math.min(...over.map((entry) => entry.confidence)),
+      };
+      return givesWay(word, other, banglaLine, known) ? over : [word];
+    });
+    return { line, words };
+  });
+
+  // Words the first reading missed inside or right beside its lines.
+  for (const word of [...spare]) {
+    if (word.confidence < SURE_ENOUGH) continue;
+    const home = merged.find(({ line, words }) => {
+      const height = line.box[3] - line.box[1];
+      return (
+        sameRow(line.box, word.box) &&
+        word.box[0] < line.box[2] + height * 1.2 &&
+        word.box[2] > line.box[0] - height * 1.2 &&
+        !words.some((other) => samePlace(other.box, word.box))
+      );
+    });
+    if (!home) continue;
+    home.words.push(word);
+    spare.delete(word);
+  }
+
+  const lines = merged.map(({ line, words }) => {
+    words.sort((a, b) => a.box[0] - b.box[0]);
+    return withWords(line, words);
+  });
+
+  // Whole lines it missed go after the line above them.
+  for (const line of second) {
+    const words = line.words.filter((word) => spare.has(word) && word.confidence >= SURE_ENOUGH);
+    if (words.length === 0) continue;
+    const added = withWords(line, words);
+    let above = -1;
+    lines.forEach((other, index) => {
+      if (other.baseline < added.baseline || overlap(other.box, added.box, 0) <= 0) return;
+      if (above < 0 || other.baseline <= lines[above].baseline) above = index;
+    });
+    lines.splice(above + 1, 0, added);
+  }
+  return tidyLines(lines);
+}
+
+/** Whether a line goes on where another ends: cells of a table, or a line that came in parts. */
+export const continuesRow = (line: OcrLine, next: OcrLine | undefined): next is OcrLine =>
+  next !== undefined && sameRow(line.box, next.box) && next.box[0] >= line.box[2] - 1;
+
+const withWords = (line: OcrLine, words: OcrWord[]): OcrLine => {
+  const box = unionBox(words.map((word) => word.box));
+  return {
+    ...line,
+    words,
+    text: textOf(words),
+    x: box[0],
+    width: box[2] - box[0],
+    box,
+    confidence: wordConfidence(words),
+  };
+};
+
+/** Lines that came in parts as one, each below the lines above it. */
+export function tidyLines(lines: OcrLine[]): OcrLine[] {
+  const whole: OcrLine[] = [];
+  for (const line of lines) {
+    let joined = line;
+    for (;;) {
+      const at = whole.findIndex((other) => {
+        const height = Math.min(other.box[3] - other.box[1], joined.box[3] - joined.box[1]);
+        const gap = -overlap(other.box, joined.box, 0);
+        return (
+          sameRow(other.box, joined.box) &&
+          gap < height * 1.2 &&
+          // Words around those of the other part belong to it; the same words again do not.
+          !other.words.some((word) =>
+            joined.words.some((second) => samePlace(word.box, second.box)),
+          )
+        );
+      });
+      if (at < 0) break;
+      const [other] = whole.splice(at, 1);
+      const longer = other.width >= joined.width ? other : joined;
+      joined = withWords(
+        longer,
+        [...other.words, ...joined.words].sort((a, b) => a.box[0] - b.box[0]),
+      );
+    }
+    const below = whole.findIndex(
+      (other) =>
+        other.baseline < joined.baseline &&
+        !sameRow(other.box, joined.box) &&
+        overlap(other.box, joined.box, 0) > 0,
+    );
+    if (below < 0) whole.push(joined);
+    else whole.splice(below, 0, joined);
+  }
+  return whole;
+}
+
+/** Whether words are missing or doubtful enough to look again for text in odd places. */
+export function worthLookingCloser(lines: OcrLine[]): boolean {
+  return lines.some((line) => line.words.some((word) => word.confidence < SURE_ENOUGH));
+}
+
+/**
+ * Without the marks that parts of photos and drawings are taken for. A few letters on their own
+ * must be very sure, unless they stand beside sure text: a number in a table.
+ */
+export function withoutNoise(lines: OcrLine[]): OcrLine[] {
+  const count = (line: OcrLine) => line.text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+  const text = lines.filter((line) => count(line) > 0 && line.confidence >= 45);
+  const sure = text.filter(
+    (line) => line.confidence >= (count(line) > 5 ? 45 : count(line) > 3 ? 75 : 85),
   );
-  return [...kept, ...added].sort((a, b) => b.baseline - a.baseline || a.x - b.x);
+  return text.filter(
+    (line) => sure.includes(line) || sure.some((other) => sameRow(line.box, other.box)),
+  );
 }
 
 /**

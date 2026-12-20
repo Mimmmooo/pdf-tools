@@ -25,11 +25,11 @@
 | **Read** | Tabs, contents list, links, search, thumbnails, book view, full screen, printing and dark mode |
 | **Look up** | Select a word or phrase to see its meaning in Bangla or English, offline |
 | **Edit** | Highlight, draw, insert pictures, equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
-| **Fonts** | 49 built-in families: the Google Docs fonts, matches for the Word fonts, and Bangla fonts |
+| **Fonts** | 135 built-in families, with matches for the Word fonts and Bangla fonts, and all 2,000 Google Docs fonts to add |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
 | **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
 | **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, images or text |
-| **Scans** | Reads the text of scanned pages in Bangla and English, on your computer, to edit or convert it |
+| **Text in pictures** | Select, copy, search, edit or convert the text of scans, photos and screenshots, in Bangla and English, on your computer |
 
 Your files never leave your computer: no account, no uploads. There are 11 themes, and you can make your own.
 
@@ -109,7 +109,7 @@ The **[User manual](docs/USER_MANUAL.md)** explains every tool and shortcut, and
 
 ## Privacy
 
-PDF Studio goes online only to check GitHub for updates, which you can turn off, and to download LibreOffice when you ask for it. Nothing about you or your files is sent. More in [SECURITY.md](SECURITY.md).
+PDF Studio goes online only to check GitHub for updates, which you can turn off, and to download LibreOffice or a font when you ask for it. Nothing about you or your files is sent. More in [SECURITY.md](SECURITY.md).
 
 ## For developers
 

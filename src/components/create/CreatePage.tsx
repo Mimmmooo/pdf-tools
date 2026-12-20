@@ -43,6 +43,7 @@ import { DEFAULT_STAMP } from "../../lib/pdf/pdfCreate";
 import { darkPageEdges } from "../../lib/pdf/pageShades";
 import { parsePageRanges } from "../../lib/pdf/pdfPageRanges";
 import type { StampOptions, StampPosition } from "../../lib/pdf/pdfCreate";
+import ColorInput from "../ColorInput";
 import DocumentEditor from "./DocumentEditor";
 import { loadAnnotationFonts, loadTextFonts } from "../../lib/systemFonts";
 
@@ -691,11 +692,11 @@ function StampWorkspace({
             <>
               <label>
                 Colour
-                <input
-                  className="color-input"
-                  type="color"
+                <ColorInput
+                  live
                   value={markColor}
-                  onChange={(event) => setMarkColor(event.target.value)}
+                  label="Watermark colour"
+                  onChange={setMarkColor}
                 />
               </label>
               <label>

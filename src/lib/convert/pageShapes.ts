@@ -232,3 +232,81 @@ export function readShapes(
   });
   return { segments, shapes };
 }
+
+/** A picture on a page, in points. */
+export interface PlacedPicture {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Its own width and height in pixels, when known. */
+  pixels?: [number, number];
+}
+
+/**
+ * Where the page's pictures are drawn, in PDF units, from its drawing operations. `masks` adds
+ * one-colour pictures, which black and white scans often are.
+ */
+export function imageBoxes(
+  fnArray: number[],
+  argsArray: unknown[][],
+  base: Matrix,
+  masks = false,
+): PlacedPicture[] {
+  const OPS = pdfjsLib.OPS;
+  const stack: Matrix[] = [];
+  let ctm = base;
+  const boxes: PlacedPicture[] = [];
+  const place = (size?: { width?: number; height?: number }) => {
+    const corners = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 0, 1), apply(ctm, 1, 1)];
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    boxes.push({
+      x,
+      y,
+      width: Math.max(...xs) - x,
+      height: Math.max(...ys) - y,
+      ...(size?.width && size.height && { pixels: [size.width, size.height] as [number, number] }),
+    });
+  };
+  fnArray.forEach((fn, index) => {
+    const args = argsArray[index] ?? [];
+    switch (fn) {
+      case OPS.save:
+        stack.push(ctm);
+        break;
+      case OPS.restore:
+        ctm = stack.pop() ?? ctm;
+        break;
+      case OPS.transform:
+        ctm = multiply(ctm, args as unknown as Matrix);
+        break;
+      case OPS.paintFormXObjectBegin: {
+        stack.push(ctm);
+        const matrix = args[0] as Matrix | null;
+        if (Array.isArray(matrix) && matrix.length === 6) ctm = multiply(ctm, matrix);
+        break;
+      }
+      case OPS.paintFormXObjectEnd:
+        ctm = stack.pop() ?? ctm;
+        break;
+      case OPS.paintImageXObject:
+        place({ width: args[1] as number, height: args[2] as number });
+        break;
+      case OPS.paintInlineImageXObject:
+        place(args[0] as { width?: number; height?: number });
+        break;
+      case OPS.paintImageXObjectRepeat:
+        place();
+        break;
+      case OPS.paintImageMaskXObject:
+        if (masks) place(args[0] as { width?: number; height?: number });
+        break;
+      default:
+        break;
+    }
+  });
+  return boxes;
+}

@@ -16,6 +16,16 @@ const line = (text: string, confidence: number, baseline = 100): OcrLine => ({
   width: 100,
   size: 12,
   box: [10, baseline - 3, 110, baseline + 10],
+  words: text.split(" ").map((word, index, all) => ({
+    text: word,
+    confidence,
+    box: [
+      10 + (index * 100) / all.length,
+      baseline - 3,
+      8 + ((index + 1) * 100) / all.length,
+      baseline + 10,
+    ],
+  })),
 });
 
 describe("recognised text", () => {

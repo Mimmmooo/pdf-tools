@@ -3,20 +3,20 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Baseline,
   Bold,
   CaseSensitive,
-  ChevronsLeftRight,
-  PaintBucket,
-  UnfoldVertical,
   ChevronUp,
   Eraser,
-  Italic,
   Highlighter,
+  Italic,
   MousePointer2,
+  PaintBucket,
   PenLine,
   Strikethrough,
   TextCursorInput,
   Underline,
+  UnfoldVertical,
 } from "lucide-react";
 import {
   ERASER_SIZES,
@@ -32,20 +32,28 @@ import {
   TOOL_HINTS,
 } from "./tools";
 import type { EditTool, TextCase, ToolStyle } from "./tools";
+import ColorInput from "../ColorInput";
+import FontPicker from "./FontPicker";
 import InsertMenu from "./InsertMenu";
+import RibbonMenu from "./RibbonMenu";
+import SizeSlider from "./SizeSlider";
 import SymbolPicker from "./SymbolPicker";
-import { fontLabel } from "../../lib/documentFonts";
-import { detectFont } from "../../lib/annotations";
-import { ensureWebFont, useSystemFontFamilies } from "../../lib/systemFonts";
 
-/** Tools for what is on the page already. New things come from the Insert menu. */
-const TOOLS: Array<{ tool: EditTool; label: string; icon: LucideIcon }> = [
-  { tool: "select", label: "Select and move", icon: MousePointer2 },
-  { tool: "editText", label: "Edit existing text", icon: TextCursorInput },
-  { tool: "highlight", label: "Highlight", icon: Highlighter },
-  { tool: "underline", label: "Underline", icon: Underline },
-  { tool: "strikeout", label: "Strikethrough", icon: Strikethrough },
-  { tool: "pen", label: "Pen", icon: PenLine },
+/**
+ * Tools for what is on the page already, in groups: choosing, marking text, drawing. New things
+ * come from the Insert menu.
+ */
+const TOOLS: Array<Array<{ tool: EditTool; label: string; icon: LucideIcon }>> = [
+  [
+    { tool: "select", label: "Select and move", icon: MousePointer2 },
+    { tool: "editText", label: "Edit existing text", icon: TextCursorInput },
+  ],
+  [
+    { tool: "highlight", label: "Highlight", icon: Highlighter },
+    { tool: "underline", label: "Underline", icon: Underline },
+    { tool: "strikeout", label: "Strikethrough", icon: Strikethrough },
+  ],
+  [{ tool: "pen", label: "Pen", icon: PenLine }],
 ];
 
 interface EditToolbarProps {
@@ -59,6 +67,8 @@ interface EditToolbarProps {
   selectedShape?: "color" | "stroke" | null;
   onToolChange: (tool: EditTool) => void;
   onStyleChange: (style: Partial<ToolStyle>) => void;
+  /** The line width while its slider is moved, to show it on the selected drawing; null at the end. */
+  onWidthPreview?: (width: number | null) => void;
   /** Change the letter case of the selected text or the text being typed. */
   onTextCase?: (textCase: TextCase) => void;
   /** Put a sign into the text being typed or selected; undefined while there is none. */
@@ -69,72 +79,42 @@ interface EditToolbarProps {
   onHide: () => void;
 }
 
-const FONT_CHOICES: Array<{ value: ToolStyle["font"]; label: string }> = [
-  { value: "sans", label: "Sans serif (Helvetica)" },
-  { value: "serif", label: "Serif (Times)" },
-  { value: "mono", label: "Monospace (Courier)" },
-];
+const Divider = () => <span className="format-divider" aria-hidden="true" />;
 
-/** Every standard and installed font, in one menu. */
-function FontPicker({
-  style,
-  onStyleChange,
+/** Colours to choose from, any other colour, and the dropper. */
+function Swatches({
+  colors,
+  value,
+  name,
+  customLabel,
+  onChange,
 }: {
-  style: ToolStyle;
-  onStyleChange: (style: Partial<ToolStyle>) => void;
+  colors: string[];
+  value: string | null;
+  /** What each one is called: "Colour", "Fill". */
+  name: string;
+  customLabel: string;
+  onChange: (color: string) => void;
 }) {
-  const menu = useSystemFontFamilies();
-  const current = style.fontFace;
-  const known = current && [...menu.bangla, ...menu.other].includes(current);
-  const group = (label: string, families: string[]) =>
-    families.length > 0 && (
-      <optgroup label={`${label} (${families.length})`}>
-        {families.map((family) => (
-          <option key={family} value={`face:${family}`}>
-            {fontLabel(family)}
-          </option>
-        ))}
-      </optgroup>
-    );
   return (
-    <label className="edit-select font-picker">
-      <span className="sr-only">Font</span>
-      <select
-        aria-label="Font"
-        style={{ fontFamily: current ? `"${current}"` : undefined }}
-        value={current ? `face:${current}` : `std:${style.font}`}
-        onChange={(event) => {
-          const value = event.target.value;
-          if (value.startsWith("std:")) {
-            onStyleChange({ font: value.slice(4) as ToolStyle["font"], fontFace: null });
-          } else {
-            const family = value.slice(5);
-            void ensureWebFont(family, style.bold, style.italic);
-            // The standard family stands in if the font is missing on another computer.
-            onStyleChange({ fontFace: family, font: detectFont(family, undefined).family });
-          }
-        }}
-      >
-        <optgroup label="Standard PDF fonts">
-          {FONT_CHOICES.map((choice) => (
-            <option key={choice.value} value={`std:${choice.value}`}>
-              {choice.label}
-            </option>
-          ))}
-        </optgroup>
-        {current && !known && (
-          <optgroup label="Font of this text">
-            <option value={`face:${current}`}>{fontLabel(current)}</option>
-          </optgroup>
-        )}
-        {group("Bangla fonts", menu.bangla)}
-        {group("Fonts", menu.other)}
-      </select>
-    </label>
+    <>
+      {colors.map((color) => (
+        <button
+          key={color}
+          className="color-swatch"
+          role="radio"
+          aria-checked={value?.toLowerCase() === color}
+          aria-label={`${name} ${color}`}
+          style={{ background: color }}
+          onClick={() => onChange(color)}
+        />
+      ))}
+      <ColorInput value={value ?? "#ffffff"} label={customLabel} onChange={onChange} />
+    </>
   );
 }
 
-/** Font, size, bold/italic/underline/strikethrough, alignment, colour and fill for text. */
+/** Font, size, style, alignment, spacing and colours of text. */
 function TextFormatControls({
   style,
   canAlign,
@@ -194,7 +174,7 @@ function TextFormatControls({
         >
           {sizes.map((value) => (
             <option key={value} value={value}>
-              {value} pt
+              {value}
             </option>
           ))}
         </select>
@@ -203,6 +183,7 @@ function TextFormatControls({
         </button>
       </div>
 
+      <Divider />
       {toggles.map(({ key, label, shortcut, icon: Icon }) => (
         <button
           key={key}
@@ -216,6 +197,63 @@ function TextFormatControls({
         </button>
       ))}
 
+      <Divider />
+      <RibbonMenu
+        label="Text colour"
+        className="color-button"
+        panelClass="color-panel"
+        icon={
+          <>
+            <Baseline size={16} />
+            <span style={{ background: style.color }} />
+          </>
+        }
+      >
+        <h3>Text colour</h3>
+        <div className="color-group" role="radiogroup" aria-label="Text colour">
+          <Swatches
+            colors={SWATCHES}
+            value={style.color}
+            name="Text colour"
+            customLabel="Custom text colour"
+            onChange={(color) => onStyleChange({ color })}
+          />
+        </div>
+      </RibbonMenu>
+      <RibbonMenu
+        label="Background"
+        className="color-button"
+        panelClass="color-panel"
+        icon={
+          <>
+            <PaintBucket size={16} />
+            <span
+              className={style.background ? undefined : "is-none"}
+              style={{ background: style.background ?? undefined }}
+            />
+          </>
+        }
+      >
+        <h3>Background</h3>
+        <div className="color-group" role="radiogroup" aria-label="Background">
+          <button
+            className="color-swatch is-none"
+            role="radio"
+            aria-checked={!style.background}
+            aria-label="No fill"
+            onClick={() => onStyleChange({ background: null })}
+          />
+          <Swatches
+            colors={TEXT_BACKGROUNDS}
+            value={style.background}
+            name="Fill"
+            customLabel="Custom fill colour"
+            onChange={(background) => onStyleChange({ background })}
+          />
+        </div>
+      </RibbonMenu>
+
+      <Divider />
       {canAlign &&
         aligns.map(({ value, label, icon: Icon }) => (
           <button
@@ -228,115 +266,59 @@ function TextFormatControls({
             <Icon size={16} />
           </button>
         ))}
-
-      {canAlign && (
-        <label className="edit-select icon-select">
-          <UnfoldVertical size={15} aria-hidden="true" />
+      <RibbonMenu label="Spacing" panelClass="spacing-panel" icon={<UnfoldVertical size={16} />}>
+        {canAlign && (
+          <label>
+            Between lines
+            <select
+              aria-label="Line spacing"
+              value={style.lineHeight}
+              onChange={(event) => onStyleChange({ lineHeight: Number(event.target.value) })}
+            >
+              {LINE_SPACINGS.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Between letters
           <select
-            aria-label="Line spacing"
-            value={style.lineHeight}
-            onChange={(event) => onStyleChange({ lineHeight: Number(event.target.value) })}
+            aria-label="Letter spacing"
+            value={style.letterSpacing}
+            onChange={(event) => onStyleChange({ letterSpacing: Number(event.target.value) })}
           >
-            {LINE_SPACINGS.map((choice) => (
+            {LETTER_SPACINGS.map((choice) => (
               <option key={choice.value} value={choice.value}>
                 {choice.label}
               </option>
             ))}
           </select>
         </label>
-      )}
-
-      <label className="edit-select icon-select">
-        <ChevronsLeftRight size={15} aria-hidden="true" />
-        <select
-          aria-label="Letter spacing"
-          value={style.letterSpacing}
-          onChange={(event) => onStyleChange({ letterSpacing: Number(event.target.value) })}
-        >
-          {LETTER_SPACINGS.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      </label>
-
+      </RibbonMenu>
       {onTextCase && (
-        <label className="edit-select icon-select">
-          <CaseSensitive size={16} aria-hidden="true" />
-          <select
-            aria-label="Change case"
-            value=""
-            onChange={(event) => {
-              if (event.target.value) onTextCase(event.target.value as TextCase);
-            }}
-          >
-            <option value="">Case</option>
-            {TEXT_CASES.map((choice) => (
-              <option key={choice.value} value={choice.value}>
+        <RibbonMenu label="Change case" panelClass="case-panel" icon={<CaseSensitive size={18} />}>
+          {(close) =>
+            TEXT_CASES.map((choice) => (
+              <button
+                key={choice.value}
+                onClick={() => {
+                  onTextCase(choice.value);
+                  close();
+                }}
+              >
                 {choice.label}
-              </option>
-            ))}
-          </select>
-        </label>
+              </button>
+            ))
+          }
+        </RibbonMenu>
       )}
-
       <SymbolPicker
         ready={Boolean(onInsertSymbol)}
         onInsert={(symbol) => onInsertSymbol?.(symbol)}
       />
-
-      <span className="format-divider" />
-      <div className="color-group" role="radiogroup" aria-label="Text colour">
-        {SWATCHES.map((color) => (
-          <button
-            key={color}
-            className="color-swatch"
-            role="radio"
-            aria-checked={style.color.toLowerCase() === color}
-            aria-label={`Text colour ${color}`}
-            style={{ background: color }}
-            onClick={() => onStyleChange({ color })}
-          />
-        ))}
-        <input
-          className="color-input"
-          type="color"
-          aria-label="Custom text colour"
-          value={style.color}
-          onChange={(event) => onStyleChange({ color: event.target.value })}
-        />
-      </div>
-
-      <span className="format-divider" />
-      <div className="color-group" role="radiogroup" aria-label="Background">
-        <PaintBucket size={15} className="format-icon" aria-hidden="true" />
-        <button
-          className="color-swatch is-none"
-          role="radio"
-          aria-checked={!style.background}
-          aria-label="No fill"
-          onClick={() => onStyleChange({ background: null })}
-        />
-        {TEXT_BACKGROUNDS.map((color) => (
-          <button
-            key={color}
-            className="color-swatch"
-            role="radio"
-            aria-checked={style.background?.toLowerCase() === color}
-            aria-label={`Fill ${color}`}
-            style={{ background: color }}
-            onClick={() => onStyleChange({ background: color })}
-          />
-        ))}
-        <input
-          className="color-input"
-          type="color"
-          aria-label="Custom fill colour"
-          value={style.background ?? "#ffffff"}
-          onChange={(event) => onStyleChange({ background: event.target.value })}
-        />
-      </div>
     </div>
   );
 }
@@ -349,6 +331,7 @@ export default function EditToolbar({
   selectedShape = null,
   onToolChange,
   onStyleChange,
+  onWidthPreview,
   onTextCase,
   onInsertSymbol,
   onInsertPicture,
@@ -358,15 +341,6 @@ export default function EditToolbar({
   const showColor =
     Boolean(selectedShape) ||
     (tool !== "select" && tool !== "editText" && tool !== "eraser" && !showTextFormat);
-  const toggle = (
-    <button
-      className="tool-button ribbon-toggle"
-      aria-label="Hide the toolbar and ribbon"
-      onClick={onHide}
-    >
-      <ChevronUp size={15} />
-    </button>
-  );
 
   return (
     <div className="edit-toolbar" role="toolbar" aria-label="Edit tools">
@@ -377,29 +351,37 @@ export default function EditToolbar({
         onTool={onToolChange}
       />
       <div className="toolbar-group edit-tools">
-        {TOOLS.map(({ tool: value, label, icon: Icon }) => (
-          <button
-            key={value}
-            className="tool-button"
-            aria-label={label}
-            aria-pressed={tool === value}
-            onClick={() => onToolChange(value)}
-          >
-            <Icon size={17} />
-          </button>
+        {TOOLS.map((group) => (
+          <div className="tool-set" key={group[0].tool}>
+            {group.map(({ tool: value, label, icon: Icon }) => (
+              <button
+                key={value}
+                className="tool-button"
+                aria-label={label}
+                aria-pressed={tool === value}
+                onClick={() => onToolChange(value)}
+              >
+                <Icon size={17} />
+              </button>
+            ))}
+            {/* Only for pen drawings, so it comes with the pen. */}
+            {group[0].tool === "pen" && (tool === "pen" || tool === "eraser") && (
+              <button
+                className="tool-button"
+                aria-label="Eraser"
+                aria-pressed={tool === "eraser"}
+                onClick={() => onToolChange("eraser")}
+              >
+                <Eraser size={17} />
+              </button>
+            )}
+          </div>
         ))}
-        {/* Only for pen drawings, so it comes with the pen. */}
-        {(tool === "pen" || tool === "eraser") && (
-          <button
-            className="tool-button"
-            aria-label="Eraser"
-            aria-pressed={tool === "eraser"}
-            onClick={() => onToolChange("eraser")}
-          >
-            <Eraser size={17} />
-          </button>
-        )}
       </div>
+
+      {(showColor || showTextFormat || tool === "eraser" || selectedShape === "stroke") && (
+        <Divider />
+      )}
 
       {tool === "eraser" && (
         <div className="segmented eraser-mode" role="radiogroup" aria-label="What to erase">
@@ -417,59 +399,40 @@ export default function EditToolbar({
       )}
 
       {tool === "eraser" && style.eraser === "part" && (
-        <label className="edit-select">
-          Size
-          <select
-            aria-label="Eraser size"
-            value={style.width}
-            onChange={(event) => onStyleChange({ width: Number(event.target.value) })}
-          >
-            {ERASER_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size} pt
-              </option>
-            ))}
-          </select>
-        </label>
+        <SizeSlider
+          key="eraser"
+          label="Eraser size"
+          sizes={ERASER_SIZES}
+          value={style.width}
+          onChange={(width) => onStyleChange({ width })}
+        />
       )}
 
       {showColor && (
         <div className="toolbar-group" role="radiogroup" aria-label="Colour">
-          {(tool === "note" ? NOTE_COLORS : SWATCHES).map((color) => (
-            <button
-              key={color}
-              className="color-swatch"
-              role="radio"
-              aria-checked={style.color.toLowerCase() === color}
-              aria-label={`Colour ${color}`}
-              style={{ background: color }}
-              onClick={() => onStyleChange({ color })}
-            />
-          ))}
-          <input
-            className="color-input"
-            type="color"
-            aria-label="Custom colour"
+          <Swatches
+            colors={tool === "note" ? NOTE_COLORS : SWATCHES}
             value={style.color}
-            onChange={(event) => onStyleChange({ color: event.target.value })}
+            name="Colour"
+            customLabel="Custom colour"
+            onChange={(color) => onStyleChange({ color })}
           />
         </div>
       )}
 
       {(STROKE_TOOLS.has(tool) || selectedShape === "stroke") && (
-        <label className="edit-select">
-          Width
-          <select
+        <>
+          <Divider />
+          <SizeSlider
+            key="line"
+            label="Line width"
+            sizes={STROKE_WIDTHS}
             value={style.width}
-            onChange={(event) => onStyleChange({ width: Number(event.target.value) })}
-          >
-            {STROKE_WIDTHS.map((width) => (
-              <option key={width} value={width}>
-                {width} pt
-              </option>
-            ))}
-          </select>
-        </label>
+            color={style.color}
+            onChange={(width) => onStyleChange({ width })}
+            onPreview={onWidthPreview}
+          />
+        </>
       )}
 
       {showTextFormat && (
@@ -482,8 +445,16 @@ export default function EditToolbar({
         />
       )}
 
-      <p className="edit-hint">{TOOL_HINTS[tool]}</p>
-      {toggle}
+      <p className="edit-hint" title={TOOL_HINTS[tool]}>
+        {TOOL_HINTS[tool]}
+      </p>
+      <button
+        className="tool-button ribbon-toggle"
+        aria-label="Hide the toolbar and ribbon"
+        onClick={onHide}
+      >
+        <ChevronUp size={15} />
+      </button>
     </div>
   );
 }

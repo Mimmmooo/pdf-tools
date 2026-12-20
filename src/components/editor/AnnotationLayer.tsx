@@ -38,6 +38,7 @@ import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/
 import { eraseInk } from "../../lib/eraser";
 import { onFinishTyping } from "../../lib/pendingTyping";
 import { coverForLine } from "../../lib/pageBackground";
+import { isPickingColor } from "../../lib/pickColor";
 import { cachedSystemFonts, ensureWebFontsFor, matchInstalledFamily } from "../../lib/systemFonts";
 import { logError } from "../../lib/log";
 import type { PDFPageProxy } from "../../lib/pdfjs";
@@ -301,7 +302,7 @@ export default function AnnotationLayer({
       const target = event.target as Element | null;
       if (target && editorRef.current?.contains(target)) return;
       // Formatting controls change the text being typed; they do not finish it.
-      if (target?.closest(".edit-toolbar .text-format")) return;
+      if (target?.closest(".edit-toolbar .text-format, .google-fonts, .color-dropper")) return;
       commitRef.current();
       if (target?.closest(".annotation-layer")) event.stopPropagation();
     };
@@ -1205,7 +1206,9 @@ export default function AnnotationLayer({
           onBlur={(event) => {
             // Moving to a formatting control keeps the text open.
             const next = event.relatedTarget as Element | null;
-            if (next?.closest(".edit-toolbar .text-format")) return;
+            if (next?.closest(".edit-toolbar .text-format, .google-fonts")) return;
+            // So does the dropper, though the window loses the focus to it.
+            if (isPickingColor()) return;
             commitEditing();
           }}
         />

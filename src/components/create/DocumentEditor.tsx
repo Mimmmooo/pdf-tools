@@ -22,6 +22,7 @@ import { PAGE_SIZES } from "../../lib/convert/imagesToPdf";
 import type { PageSizeName } from "../../lib/convert/imagesToPdf";
 import { buildDocumentHtml, MARGINS } from "../../lib/create/documentHtml";
 import type { DocumentSetup, FontChoice, MarginName } from "../../lib/create/documentHtml";
+import ColorInput from "../ColorInput";
 
 const DRAFT_KEY = "pdf-studio.document-draft";
 
@@ -75,6 +76,7 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
     font: "serif",
   });
   const [block, setBlock] = useState("p");
+  const [color, setColor] = useState("#171933");
 
   useEffect(() => {
     const paper = paperRef.current;
@@ -221,13 +223,17 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
           <option value="h3">Subheading</option>
           <option value="blockquote">Quote</option>
         </select>
-        <input
+        <span className="doc-divider" />
+        <ColorInput
           className="doc-color"
-          type="color"
-          aria-label="Text colour"
-          defaultValue="#171933"
-          onChange={(event) => command("foreColor", event.target.value)}
+          value={color}
+          label="Text colour"
+          onChange={(next) => {
+            setColor(next);
+            command("foreColor", next);
+          }}
         />
+        <span className="doc-divider" />
         {tools.map((tool, index) =>
           tool === "divider" ? (
             <span key={`divider-${index}`} className="doc-divider" />

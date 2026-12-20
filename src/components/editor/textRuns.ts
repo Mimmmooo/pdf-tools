@@ -10,6 +10,7 @@ import { joinLinePieces } from "../../lib/linePieces";
 import { measureInk } from "../../lib/measureText";
 import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
 import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
+import { READ_TEXT_FONT } from "../../lib/pdf/blankFont";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import { BENGALI, NEEDS_SHAPING } from "../../lib/scripts";
@@ -121,6 +122,8 @@ export async function loadTextRuns(
     } catch {
       fontObject = undefined;
     }
+    // Invisible text over a picture: the picture itself is read instead, for size and colour.
+    if (fontObject?.name && READ_TEXT_FONT.test(fontObject.name)) continue;
     if (fontObject?.name) fontNames.add(fontObject.name);
     const detected = detectFont(
       fontObject?.name,

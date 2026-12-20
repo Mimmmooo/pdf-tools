@@ -1,4 +1,6 @@
+mod added_fonts;
 mod app_icon;
+mod color_sampler;
 mod converter;
 mod dictionary;
 mod files;
@@ -371,6 +373,9 @@ pub fn run() {
             if let Ok(resources) = app.path().resource_dir() {
                 fonts::set_bundled_dir(resources.join("fonts"));
             }
+            if let Ok(added) = added_fonts::folder(app.handle()) {
+                fonts::set_added_dir(added);
+            }
             let folder = std::env::current_dir().unwrap_or_default();
             let arguments = std::env::args().skip(1);
             opened::open(app.handle(), opened::pdf_arguments(arguments, &folder));
@@ -415,6 +420,8 @@ pub fn run() {
             uninstall::start_uninstall,
             list_fonts,
             read_font,
+            added_fonts::add_font,
+            color_sampler::pick_screen_color,
             updates::check_for_update,
             updates::download_update,
             updates::install_update,
