@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Box } from "../../lib/annotations";
 import type { PdfTarget } from "../../lib/outline";
+import { pictureTextOf, readPictureText } from "../../lib/ocr/pictureText";
+import { logError } from "../../lib/log";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
-
+import { usePreferencesStore } from "../../store/preferencesStore";
 import PageLinks from "./PageLinks";
+import { layPictureText } from "./pictureLayer";
 
 export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
 
@@ -62,6 +65,9 @@ export default function PageView({
   const [size, setSize] = useState<PageSize | null>(null);
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState<PDFPageProxy | null>(null);
+  const readsPictures = usePreferencesStore((state) => state.preferences.readPictures);
+  /** Reading the text in this page's pictures takes long enough to say so. */
+  const [reading, setReading] = useState(false);
 
   // A new document (after an edit) has new page objects.
   useEffect(() => setPage(null), [pdf]);
@@ -75,8 +81,26 @@ export default function PageView({
     if (!visible) return;
 
     let cancelled = false;
+    const wanted = new AbortController();
+    const timers: number[] = [];
     let renderTask: { cancel: () => void } | undefined;
     let textLayer: { cancel: () => void } | undefined;
+
+    const readPictures = async (page: PDFPageProxy, container: HTMLElement) => {
+      timers.push(window.setTimeout(() => setReading(true), 700));
+      try {
+        const read = await readPictureText(page, wanted.signal);
+        if (read && !cancelled) layPictureText(container, page, read);
+      } catch (error) {
+        // The page itself is shown; only its pictures stay without text.
+        if (!cancelled) logError(`Reading the pictures of page ${pageNumber} failed:`, error);
+      } finally {
+        if (!cancelled) {
+          timers.forEach((timer) => window.clearTimeout(timer));
+          setReading(false);
+        }
+      }
+    };
 
     void (async () => {
       try {
@@ -119,6 +143,15 @@ export default function PageView({
           });
           textLayer = layer;
           await layer.render();
+          if (cancelled) return;
+          if (readsPictures) {
+            const known = pictureTextOf(page);
+            if (known) layPictureText(container, page, known);
+            else {
+              // Pages that are only scrolled past are not read.
+              timers.push(window.setTimeout(() => void readPictures(page, container), 250));
+            }
+          }
         }
         setFailed(false);
       } catch (error) {
@@ -133,10 +166,13 @@ export default function PageView({
 
     return () => {
       cancelled = true;
+      wanted.abort();
+      timers.forEach((timer) => window.clearTimeout(timer));
+      setReading(false);
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [pdf, pageNumber, renderZoom, rotation, visible]);
+  }, [pdf, pageNumber, renderZoom, rotation, visible, readsPictures]);
 
   const width = (size ?? estimatedSize).width * zoom;
   const height = (size ?? estimatedSize).height * zoom;
@@ -186,6 +222,11 @@ export default function PageView({
         <PageLinks pdf={pdf} page={page} viewport={viewport} onGoTo={onGoTo} />
       )}
       {visible && page && viewport && renderOverlay?.(page, viewport)}
+      {visible && reading && (
+        <span className="page-reading" role="status">
+          Reading the text in pictures…
+        </span>
+      )}
       {failed && <span className="pdf-page-error">This page could not be displayed.</span>}
     </div>
   );

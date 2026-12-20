@@ -3,8 +3,8 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   CheckSquare,
   FilePlus,
-  FileUp,
   FileOutput,
+  Files,
   RotateCcw,
   RotateCw,
   Scissors,
@@ -225,18 +225,18 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
     <div className="organize">
       <div className="organize-actions" role="toolbar" aria-label="Page actions">
         <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label={
             hasSelection ? `Clear the selection (${selection.length} selected)` : "Select all pages"
           }
           onClick={() => setSelected(hasSelection ? new Set() : new Set(pages))}
         >
-          {hasSelection ? <Square size={16} /> : <CheckSquare size={16} />}
+          {hasSelection ? <Square size={17} /> : <CheckSquare size={17} />}
           {hasSelection && <span className="count-badge">{selection.length}</span>}
         </button>
-        <span className="organize-divider" />
+        <span className="format-divider" aria-hidden="true" />
         <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label="Rotate selected pages left"
           disabled={!hasSelection || actions.busy}
           onClick={() =>
@@ -245,10 +245,10 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
             )
           }
         >
-          <RotateCcw size={16} />
+          <RotateCcw size={17} />
         </button>
         <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label="Rotate selected pages right"
           disabled={!hasSelection || actions.busy}
           onClick={() =>
@@ -257,38 +257,38 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
             )
           }
         >
-          <RotateCw size={16} />
+          <RotateCw size={17} />
         </button>
         <button
-          className="secondary-button icon-only danger"
+          className="tool-button"
+          aria-label="Extract selected pages to a new PDF"
+          disabled={!hasSelection || actions.busy}
+          onClick={extract}
+        >
+          <FileOutput size={17} />
+        </button>
+        <button
+          className="tool-button danger"
           aria-label="Delete selected pages"
           disabled={!hasSelection || actions.busy}
           onClick={() =>
             tryEdits(`${pagesLabel(selection)} deleted`, () => deleteEdits(pageCount, selection))
           }
         >
-          <Trash2 size={16} />
+          <Trash2 size={17} />
         </button>
+        <span className="format-divider" aria-hidden="true" />
         <button
-          className="secondary-button icon-only"
-          aria-label="Extract selected pages to a new PDF"
-          disabled={!hasSelection || actions.busy}
-          onClick={extract}
-        >
-          <FileOutput size={16} />
-        </button>
-        <span className="organize-divider" />
-        <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label="Split into several PDFs"
           disabled={actions.busy}
           onClick={() => setSplitOpen((open) => !open)}
           aria-expanded={splitOpen}
         >
-          <Scissors size={16} />
+          <Scissors size={17} />
         </button>
         <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label={
             selection.length > 0
               ? "Insert a blank page after the last selected page"
@@ -297,15 +297,15 @@ export default function OrganizeView({ pdf, doc, actions, aspectRatio }: Organiz
           disabled={actions.busy}
           onClick={() => void insertBlank()}
         >
-          <FileUp size={16} />
+          <FilePlus size={17} />
         </button>
         <button
-          className="secondary-button icon-only"
+          className="tool-button"
           aria-label="Add pages from other PDFs"
           disabled={actions.busy}
           onClick={() => void addPdfs()}
         >
-          <FilePlus size={16} />
+          <Files size={17} />
         </button>
       </div>
 

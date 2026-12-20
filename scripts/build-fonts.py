@@ -4,9 +4,10 @@
 Usage:
     git clone --depth 1 --filter=blob:none --sparse https://github.com/google/fonts.git gf
     python3 scripts/build-fonts.py gf            # needs: pip install fonttools
+    python3 scripts/build-fonts.py gf --all      # builds every family again, not only missing ones
     # Noto Sans Bengali comes from /usr/share/fonts/truetype/noto (Debian/Ubuntu: fonts-noto-core).
 
-Every font is open source (SIL Open Font License), from the Google Fonts
+Every font is open source (SIL Open Font License or Apache License), from the Google Fonts
 repository. Variable fonts are turned into plain Regular, Bold, Italic and Bold Italic files,
 because PDF files embed one fixed style at a time. The licence of each family is copied next
 to its fonts.
@@ -221,6 +222,97 @@ FAMILIES = {
     "Mina": static("ofl/mina", R="Mina-Regular.ttf", B="Mina-Bold.ttf"),
 }
 
+# More fonts of Google Workspace, and the closest open fonts to others of Microsoft Office (see
+# LOOK_ALIKES in src/lib/fontNames.ts). Their files are found by name in the folder.
+MORE = {
+    "Abril Fatface": "ofl/abrilfatface",
+    "Alegreya": "ofl/alegreya",
+    "Alegreya Sans": "ofl/alegreyasans",
+    "Anton": "ofl/anton",
+    "Archivo": "ofl/archivo",
+    "Archivo Black": "ofl/archivoblack",
+    "Archivo Narrow": "ofl/archivonarrow",
+    "Arvo": "ofl/arvo",
+    "Bangers": "ofl/bangers",
+    "Barlow": "ofl/barlow",
+    "Barlow Condensed": "ofl/barlowcondensed",
+    "Bebas Neue": "ofl/bebasneue",
+    "Bitter": "ofl/bitter",
+    "Cabin": "ofl/cabin",
+    "Cardo": "ofl/cardo",
+    "Cinzel": "ofl/cinzel",
+    "Cormorant Garamond": "ofl/cormorantgaramond",
+    "Courgette": "ofl/courgette",
+    "Courier Prime": "ofl/courierprime",
+    "Crimson Pro": "ofl/crimsonpro",
+    "DM Sans": "ofl/dmsans",
+    "DM Serif Display": "ofl/dmserifdisplay",
+    "Dosis": "ofl/dosis",
+    "Exo 2": "ofl/exo2",
+    "Figtree": "ofl/figtree",
+    "Fira Code": "ofl/firacode",
+    "Fira Sans": "ofl/firasans",
+    "Fjalla One": "ofl/fjallaone",
+    "Great Vibes": "ofl/greatvibes",
+    "IBM Plex Mono": "ofl/ibmplexmono",
+    "IBM Plex Sans": "ofl/ibmplexsans",
+    "IBM Plex Serif": "ofl/ibmplexserif",
+    "Inconsolata": "ofl/inconsolata",
+    "Indie Flower": "ofl/indieflower",
+    "JetBrains Mono": "ofl/jetbrainsmono",
+    "Josefin Sans": "ofl/josefinsans",
+    "Jost": "ofl/jost",
+    "Kalam": "ofl/kalam",
+    "Karla": "ofl/karla",
+    "Kaushan Script": "ofl/kaushanscript",
+    "Libre Bodoni": "ofl/librebodoni",
+    "Libre Franklin": "ofl/librefranklin",
+    "Limelight": "ofl/limelight",
+    "Literata": "ofl/literata",
+    "Manrope": "ofl/manrope",
+    "Mulish": "ofl/mulish",
+    "Noto Sans Symbols 2": "ofl/notosanssymbols2",
+    "Nunito Sans": "ofl/nunitosans",
+    "Old Standard TT": "ofl/oldstandardtt",
+    "Orbitron": "ofl/orbitron",
+    "Outfit": "ofl/outfit",
+    "Overpass": "ofl/overpass",
+    "PT Mono": "ofl/ptmono",
+    "PT Sans Narrow": "ofl/ptsansnarrow",
+    "Patrick Hand": "ofl/patrickhand",
+    "Permanent Marker": "apache/permanentmarker",
+    "Pinyon Script": "ofl/pinyonscript",
+    "Plus Jakarta Sans": "ofl/plusjakartasans",
+    "Public Sans": "ofl/publicsans",
+    "Quattrocento": "ofl/quattrocento",
+    "Questrial": "ofl/questrial",
+    "Quicksand": "ofl/quicksand",
+    "Righteous": "ofl/righteous",
+    "Roboto Condensed": "ofl/robotocondensed",
+    "Roboto Slab": "apache/robotoslab",
+    "Rokkitt": "ofl/rokkitt",
+    "Rubik": "ofl/rubik",
+    "STIX Two Text": "ofl/stixtwotext",
+    "Sacramento": "ofl/sacramento",
+    "Satisfy": "apache/satisfy",
+    "Shadows Into Light": "ofl/shadowsintolight",
+    "Sorts Mill Goudy": "ofl/sortsmillgoudy",
+    "Source Code Pro": "ofl/sourcecodepro",
+    "Source Serif 4": "ofl/sourceserif4",
+    "Space Grotesk": "ofl/spacegrotesk",
+    "Space Mono": "ofl/spacemono",
+    "Special Elite": "apache/specialelite",
+    "Stardos Stencil": "ofl/stardosstencil",
+    "Teko": "ofl/teko",
+    "Titillium Web": "ofl/titilliumweb",
+    "UnifrakturMaguntia": "ofl/unifrakturmaguntia",
+    "Urbanist": "ofl/urbanist",
+    "Varela Round": "ofl/varelaround",
+    "Vollkorn": "ofl/vollkorn",
+    "Yanone Kaffeesatz": "ofl/yanonekaffeesatz",
+    "Zilla Slab": "ofl/zillaslab",
+}
+
 STYLE_NAMES = {"R": "Regular", "B": "Bold", "I": "Italic", "BI": "Bold Italic"}
 
 
@@ -274,6 +366,32 @@ def without_hinting(font: TTFont) -> None:
     subsetter.subset(font)
 
 
+def find_files(source: Path, folder: str) -> dict:
+    """The files of a family for each style: static ones, or variable ones with their settings."""
+    names = sorted(path.name for path in (source / folder).glob("*.ttf"))
+    files = {}
+    for style, wanted in (("R", "Regular"), ("B", "Bold"), ("I", "Italic"), ("BI", "BoldItalic")):
+        exact = [name for name in names if name.endswith(f"-{wanted}.ttf") and "[" not in name]
+        if exact:
+            files[style] = (exact[0], {})
+            continue
+        for name in names:
+            if "[" not in name or ("-Italic[" in name) != ("I" in style):
+                continue
+            axes = {axis.axisTag: axis.defaultValue for axis in TTFont(source / folder / name)["fvar"].axes}
+            if "wght" in axes:
+                axes["wght"] = 700 if "B" in style else 400
+            elif "B" in style:
+                continue
+            files[style] = (name, axes)
+            break
+    if "R" not in files and len(names) == 1:
+        files["R"] = (names[0], {})
+    if "R" not in files:
+        sys.exit(f"No regular font in {folder}: {names}")
+    return files
+
+
 def licence_of(folder: Path) -> Path | None:
     for name in ("OFL.txt", "LICENSE.txt", "LICENSE"):
         if (folder / name).exists():
@@ -289,24 +407,30 @@ def licence_folder(family: str, folder: str) -> str:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    arguments = [argument for argument in sys.argv[1:] if argument != "--all"]
+    if len(arguments) != 1:
         sys.exit(__doc__)
-    source = Path(sys.argv[1])
+    source = Path(arguments[0])
     out = Path(__file__).resolve().parent.parent / "src-tauri" / "fonts"
     folders = sorted(
         {folder for folder, _ in FAMILIES.values() if not folder.startswith("/")}
         | {licence_folder(family, folder) for family, (folder, _) in FAMILIES.items()}
+        | set(MORE.values())
     )
     if (source / ".git").exists():
         subprocess.run(
             ["git", "-C", str(source), "sparse-checkout", "set", "--no-cone", *[f"/{f}/" for f in folders]],
             check=True,
         )
-    if out.exists():
+    if out.exists() and "--all" in sys.argv:
         shutil.rmtree(out)
-    out.mkdir(parents=True)
-    for family, (folder, styles) in FAMILIES.items():
+    out.mkdir(parents=True, exist_ok=True)
+    families = {**FAMILIES, **{name: (folder, None) for name, folder in MORE.items()}}
+    for family, (folder, styles) in families.items():
         target = out / family.replace(" ", "")
+        if target.exists():
+            continue
+        styles = styles or find_files(source, folder)
         target.mkdir()
         for style, (file, axes) in styles.items():
             font = TTFont(source / folder / file)

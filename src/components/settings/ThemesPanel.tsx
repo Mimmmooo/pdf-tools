@@ -15,6 +15,7 @@ import {
   themeVariables,
 } from "../../lib/theme";
 import type { Theme } from "../../lib/theme";
+import ColorInput from "../ColorInput";
 import { usePreferencesStore } from "../../store/preferencesStore";
 
 /** A small drawing of the app in the theme's own colours. */
@@ -169,12 +170,12 @@ function ColorField({
         <strong>{label}</strong>
         <span>{hint}</span>
       </span>
-      <input
-        type="color"
+      <ColorInput
+        live
         className="theme-color"
-        aria-label={`${label} colour`}
+        label={`${label} colour`}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
       />
       <input
         className="text-input theme-hex"

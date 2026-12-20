@@ -243,7 +243,7 @@ impl Installation {
 }
 
 /// The system's curl, which comes with macOS and Windows. On Linux the .deb depends on it.
-fn curl() -> PathBuf {
+pub fn curl() -> PathBuf {
     #[cfg(target_os = "macos")]
     return "/usr/bin/curl".into();
     #[cfg(target_os = "windows")]
@@ -252,7 +252,7 @@ fn curl() -> PathBuf {
     "curl".into()
 }
 
-const MISSING_CURL: &str = if cfg!(target_os = "linux") {
+pub const MISSING_CURL: &str = if cfg!(target_os = "linux") {
     "The download needs curl. Install it with: sudo apt install curl"
 } else {
     "The download needs curl, which is missing on this computer."

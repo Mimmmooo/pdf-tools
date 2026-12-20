@@ -583,7 +583,7 @@ function addAnnotation(doc: PDFDocument, page: PDFPage, id: string, color: strin
 }
 
 /** Wrap the page's existing content in q/Q so drawing added after it starts from a clean state. */
-function isolateContent(doc: PDFDocument, page: PDFPage) {
+export function isolateContent(doc: PDFDocument, page: PDFPage) {
   const start: PDFRef = doc.context.register(doc.context.stream("q\n"));
   const end: PDFRef = doc.context.register(doc.context.stream("\nQ\n"));
   page.node.wrapContentStreams(start, end);

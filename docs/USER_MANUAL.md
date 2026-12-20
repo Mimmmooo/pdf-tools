@@ -89,6 +89,14 @@ Select a word or a phrase in a PDF and click the book button that appears above 
 
 ---
 
+### Text in pictures
+
+You can select, copy and search the text inside pictures: scans, photos, screenshots and posters. PDF Studio reads the pictures of a page when you open it, in Bangla and English, on your computer. This takes a second or two; a small note shows while it is busy. Then drag over the words as usual, or look them up in the dictionary.
+
+Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
+
+---
+
 ## Editing a PDF
 
 ![Edit mode with a highlight, an underline, a circled number and an equation being placed](screenshots/edit.webp)
@@ -119,20 +127,25 @@ Everything you can add to a page is under the **Insert** button at the left end 
 
 ### Colours and sizes
 
-The coloured circles next to the tools set the colour of the current tool. Click the last swatch to pick any colour. For the pen and shapes you can also set the line thickness.
+The coloured circles next to the tools set the colour of the current tool. Click the last swatch to choose any colour.
+
+The **dropper** next to it takes a colour you can see: click the dropper, then click anywhere on the screen, also outside PDF Studio. On Linux, it takes colours from the PDF Studio window. Press Esc to stop. Every other colour choice in the app has a dropper too.
+
+For the pen, the shapes and the eraser, a slider sets the width, from narrow to wide. Select a drawing you made before to change its width.
 
 ### Formatting text
 
 With a **Text box** or **Edit existing text**, or when a text item is selected, the toolbar shows text formatting:
 
-- **Font**: the three standard PDF fonts, sans serif (Helvetica), serif (Times) and monospace (Courier); the Bangla fonts; and every other font, both the 49 families that come with PDF Studio (the Google Docs fonts, fonts that match the Microsoft Office fonts, and popular fonts) and the fonts installed on your computer. The letters you use are embedded in the PDF when you save, so it looks the same on other computers.
+- **Font**: the three standard PDF fonts, sans serif (Helvetica), serif (Times) and monospace (Courier); the Bangla fonts; and every other font, both the 135 families that come with PDF Studio and the fonts installed on your computer, such as those of Microsoft Office. Each name is written in its own font. Type in the search box to find one. Office fonts that are not on your computer may not be given away with an app, so their names find the closest free font: **Calibri** finds Carlito. The letters you use are embedded in the PDF when you save, so it looks the same on other computers.
+- **Get more fonts…**, at the end of the font list: all 2,000 fonts of Google Docs. Click **Add** to download one from Google; from then on it works offline.
 - **Size**: pick a size, or use **−** and **+** to change it a point at a time.
 - **Bold**, **Italic**, **Underline** and **Strikethrough** (Ctrl/⌘ + B, I and U while typing).
-- **Alignment** (left, centre, right) and **Lines** (line spacing, single to 3.0) for text boxes with several lines.
-- **Spacing**: letter spacing, from very tight to spaced out.
-- **Aa Case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
-- **Ω Symbols and math**: mathematical signs, Greek letters, arrows and more, added where you are typing.
-- **Text colour**, and a **Fill** colour behind the text (or no fill). For replaced text the fill is the cover over the old text; it starts as the page's own colour.
+- **Alignment** (left, centre, right) for text boxes with several lines.
+- **Spacing**: the space between lines (single to 3.0) and between letters (very tight to spaced out).
+- **Aa Change case**: change the text to UPPERCASE, lowercase, Title Case or Sentence case.
+- **Ω Symbols and mathematical signs**: mathematical signs, Greek letters, arrows and more, added where you are typing.
+- **Text colour**, and a **Background** colour behind the text (or none). For replaced text the background is the cover over the old text; it starts as the page's own colour.
 
 **Bangla** works in added and replaced text: pick a font from the **Bangla fonts** group, or just type. Bangla typed in a font without Bangla letters (such as Helvetica or Times) uses Noto Sans Bengali or Noto Serif Bengali for those words. The saved PDF keeps the real words, so they can be copied and searched.
 
@@ -236,13 +249,13 @@ Click **Convert** at the top. Choose **From PDF** or **To PDF**, pick a format, 
 
 ### To PDF
 
-| Format                 | Accepts                                              | Notes                                                                                                                                                             |
-| ---------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Word to PDF**        | .docx, .doc, .odt, .rtf, Pages                       | Keeps fonts, pictures and page layout.                                                                                                                            |
-| **PowerPoint to PDF**  | .pptx, .ppt, .odp, Keynote                           | One page per slide.                                                                                                                                               |
-| **Excel to PDF**       | .xlsx, .xls, .ods, .csv, Numbers                     | Sheet by sheet.                                                                                                                                                   |
-| **Images to PDF**      | JPG, PNG, WebP, GIF, BMP                             | Choose the **Page size**, **Orientation** and **Margins**. With several pictures, tick **Put all pictures in one PDF** and arrange them in order with the arrows. |
-| **Other files to PDF** | .txt, .html, .xml, drawings (.odg, Visio), Publisher |                                                                                                                                                                   |
+| Format                 | Accepts                                              | Notes                                                                                                                                                                                                                                                                      |
+| ---------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Word to PDF**        | .docx, .doc, .odt, .rtf, Pages                       | Keeps fonts, pictures and page layout.                                                                                                                                                                                                                                     |
+| **PowerPoint to PDF**  | .pptx, .ppt, .odp, Keynote                           | One page per slide.                                                                                                                                                                                                                                                        |
+| **Excel to PDF**       | .xlsx, .xls, .ods, .csv, Numbers                     | Sheet by sheet.                                                                                                                                                                                                                                                            |
+| **Images to PDF**      | JPG, PNG, WebP, GIF, BMP                             | Choose the **Page size**, **Orientation** and **Margins**. With several pictures, tick **Put all pictures in one PDF** and arrange them in order with the arrows. **Make the text in pictures selectable** lets you select, copy and search their text in any PDF program. |
+| **Other files to PDF** | .txt, .html, .xml, drawings (.odg, Visio), Publisher |                                                                                                                                                                                                                                                                            |
 
 ### Without LibreOffice
 
@@ -267,12 +280,13 @@ The new PDFs open in PDF Studio, so you can check them and export them where you
 
 Use the PDF you have open, or choose another one, and pick a format. Under **Pages**, keep **All**, or choose **Custom** and type the pages, for example `1-5, 8`.
 
-| Format                                       | Gives you                                              | Options                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Word** or **OpenDocument**                 | An editable .docx or .odt                              | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
-| **PowerPoint**                               | A .pptx with one slide per page                        |                                                                                                                                                                                                                                                                                                                           |
-| **Images**                                   | One picture per page: PNG, JPG, WebP, TIFF, BMP or GIF | **Automatic** looks at the PDF and picks JPG for photos and scans, and PNG for text and drawings. **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. WebP is not available on Macs.                                                                                  |
-| **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file     |                                                                                                                                                                                                                                                                                                                           |
+| Format                                       | Gives you                                                                           | Options                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Word** or **OpenDocument**                 | An editable .docx or .odt                                                           | **Editable** rebuilds the text with headings, lists, tables and pictures, so it's easy to change. It keeps fonts, sizes, colours, line spacing, coloured boxes behind text, and the page colour (for example of exported slides). **Exact layout** keeps every element where it was on the page, but it's harder to edit. |
+| **PowerPoint**                               | A .pptx with one slide per page                                                     |                                                                                                                                                                                                                                                                                                                           |
+| **Searchable PDF**                           | The same PDF, with the text in its pictures and scans selectable in any PDF program |                                                                                                                                                                                                                                                                                                                           |
+| **Images**                                   | One picture per page: PNG, JPG, WebP, TIFF, BMP or GIF                              | **Automatic** looks at the PDF and picks JPG for photos and scans, and PNG for text and drawings. **Screen** (72 dpi), **Standard** (150 dpi) or **Print** (300 dpi). You pick a folder for the pictures. WebP is not available on Macs.                                                                                  |
+| **Plain text**, **Markdown** or **Web page** | The words of the PDF, in a .txt, .md or .html file                                  |                                                                                                                                                                                                                                                                                                                           |
 
 Formulas on a line of their own, charts and drawings become pictures in an editable Word file, so they look as they did.
 
@@ -304,7 +318,7 @@ Click the **?** button at the top right (or press Ctrl/⌘ + , for preferences).
 
 **Themes.** Pick one of the 11 themes, or **Match my computer** to follow the system's light or dark appearance. **New theme** makes your own: choose a background and two accent colours, and the window shows the result as you go. Use the pencil on one of your themes to change or delete it. The logo takes the colours of your theme, and so does the app icon. On Windows the icon changes while PDF Studio is open. On a Mac it changes everywhere; if **Themes** shows **App icon**, click **Allow…** once and enter your password to have it in Finder, Launchpad and the Dock of a closed app too. On Linux the title bar follows too, and the dock icon may need a few seconds; with the AppImage, the desktop chooses the icon.
 
-**Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether animations play, and whether recent files are listed on the start screen. You can also clear the edit history of exported PDFs.
+**Preferences.** Choose the zoom PDFs open at, whether page thumbnails show, whether the text in pictures is read, whether animations play, and whether recent files are listed on the start screen. You can also clear the edit history of exported PDFs.
 
 **Updates.** When a new version is out, PDF Studio can:
 
@@ -358,7 +372,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 
 ## Good to know
 
-- **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates, and to download LibreOffice if you ask for it.
+- **Everything stays on your computer.** PDF Studio works offline and never uploads your files. It only goes online to look for updates, and to download LibreOffice or a font if you ask for it.
 - **Your original is safe.** Changes are only written to a PDF file when you export, and you choose where.
 - **Characters in added text.** Text boxes, replaced text, page numbers, headers, footers and watermarks work with Bangla and most other languages. Bangla from old PDFs that store it in drawing order (for example "িক" for "কি") is put back in typing order when you edit it.
 - **Converted Word files** are a close match, not a perfect copy. Check the result, especially complex layouts.
@@ -386,6 +400,6 @@ It may be damaged, or not really a PDF. Try opening it in another app. If it ask
 Check that the original file opens in its own app. Very large files can take a minute or two; keep the window open until it finishes.
 
 **Highlight doesn't do anything.**
-The page may be a scanned image with no selectable text. Use the Pen or a Rectangle instead. **Edit existing text** does work on scans.
+The page may be a scan. Wait until **Reading the text in pictures…** is gone, then try again. If nothing can be selected, see whether **Text in pictures** is on under **Preferences**. For handwriting, use the Pen or a Rectangle instead.
 
 Still stuck? [Open an issue](https://github.com/Mimmmooo/pdf-tools/issues) and describe what happened, or write to [hasiibur.rahmaan@gmail.com](mailto:hasiibur.rahmaan@gmail.com).

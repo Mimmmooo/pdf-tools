@@ -189,6 +189,17 @@ const IRREGULAR: Record<string, string[]> = {
   written: ["write"],
 };
 
+/** Whether a word, or one it is a form of, is in the dictionary exactly as written. */
+export async function isKnownWord(dictionary: Dictionary, text: string): Promise<boolean> {
+  const word = cleanSelection(text);
+  const language = wordLanguage(word);
+  const key = wordKey(word);
+  for (const form of [key, ...baseForms(key, language)]) {
+    if (await dictionary.find(language, form)) return true;
+  }
+  return false;
+}
+
 /** One word, also when it is a form, a compound or misspelled. */
 async function findWord(dictionary: Dictionary, text: string): Promise<Found | null> {
   const language = wordLanguage(text);

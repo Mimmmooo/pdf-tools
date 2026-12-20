@@ -4,6 +4,7 @@ import { ActualTextReader } from "./actualText";
 import { measureInk } from "../measureText";
 import { needsRecognition, recognizePage } from "../ocr/ocr";
 import { withFittedSizes } from "../ocr/ocrLines";
+import { READ_TEXT_FONT } from "../pdf/blankFont";
 import { BENGALI } from "../scripts";
 import { ensureWebFontsFor } from "../systemFonts";
 import { joinBanglaPieces, drawnText } from "./banglaPieces";
@@ -15,7 +16,15 @@ import {
   levelledBaseline,
   withoutAreas,
 } from "./pageFigures";
-import { IDENTITY, apply, multiply, operationColor, readShapes, shownMatrix } from "./pageShapes";
+import {
+  IDENTITY,
+  apply,
+  imageBoxes,
+  multiply,
+  operationColor,
+  readShapes,
+  shownMatrix,
+} from "./pageShapes";
 import type { Matrix } from "./pageShapes";
 import { readTextContent } from "./pdfExport";
 import { eachPage } from "./readPages";
@@ -72,51 +81,6 @@ interface Box {
   y: number;
   width: number;
   height: number;
-}
-
-/** Where the page's pictures are drawn, in PDF units, from its drawing operations. */
-function imageBoxes(fnArray: number[], argsArray: unknown[][], base: Matrix): Box[] {
-  const OPS = pdfjsLib.OPS;
-  const stack: Matrix[] = [];
-  let ctm = base;
-  const boxes: Box[] = [];
-  fnArray.forEach((fn, index) => {
-    const args = argsArray[index] ?? [];
-    switch (fn) {
-      case OPS.save:
-        stack.push(ctm);
-        break;
-      case OPS.restore:
-        ctm = stack.pop() ?? ctm;
-        break;
-      case OPS.transform:
-        ctm = multiply(ctm, args as unknown as Matrix);
-        break;
-      case OPS.paintFormXObjectBegin: {
-        stack.push(ctm);
-        const matrix = args[0] as Matrix | null;
-        if (Array.isArray(matrix) && matrix.length === 6) ctm = multiply(ctm, matrix);
-        break;
-      }
-      case OPS.paintFormXObjectEnd:
-        ctm = stack.pop() ?? ctm;
-        break;
-      case OPS.paintImageXObject:
-      case OPS.paintInlineImageXObject:
-      case OPS.paintImageXObjectRepeat: {
-        const corners = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 0, 1), apply(ctm, 1, 1)];
-        const xs = corners.map(([x]) => x);
-        const ys = corners.map(([, y]) => y);
-        const x = Math.min(...xs);
-        const y = Math.min(...ys);
-        boxes.push({ x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y });
-        break;
-      }
-      default:
-        break;
-    }
-  });
-  return boxes;
 }
 
 /**
@@ -377,6 +341,8 @@ async function readPage(
     } catch {
       font = undefined;
     }
+    // Invisible text over a picture: the picture itself is read instead, for size and colour.
+    if (font?.name && READ_TEXT_FONT.test(font.name)) continue;
     if (font?.name) fontNames.add(font.name);
     const [a, b, c, d, e, f] = multiply(base, item.transform as Matrix);
     // Text that still runs up or down the page cannot flow in a paragraph; it is left out.

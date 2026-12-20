@@ -30,7 +30,7 @@ pub struct FontFace {
     pub italic: bool,
     /// PostScript (CFF) outlines rather than TrueType ones.
     pub cff: bool,
-    /// One of the fonts that come with the app (the page has to load it to show it).
+    /// Comes with the app or was added in it (the page has to load it to show it).
     pub bundled: bool,
     /// Has Bangla letters.
     pub bengali: bool,
@@ -42,6 +42,14 @@ static BUNDLED_FONTS: OnceLock<PathBuf> = OnceLock::new();
 /// Tell the font list where the app's own fonts are (the `fonts` folder of its resources).
 pub fn set_bundled_dir(dir: PathBuf) {
     let _ = BUNDLED_FONTS.set(dir);
+}
+
+/// Folder of the fonts the user added from Google Fonts, set once at start-up.
+static ADDED_FONTS: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tell the font list where the fonts are that were added in the app.
+pub fn set_added_dir(dir: PathBuf) {
+    let _ = ADDED_FONTS.set(dir);
 }
 
 fn bundled_dir() -> Option<&'static PathBuf> {
@@ -59,7 +67,7 @@ pub fn font_dirs() -> Vec<PathBuf> {
         if let Some(home) = std::env::var_os("HOME") {
             dirs.push(PathBuf::from(home).join("Library/Fonts"));
         }
-        for app in ["Word", "PowerPoint", "Excel", "Outlook"] {
+        for app in ["Word", "PowerPoint", "Excel", "Outlook", "OneNote"] {
             dirs.push(
                 format!("/Applications/Microsoft {app}.app/Contents/Resources/DFonts").into(),
             );
@@ -71,7 +79,10 @@ pub fn font_dirs() -> Vec<PathBuf> {
             dirs.push(PathBuf::from(windir).join("Fonts"));
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            dirs.push(PathBuf::from(local).join("Microsoft/Windows/Fonts"));
+            let local = PathBuf::from(local);
+            dirs.push(local.join("Microsoft/Windows/Fonts"));
+            // Fonts Office downloads when a document uses them, such as Aptos.
+            dirs.push(local.join("Microsoft/FontCache/4/CloudFonts"));
         }
     }
     #[cfg(target_os = "linux")]
@@ -84,6 +95,7 @@ pub fn font_dirs() -> Vec<PathBuf> {
         }
     }
     dirs.extend(bundled_dir().cloned());
+    dirs.extend(ADDED_FONTS.get().cloned());
     dirs.into_iter().filter(|dir| dir.is_dir()).collect()
 }
 
@@ -174,7 +186,11 @@ fn name_of(face: &ttf_parser::Face, ids: &[u16]) -> Option<String> {
 
 /// The faces in one font file.
 pub fn faces_in(path: &Path, data: &[u8]) -> Vec<FontFace> {
-    let bundled = bundled_dir().is_some_and(|dir| path.starts_with(dir));
+    let own_dirs = [bundled_dir(), ADDED_FONTS.get()];
+    let bundled = own_dirs
+        .into_iter()
+        .flatten()
+        .any(|dir| path.starts_with(dir));
     use ttf_parser::name_id;
     let count = ttf_parser::fonts_in_collection(data).unwrap_or(1);
     let mut faces = Vec::new();

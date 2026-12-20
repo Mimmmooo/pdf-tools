@@ -2540,8 +2540,9 @@ dependencies = [
 
 [[package]]
 name = "pdf-studio"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
+ "block2",
  "cab",
  "flate2",
  "gtk",

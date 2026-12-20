@@ -101,8 +101,8 @@ export function AboutPanel() {
       </p>
       <p>
         A free, open-source PDF app. Your files never leave this computer: PDF Studio only goes
-        online to look for updates, which you can turn off, and to download LibreOffice if you ask
-        for it.
+        online to look for updates, which you can turn off, and to download LibreOffice or a font if
+        you ask for it.
       </p>
       <div className="about-card">
         <Star size={18} />

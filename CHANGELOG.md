@@ -4,6 +4,25 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.16.0 (2026-12-20)
+
+- **Select text inside pictures.** Scans, photos and screenshots in a PDF are read on your
+  computer, in Bangla and English. Select, copy and search their words like any other text.
+- **Images to PDF** makes the text in the pictures selectable in every PDF program, not only in
+  PDF Studio. The new **Searchable PDF** under **Convert** does the same for a PDF you have.
+- **Scans read better:** photos with shadows, light text on dark pages, posters, and pages with
+  Bangla and English together. This also helps **Edit existing text** and converting scans.
+- **135 built-in fonts**, up from 49. Search the font list by name, also by the name of a Microsoft
+  Office font: typing Calibri finds the free font that matches it.
+- **Get more fonts:** add any of the 2,000 fonts of Google Docs from the font list. Each one is
+  downloaded when you add it, and works offline from then on.
+- **Dropper** next to every colour choice: click anywhere on the screen to take that exact colour.
+  On Linux it takes colours from the PDF Studio window.
+- The **width of the pen, shapes and eraser** is a slider from narrow to wide. A selected drawing
+  shows the new width while you move it.
+- **Tidier toolbars:** buttons that belong together stand together, and the text tools fit on one
+  row.
+
 ## 0.15.0 (2026-12-20)
 
 - **Your work is kept at once.** Every change is stored on your computer as soon as you make it.

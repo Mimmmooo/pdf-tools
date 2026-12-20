@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { fontFileKey, textFormat } from "./annotations";
 import type { Annotation, FontFamily, FontFiles, TextFormatting } from "./annotations";
 import { documentFontBytes, isDocumentFont } from "./documentFonts";
+import { LOOK_ALIKES } from "./fontNames";
 import { isDesktop } from "./platform";
 import { fallbackFamilies } from "./scripts";
 
@@ -71,19 +72,33 @@ export function fontMenu(list: SystemFontFace[]): FontMenu {
   };
 }
 
+const listeners = new Set<(list: SystemFontFace[]) => void>();
+
 /** Installed font families and those that come with the app, for the font menu. */
 export function useSystemFontFamilies(): FontMenu {
   const [menu, setMenu] = useState<FontMenu>(() => fontMenu(cachedSystemFonts()));
   useEffect(() => {
     let cancelled = false;
-    void loadSystemFonts().then((list) => {
+    const show = (list: SystemFontFace[]) => {
       if (!cancelled) setMenu(fontMenu(list));
-    });
+    };
+    listeners.add(show);
+    void loadSystemFonts().then(show);
     return () => {
       cancelled = true;
+      listeners.delete(show);
     };
   }, []);
   return menu;
+}
+
+/** Download a family of Google Fonts; afterwards it is in the font menu like the others. */
+export async function addGoogleFont(family: string): Promise<void> {
+  await invoke("add_font", { family });
+  faces = null;
+  loading = null;
+  const list = await loadSystemFonts();
+  listeners.forEach((show) => show(list));
 }
 
 const webFonts = new Map<string, Promise<void>>();
@@ -188,6 +203,11 @@ const SAME_WIDTHS: Record<string, string> = {
   comicsansms: "comicneue",
 };
 
+/** Fonts that come with the app and look like others, by squashed names. */
+const SIMILAR: Record<string, string> = Object.fromEntries(
+  Object.entries(LOOK_ALIKES).map(([name, open]) => [squash(name), squash(open)]),
+);
+
 /**
  * The installed family that a PDF font name (such as "ABCDEF+Georgia-BoldItalic" or
  * "TimesNewRomanPSMT") refers to, or null when it is not installed.
@@ -205,7 +225,8 @@ export function matchInstalledFamily(
   const stripped = base.replace(/(ps)?mt$/, "").replace(/ps$/, "");
   const families = fontFamilies(list);
   const names = [base, ALIASES[stripped] ?? stripped];
-  for (const candidate of [...names, ...names.map((name) => SAME_WIDTHS[name])]) {
+  const standIns = [SAME_WIDTHS, SIMILAR].flatMap((table) => names.map((name) => table[name]));
+  for (const candidate of [...names, ...standIns]) {
     if (!candidate) continue;
     const found = families.find((family) => squash(family) === candidate);
     if (found) return found;

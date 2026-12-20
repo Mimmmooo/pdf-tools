@@ -1,0 +1,270 @@
+import type { Box } from "../annotations";
+import { apply, imageBoxes, multiply, shownMatrix } from "../convert/pageShapes";
+import type { Matrix } from "../convert/pageShapes";
+import { pdfjsLib } from "../pdfjs";
+import type { PDFPageProxy } from "../pdfjs";
+import { READ_TEXT_FONT } from "../pdf/blankFont";
+import type { PlacedWord } from "../pdf/pdfTextLayer";
+import type { SearchTextItem } from "../textSearch";
+import { OCR_PAGES_AT_ONCE, needsRecognition, recognizeArea, recognizePage } from "./ocr";
+import { LEGACY_BANGLA_FONT, continuesRow } from "./ocrLines";
+import type { OcrLine } from "./ocrLines";
+
+/**
+ * The text inside the pictures of a page (photos, screenshots, scans), so it can be selected,
+ * copied and searched like the rest. Text the PDF already holds is left as it is.
+ */
+export interface PictureText {
+  /** In reading order, in points from the bottom left of the page as it is shown. */
+  lines: OcrLine[];
+  /** The page's own text is in codes that are not its letters: these lines stand in for it. */
+  replacesText: boolean;
+}
+
+const NOTHING: PictureText = { lines: [], replacesText: false };
+
+/** Pictures smaller than this, in points, are bullets, rules and icons. */
+const SMALLEST = { width: 30, height: 9 };
+/** Pictures read on one page that has other text, the largest first. */
+const MOST_PICTURES = 20;
+
+interface Region {
+  box: Box;
+  density?: number;
+}
+
+const areaOf = ([x1, y1, x2, y2]: Box) => Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+
+const touching = (a: Box, b: Box) =>
+  Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > -2 &&
+  Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > -2;
+
+/** Pictures of a page, with the strips and tiles many scans are made of put together. */
+export function pictureRegions(
+  pictures: Array<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    pixels?: [number, number];
+  }>,
+  page: { width: number; height: number },
+): Region[] {
+  let regions: Region[] = [];
+  for (const picture of pictures) {
+    const box: Box = [
+      Math.max(0, picture.x),
+      Math.max(0, picture.y),
+      Math.min(page.width, picture.x + picture.width),
+      Math.min(page.height, picture.y + picture.height),
+    ];
+    if (box[2] <= box[0] || box[3] <= box[1]) continue;
+    let region: Region = {
+      box,
+      density:
+        picture.pixels &&
+        Math.sqrt((picture.pixels[0] * picture.pixels[1]) / (picture.width * picture.height)),
+    };
+    for (;;) {
+      const near = regions.find((other) => touching(other.box, region.box));
+      if (!near) break;
+      regions = regions.filter((other) => other !== near);
+      const larger = areaOf(near.box) > areaOf(region.box) ? near : region;
+      region = {
+        box: [
+          Math.min(near.box[0], region.box[0]),
+          Math.min(near.box[1], region.box[1]),
+          Math.max(near.box[2], region.box[2]),
+          Math.max(near.box[3], region.box[3]),
+        ],
+        density: larger.density,
+      };
+    }
+    regions.push(region);
+  }
+  return regions
+    .filter(({ box }) => box[2] - box[0] >= SMALLEST.width && box[3] - box[1] >= SMALLEST.height)
+    .sort((a, b) => areaOf(b.box) - areaOf(a.box))
+    .slice(0, MOST_PICTURES);
+}
+
+/** Letters drawn invisibly: a program has read this page's pictures before. */
+function hiddenLetters(fnArray: number[], argsArray: unknown[][]): number {
+  const { OPS } = pdfjsLib;
+  let hidden = false;
+  let count = 0;
+  const stack: boolean[] = [];
+  fnArray.forEach((fn, index) => {
+    const args = argsArray[index] ?? [];
+    if (fn === OPS.save) stack.push(hidden);
+    else if (fn === OPS.restore) hidden = stack.pop() ?? hidden;
+    else if (fn === OPS.setTextRenderingMode) hidden = args[0] === 3;
+    else if (hidden && fn === OPS.showText) count += (args[0] as unknown[]).length;
+  });
+  return count;
+}
+
+/** The lines without the words that the PDF holds as text anyway. */
+export function withoutRealText(lines: OcrLine[], real: Box[]): OcrLine[] {
+  if (real.length === 0) return lines;
+  return lines.flatMap((line) => {
+    const words = line.words.filter(({ box }) => {
+      const covered = real.reduce(
+        (sum, other) =>
+          sum +
+          areaOf([
+            Math.max(box[0], other[0]),
+            Math.max(box[1], other[1]),
+            Math.min(box[2], other[2]),
+            Math.min(box[3], other[3]),
+          ]),
+        0,
+      );
+      return covered < areaOf(box) * 0.35;
+    });
+    if (words.length === 0) return [];
+    return words.length === line.words.length
+      ? [line]
+      : [{ ...line, words, text: words.map((word) => word.text).join(" ") }];
+  });
+}
+
+async function read(page: PDFPageProxy): Promise<PictureText> {
+  const operators = await page.getOperatorList();
+  const argsArray = operators.argsArray as unknown[][];
+  const view = page.getViewport({ scale: 1 });
+  const base = shownMatrix(view.transform, view.height);
+  const regions = pictureRegions(imageBoxes(operators.fnArray, argsArray, base, true), view);
+
+  const content = await page.getTextContent();
+  const fontNames = new Set<string>();
+  const real: Box[] = [];
+  let text = "";
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str.trim()) continue;
+    text += item.str;
+    if (page.commonObjs.has(item.fontName)) {
+      const { name } = page.commonObjs.get(item.fontName) as { name?: string };
+      if (name) fontNames.add(name);
+    }
+    const m = multiply(base, item.transform as Matrix);
+    const along = Math.hypot(m[0], m[1]) || 1;
+    const corners = [
+      apply(m, 0, -0.25),
+      apply(m, item.width / along, -0.25),
+      apply(m, 0, 0.9),
+      apply(m, item.width / along, 0.9),
+    ];
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    real.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+  }
+  const names = [...fontNames];
+  if (names.some((name) => READ_TEXT_FONT.test(name))) return NOTHING;
+  if (hiddenLetters(operators.fnArray, argsArray) >= 20) return NOTHING;
+
+  if (await needsRecognition(page, text, names)) {
+    const { lines } = await recognizePage(page);
+    const unknown = /[\ue000-\uf8ff\ufffd]/.test(text);
+    const replacesText =
+      lines.length > 0 && (unknown || names.some((name) => LEGACY_BANGLA_FONT.test(name)));
+    return { lines: replacesText ? lines : withoutRealText(lines, real), replacesText };
+  }
+  if (regions.length === 0) return NOTHING;
+  const found: OcrLine[] = [];
+  // From the top of the page down.
+  for (const region of [...regions].sort((a, b) => b.box[3] - a.box[3])) {
+    found.push(...(await recognizeArea(page, region)).lines);
+  }
+  return { lines: withoutRealText(found, real), replacesText: false };
+}
+
+const finished = new WeakMap<PDFPageProxy, PictureText>();
+const reading = new WeakMap<PDFPageProxy, Promise<PictureText>>();
+
+/** Pages waiting to be read; the one asked for last is read first, as it is the one in view. */
+const waiting: Array<() => void> = [];
+let active = 0;
+
+/** What was read from a page's pictures, when that is done already. */
+export const pictureTextOf = (page: PDFPageProxy) => finished.get(page);
+
+/**
+ * Read the pictures of a page. Gives null when `signal` says the page is no longer wanted before
+ * its turn came.
+ */
+export async function readPictureText(
+  page: PDFPageProxy,
+  signal?: AbortSignal,
+): Promise<PictureText | null> {
+  const known = finished.get(page);
+  if (known) return known;
+  if (active >= OCR_PAGES_AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve));
+  else active += 1;
+  try {
+    if (signal?.aborted) return null;
+    let running = reading.get(page);
+    if (!running) {
+      running = read(page).finally(() => reading.delete(page));
+      reading.set(page, running);
+    }
+    const result = await running;
+    finished.set(page, result);
+    return result;
+  } finally {
+    // The place goes straight to the next page.
+    const next = waiting.pop();
+    if (next) next();
+    else active -= 1;
+  }
+}
+
+/** The words of recognised lines in the page's own units, for writing them into the PDF. */
+export function placeWords(page: PDFPageProxy, lines: OcrLine[]): PlacedWord[] {
+  const view = page.getViewport({ scale: 1 });
+  return lines.flatMap((line, row) =>
+    line.words.map((word, index) => {
+      const [x, y] = view.convertToPdfPoint(
+        word.box[0],
+        // The foot of the letters of the blank font is a fifth above the bottom of its line.
+        view.height - (line.box[1] + (line.box[3] - line.box[1]) * 0.2),
+      ) as [number, number];
+      const size = line.box[3] - line.box[1];
+      const beside = continuesRow(line, lines[row + 1]) ? lines[row + 1].box[0] : undefined;
+      const next = line.words[index + 1]?.box[0] ?? beside;
+      // Words that touch still get a space between them.
+      const room = next === undefined ? Infinity : next - word.box[0];
+      const width = Math.min(word.box[2] - word.box[0], Math.max(room - size * 0.12, room * 0.8));
+      return {
+        text: word.text,
+        x,
+        y,
+        width,
+        size,
+        angle: page.rotate % 360,
+        ...(next !== undefined && { gap: Math.max(0.01, room - width) }),
+      };
+    }),
+  );
+}
+
+/** The words of recognised lines as text items for the search (see `buildPageIndex`). */
+export function pictureSearchItems(page: PDFPageProxy, lines: OcrLine[]): SearchTextItem[] {
+  const view = page.getViewport({ scale: 1 });
+  return lines.flatMap((line) =>
+    line.words.map((word, index) => {
+      const last = index === line.words.length - 1;
+      const [x1, y1] = view.convertToPdfPoint(word.box[0], view.height - line.box[1]);
+      const [x2, y2] = view.convertToPdfPoint(word.box[2], view.height - line.box[3]);
+      const size = line.box[3] - line.box[1];
+      return {
+        str: last ? word.text : `${word.text} `,
+        transform: [size, 0, 0, size, Math.min(x1, x2), Math.min(y1, y2)],
+        width: word.box[2] - word.box[0],
+        height: size,
+        hasEOL: last,
+        box: [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)] as Box,
+      };
+    }),
+  );
+}

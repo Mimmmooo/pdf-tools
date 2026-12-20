@@ -8,6 +8,8 @@ export interface SearchTextItem {
   width: number;
   height: number;
   hasEOL?: boolean;
+  /** Where the whole item is drawn, when that is known better than from the fields above. */
+  box?: Box;
 }
 
 interface Span {
@@ -99,6 +101,10 @@ export function matchBoxes(
   for (const span of index.spans) {
     if (span.end <= start || span.start >= end) continue;
     const { item } = span;
+    if (item.box) {
+      boxes.push(item.box);
+      continue;
+    }
     const length = Math.max(1, item.str.length);
     const from = Math.max(0, start - span.start);
     const to = Math.min(length, end - span.start);

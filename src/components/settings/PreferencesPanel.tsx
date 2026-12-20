@@ -94,6 +94,15 @@ export default function PreferencesPanel({ onUninstall }: { onUninstall: () => v
           onChange={(showThumbnails) => update({ showThumbnails })}
         />
       </SettingRow>
+      <SettingRow
+        title="Text in pictures"
+        hint="Reads the text in pictures and scanned pages, on this computer, so you can select, copy and search it."
+      >
+        <Toggle
+          checked={preferences.readPictures}
+          onChange={(readPictures) => update({ readPictures })}
+        />
+      </SettingRow>
 
       <h3>Window</h3>
       <SettingRow title="Reduce motion" hint="Turn off animations and transitions.">
