@@ -279,14 +279,27 @@ const ENDING = /[।.,;:!?]+$/;
 
 const digits = (text: string) => text.replace(/[.,:\s]/g, "");
 
+/** Amounts, dates, times and codes: mostly digits. */
+const isNumber = (text: string) => (text.match(/\d/g)?.length ?? 0) * 2 > text.length;
+
+/** A number of a better reader is taken when it is this sure. */
+const SURE_NUMBER = 80;
+
 /** Whether a word should give way to what another reading has in its place. */
 function givesWay(
   word: OcrWord,
   other: OcrWord,
   banglaLine: boolean,
   known: ReadonlySet<string>,
+  numbers: boolean,
 ): boolean {
   if (word.text === other.text) return false;
+  // Numbers of the same length: the engine that reads digits better decides when it is sure.
+  if (numbers && isNumber(word.text) && isNumber(other.text)) {
+    if (digits(word.text).length === digits(other.text).length) {
+      return other.confidence >= SURE_NUMBER;
+    }
+  }
   // Between Bangla words, letters that look like "SA!" are nearly always Bangla read wrongly.
   if (banglaLine && LATIN.test(word.text) && !known.has(word.text)) {
     const guess = word.confidence < SURE_ENOUGH;
@@ -326,13 +339,23 @@ const heightOf = ({ box }: OcrWord) => box[3] - box[1];
  */
 function withoutSwollen(lines: OcrLine[], others: OcrLine[]): OcrLine[] {
   const rest = others.flatMap((line) => line.words);
+  /** Whether sure words of the other reading in two rows stand where a word is. */
+  const coversRows = (word: OcrWord) => {
+    const under = rest.filter(
+      (other) =>
+        other.confidence >= SURE_ENOUGH &&
+        overlap(word.box, other.box, 0) > 0 &&
+        overlap(word.box, other.box, 1) > heightOf(other) * 0.5,
+    );
+    return under.some((one) => under.some((two) => !sameRow(one.box, two.box)));
+  };
   return lines.flatMap((line) => {
     const heights = line.words.map(heightOf).sort((a, b) => a - b);
     const usual = heights[Math.floor((heights.length - 1) / 2)];
     const words = line.words.filter(
       (word) =>
         word.confidence >= SURE_ENOUGH ||
-        heightOf(word) < usual * 1.6 ||
+        (heightOf(word) < usual * 1.6 && !coversRows(word)) ||
         !rest.some(
           (other) =>
             other.confidence >= SURE_ENOUGH &&
@@ -365,15 +388,45 @@ export function mergeReadings(
   first: OcrLine[],
   second: OcrLine[],
   known: ReadonlySet<string> = new Set(),
+  /** Whether the second reading reads digits better, and decides about numbers. */
+  numbers = false,
 ): OcrLine[] {
   const spare = new Set(second.flatMap((line) => line.words));
   first = withoutSwollen(first, second);
+  const own = first.flatMap((line) => line.words);
+  // One word of the second reading over several of the first: "165." and "68" for "165.00".
+  const gone = new Set<OcrWord>();
+  const instead = new Map<OcrWord, OcrWord>();
+  for (const other of numbers ? spare : []) {
+    if (!isNumber(other.text)) continue;
+    const under = own
+      .filter(
+        (word) =>
+          !gone.has(word) &&
+          sameRow(word.box, other.box) &&
+          overlap(word.box, other.box, 0) > (word.box[2] - word.box[0]) * 0.6,
+      )
+      .sort((a, b) => a.box[0] - b.box[0]);
+    if (under.length < 2) continue;
+    const box = unionBox(under.map((word) => word.box));
+    if (other.box[2] - other.box[0] > (box[2] - box[0]) * 1.5) continue;
+    const joined: OcrWord = {
+      text: textOf(under),
+      box,
+      confidence: Math.min(...under.map((word) => word.confidence)),
+    };
+    // The same, but without the spaces that the first reading saw.
+    if (joined.text.replace(/\s/g, "") === other.text) continue;
+    if (!givesWay(joined, other, BENGALI.test(joined.text), known, numbers)) continue;
+    under.forEach((word) => gone.add(word));
+    instead.set(under[0], other);
+    spare.delete(other);
+  }
   // Each word of the second reading belongs to the word of the first that it covers the most.
   const places = new Map<OcrWord, OcrWord[]>();
-  const own = first.flatMap((line) => line.words);
   for (const other of spare) {
     const home = own
-      .filter((word) => samePlace(word.box, other.box))
+      .filter((word) => !gone.has(word) && samePlace(word.box, other.box))
       .sort((a, b) => overlap(b.box, other.box, 0) - overlap(a.box, other.box, 0))[0];
     if (home) places.set(home, [...(places.get(home) ?? []), other]);
   }
@@ -381,22 +434,27 @@ export function mergeReadings(
     const bangla = line.words.filter((word) => BENGALI.test(word.text)).length;
     const banglaLine = bangla * 2 >= line.words.length && bangla > 0;
     const words = line.words.flatMap((word) => {
+      if (gone.has(word)) return instead.has(word) ? [instead.get(word)!] : [];
       const over = (places.get(word) ?? []).sort((a, b) => a.box[0] - b.box[0]);
       over.forEach((other) => spare.delete(other));
       if (over.length === 0) return [word];
       const box = unionBox(over.map((entry) => entry.box));
       // The same word, but the engine lost most of its place.
       if (over.length === 1 && over[0].text === word.text) {
-        return over[0].box[2] - over[0].box[0] > (word.box[2] - word.box[0]) * 1.5 ? over : [word];
+        if (over[0].box[2] - over[0].box[0] > (word.box[2] - word.box[0]) * 1.5) return over;
+        // Read alike twice, it is as sure as the surer reading.
+        return [{ ...word, confidence: Math.max(word.confidence, over[0].confidence) }];
       }
-      // Words the second reading did not tell apart.
-      if (box[2] - box[0] > (word.box[2] - word.box[0]) * 1.5) return [word];
+      // Words the second reading did not tell apart, or only a part of the word.
+      const [wide, own] = [box[2] - box[0], word.box[2] - word.box[0]];
+      const isPart = word.text.includes(textOf(over).replace(/\s/g, "").slice(0, 3));
+      if (wide > own * 1.5 || (wide < own * 0.6 && isPart)) return [word];
       const other: OcrWord = {
         text: textOf(over),
         box,
         confidence: Math.min(...over.map((entry) => entry.confidence)),
       };
-      return givesWay(word, other, banglaLine, known) ? over : [word];
+      return givesWay(word, other, banglaLine, known, numbers) ? over : [word];
     });
     return { line, words };
   });

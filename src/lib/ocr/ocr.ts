@@ -5,12 +5,14 @@ import workerPath from "tesseract.js/dist/worker.min.js?url";
 import type { Box } from "../annotations";
 import { leanAgain, leanOf } from "./deskew";
 import { evenOut } from "./evenOut";
+import { readLatin } from "./latin";
 import { greyPicture } from "./pictureFile";
 import { dictionary } from "../dictionary/entries";
 import { isKnownWord } from "../dictionary/lookup";
 import { IDENTITY, imageBoxes } from "../convert/pageShapes";
 import { sampleTextColors } from "../pageColors";
 import { pdfjsLib } from "../pdfjs";
+import { BENGALI } from "../scripts";
 import type { PDFPageProxy } from "../pdfjs";
 import {
   banglaShare,
@@ -185,7 +187,7 @@ function pictureKey({ data, width, height }: ImageData): string {
 }
 
 /** Two readings as one; where they disagree, words that the dictionary knows win. */
-async function merge(first: OcrLine[], second: OcrLine[]): Promise<OcrLine[]> {
+async function merge(first: OcrLine[], second: OcrLine[], numbers?: boolean): Promise<OcrLine[]> {
   const known = new Set<string>();
   for (const text of disputedWords(first, second).slice(0, MOST_DISPUTED)) {
     try {
@@ -195,7 +197,30 @@ async function merge(first: OcrLine[], second: OcrLine[]): Promise<OcrLine[]> {
       break;
     }
   }
-  return mergeReadings(first, second, known);
+  return mergeReadings(first, second, known, numbers);
+}
+
+/**
+ * Where Latin letters and digits were read between Bangla words, as pieces of the picture: runs
+ * of such words on a line.
+ */
+function latinPieces(lines: OcrLine[], scale: number, height: number): Piece[] {
+  const isLatin = ({ text }: { text: string }) => !BENGALI.test(text) && /[A-Za-z0-9]/.test(text);
+  return lines.flatMap(({ words }) =>
+    words
+      .reduce<Array<typeof words>>((runs, word, index) => {
+        if (!isLatin(word)) return runs;
+        if (index > 0 && isLatin(words[index - 1])) runs[runs.length - 1].push(word);
+        else runs.push([word]);
+        return runs;
+      }, [])
+      .map((run) => ({
+        x0: Math.floor(Math.min(...run.map(({ box }) => box[0])) * scale),
+        y0: Math.floor((height - Math.max(...run.map(({ box }) => box[3]))) * scale),
+        x1: Math.ceil(Math.max(...run.map(({ box }) => box[2])) * scale),
+        y1: Math.ceil((height - Math.min(...run.map(({ box }) => box[1]))) * scale),
+      })),
+  );
 }
 
 /** Every reading a picture needs, put together. */
@@ -224,10 +249,15 @@ async function readWell(
     const blocks = await recognized(greyPicture(picture), "eng", "list");
     return linesFromBlocks(onPage(blocks, rows), scale, height);
   };
+  const pieces = piecesOf(pixels);
+  // After pages in other languages, the second engine starts at once, beside the first.
+  const early =
+    usual !== "Bengali" && pieces.length > 0
+      ? readLatin(pixels, pieces).catch(() => undefined)
+      : undefined;
   // Other pages are read at the same time and may change `usual` in between.
   let result = await read(usual);
   const both = engine.languages === "ben+eng" ? result : undefined;
-  const pieces = piecesOf(pixels);
   let isBangla = banglaShare(result.lines) >= 0.02;
   let inPieces: OcrLine[] | undefined;
   if (isBangla && pieces.length > 0 && banglaShare(withoutStrayBangla(result.lines)) < 0.02) {
@@ -239,9 +269,17 @@ async function readWell(
     if (both) result = await read("Bengali");
     result.lines = await merge(result.lines, (await read("ben")).lines);
     if (both) result.lines = await merge(result.lines, both.lines);
+    // English words and numbers between the Bangla: dates, amounts, names, addresses.
+    const latin = latinPieces(result.lines, scale, height);
+    const reading = latin.length > 0 ? await readLatin(pixels, latin) : undefined;
+    if (reading) {
+      result.lines = await merge(result.lines, linesFromBlocks(reading, scale, height).lines, true);
+    }
   } else {
     if (!both) result = await read("ben+eng");
+    const latin = await (early ?? (pieces.length > 0 ? readLatin(pixels, pieces) : undefined));
     if (
+      !latin &&
       !inPieces &&
       pieces.length > 0 &&
       (result.lines.length === 0 || worthLookingCloser(result.lines) || standSideBySide(pieces))
@@ -249,6 +287,11 @@ async function readWell(
       inPieces = (await readPieces(pieces)).lines;
     }
     if (inPieces) result.lines = await merge(result.lines, inPieces);
+    // Specks taken for Bangla letters would keep out what the second engine read there.
+    result.lines = withoutStrayBangla(result.lines);
+    if (latin)
+      // It reads digits better: "0" in a blurred amount is not taken for a "6" or an "8".
+      result.lines = await merge(result.lines, linesFromBlocks(latin, scale, height).lines, true);
   }
   if (!isBangla || banglaShare(result.lines) < 0.02) {
     result.lines = withoutStrayBangla(result.lines);

@@ -20,7 +20,7 @@ src/
   lib/                     Logic without UI, unit-tested in tests/
     pdf/                   Writing PDFs with pdf-lib (page edits, annotations, new PDFs)
     convert/               Conversions to and from PDF (Word layout, text, images)
-    ocr/                   Reading the text of scanned pages (Tesseract, in Web Workers)
+    ocr/                   Reading the text of scanned pages (Tesseract and a PaddleOCR model, in Web Workers)
     math/                  Equations: LaTeX to the outlines that are drawn and saved
     create/                The "Write a document" HTML
     dictionary/            Looking up selected text: word forms, phrases, reading the files
@@ -31,7 +31,7 @@ src/
     pageColors.ts          Background/text colour sampling for replaced text
     platform.ts            Desktop (Tauri) and browser file access
   workers/                 Web Worker that runs PDF operations off the main thread
-public/ocr/                Data for reading pictures: ben (tessdata), Bengali and eng (tessdata_fast)
+public/ocr/                Data for reading pictures: ben (tessdata), Bengali and eng (tessdata_fast), latin (PP-OCRv5)
 src-tauri/                 Rust: file access, atomic saves, LibreOffice conversions
 src-tauri/dictionary/      The built-in dictionary (made by scripts/build-dictionary.py)
 tests/                     Vitest unit tests
@@ -55,7 +55,7 @@ In the browser-only mode, Office conversions and writing documents to PDF are un
 
 ## Reading scanned pages
 
-`needsRecognition` in `src/lib/ocr/ocr.ts` decides from a page's text, fonts and drawings whether its letters are only pictures or shapes. Those pages are drawn at 250 dpi and read with Tesseract, first with the Bangla data alone and, where the result is doubtful, again with Bangla and English. Everything is loaded from the app itself; the content security policy allows WebAssembly for it.
+`needsRecognition` in `src/lib/ocr/ocr.ts` decides from a page's text, fonts and drawings whether its letters are only pictures or shapes. Those pages are drawn at 250 dpi (finer for fine pictures), evened out (`evenOut.ts`: shadows, coloured panels, faint ink) and straightened (`deskew.ts`), then read with Tesseract: Bangla pages with the Bengali script data and the ben data, other pages with Bangla and English. `pieces.ts` finds the pieces of text (cells, labels, buttons). On pages that are not Bangla, and for runs of English words on Bangla pages, a second engine reads those pieces: the PP-OCRv5 English recognition model of PaddleOCR (`public/ocr/latin.onnx`, its letters in `latin.txt`), run with ONNX Runtime Web in up to two workers (`latin.ts`, `latinWorker.ts`). `mergeReadings` in `ocrLines.ts` puts the readings together word by word: the dictionary decides first, then how sure each engine is; for numbers the second engine decides. Where the second engine cannot run (WebAssembly SIMD or module workers missing), Tesseract reads alone. Everything is loaded from the app itself; the content security policy allows WebAssembly for it.
 
 ## The dictionary
 
