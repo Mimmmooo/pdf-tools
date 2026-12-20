@@ -89,6 +89,47 @@ describe("recognised text", () => {
     box: [words[0].box[0], y, words.at(-1)!.box[2], y + 12],
   });
 
+  it("takes an amount from a reader of digits over the two words of the first", () => {
+    const first = [row([at("Total", 10, 40), at("165.", 60, 80, 92), at("68", 84, 96)])];
+    const second = [row([at("Total", 10, 40, 99), at("165.00", 60, 97, 99)])];
+    expect(mergeReadings(first, second, new Set(), true)[0].text).toBe("Total 165.00");
+    expect(mergeReadings(first, second)[0].text).toBe("Total 165.68");
+  });
+
+  it("keeps the spaces that the first reading saw", () => {
+    const merged = mergeReadings(
+      [row([at("EEE", 10, 40, 60), at("2113", 45, 80, 60)])],
+      [row([at("EEE2113", 10, 80, 99)])],
+      new Set(),
+      true,
+    );
+    expect(merged[0].text).toBe("EEE 2113");
+  });
+
+  it("makes a word read alike twice as sure as the surer reading", () => {
+    const merged = mergeReadings(
+      [row([at("Lab", 10, 30, 41), at("5", 34, 40, 41)])],
+      [row([at("Lab", 10, 30, 99), at("5", 34, 40, 99)])],
+    );
+    expect(merged[0].confidence).toBeGreaterThan(90);
+  });
+
+  it("keeps a whole word over a sure part of it", () => {
+    const merged = mergeReadings(
+      [row([at("Mail", 5, 8), at("team@northwind.org", 10, 100, 48)])],
+      [row([at("team@nor", 10, 50, 99)])],
+    );
+    expect(merged[0].text).toBe("Mail team@northwind.org");
+  });
+
+  it("leaves out a guess that stands over two rows of sure words", () => {
+    const merged = mergeReadings(
+      [row([at("anh", 10, 40, 36, 100, 40)])],
+      [row([at("North", 10, 40, 99, 105)], 105), row([at("South", 10, 40, 99, 125)], 125)],
+    );
+    expect(merged.map(({ text }) => text).sort()).toEqual(["North", "South"]);
+  });
+
   it("keeps the mark at the end of a sentence that one reading missed, once", () => {
     const merged = mergeReadings(
       [row([at("সে", 10, 20), at("গেল", 25, 45, 95)])],

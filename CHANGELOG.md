@@ -4,6 +4,15 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.19.0 (2026-12-21)
+
+- **English text and numbers in pictures are read even more exactly.** A second reading engine
+  reads every piece of English text once more, and the two readings correct each other. About
+  half of the mistakes that were left are gone: amounts in blurry receipts and photos ("165.00",
+  not "165.68"), table cells, row numbers, buttons such as **Retry**, and English words between
+  Bangla ones.
+- Reading English pictures takes about as long as before. The app is about 22 MB larger.
+
 ## 0.18.0 (2026-12-21)
 
 - **Text in pictures is read far more exactly**, in English and Bangla. This helps selecting,
