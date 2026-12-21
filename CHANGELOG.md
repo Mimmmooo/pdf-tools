@@ -4,6 +4,21 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.22.0 (2026-12-21)
+
+- **The text in a picture you add is read straight away.** Once the picture is in place and you
+  click elsewhere, or click **Read text** under it, it becomes part of the page. Its text can then
+  be selected, copied, searched, edited and moved at once: no need to export the PDF and open it
+  again. The same happens after you move a picture, and the text you changed in it goes along.
+- **Read the text in every picture at once.** The new button next to **Search** reads all the
+  pictures of the PDF, page by page; click it again to stop. Every picture is read now, also small
+  ones and pages with very many: only pictures too small to hold a letter are left out.
+- **Read text works on the PDF's own pictures too.** Select one with **Select and move** and click
+  **Read text** to read it now.
+- **Install from the terminal** has its own page, behind a button in the README.
+- **What's new** shows the two latest versions, and the note after an update goes away by itself.
+- **Suggest / Report** in **About** writes to us about an idea or a problem.
+
 ## 0.21.0 (2026-12-21)
 
 - **Exported PDFs carry the text of their pictures.** When you export a PDF, the text read from

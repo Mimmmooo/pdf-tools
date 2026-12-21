@@ -23,10 +23,11 @@ export interface PictureText {
 
 const NOTHING: PictureText = { lines: [], replacesText: false };
 
-/** Pictures smaller than this, in points, are bullets, rules and icons. */
-const SMALLEST = { width: 30, height: 9 };
-/** Pictures read on one page that has other text, the largest first. */
-const MOST_PICTURES = 20;
+/**
+ * A picture fewer pixels wide or high than this cannot hold a letter that can be read. When its
+ * pixels are not known, its size in points is taken.
+ */
+const FEWEST_PIXELS = 8;
 
 interface Region {
   box: Box;
@@ -83,9 +84,13 @@ export function pictureRegions(
     regions.push(region);
   }
   return regions
-    .filter(({ box }) => box[2] - box[0] >= SMALLEST.width && box[3] - box[1] >= SMALLEST.height)
-    .sort((a, b) => areaOf(b.box) - areaOf(a.box))
-    .slice(0, MOST_PICTURES);
+    .filter(({ box, density = 1 }) => {
+      const scale = Math.max(1, density);
+      return (
+        (box[2] - box[0]) * scale >= FEWEST_PIXELS && (box[3] - box[1]) * scale >= FEWEST_PIXELS
+      );
+    })
+    .sort((a, b) => areaOf(b.box) - areaOf(a.box));
 }
 
 /** Letters drawn invisibly: a program has read this page's pictures before. */
@@ -188,6 +193,40 @@ let active = 0;
 
 /** What was read from a page's pictures, when that is done already. */
 export const pictureTextOf = (page: PDFPageProxy) => finished.get(page);
+
+/** Told when more of a page's pictures was read, after the page was read. */
+const listeners = new Set<(page: PDFPageProxy) => void>();
+export function onPictureTextChange(listener: (page: PDFPageProxy) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const middleIn = (line: Box, area: Box) => {
+  const x = (line[0] + line[2]) / 2;
+  const y = (line[1] + line[3]) / 2;
+  return x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3];
+};
+
+/**
+ * Read one picture of a page now, also one that is left out when the page is read: a small one,
+ * one of many, or one on a page that a program has read before. `box` is in the page's own
+ * units, on a page that is not turned. Its lines take the place of what was read there before.
+ */
+export async function readPictureAt(page: PDFPageProxy, box: Box): Promise<PictureText> {
+  const [x0, y0] = page.view;
+  const area: Box = [box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0];
+  const [known, read] = await Promise.all([
+    readPictureText(page).then((text) => text ?? NOTHING),
+    recognizeArea(page, { box: area }),
+  ]);
+  const lines = [...known.lines.filter((line) => !middleIn(line.box, area)), ...read.lines].sort(
+    (a, b) => b.box[3] - a.box[3] || a.box[0] - b.box[0],
+  );
+  const result: PictureText = { lines, replacesText: known.replacesText };
+  finished.set(page, result);
+  for (const listener of listeners) listener(page);
+  return result;
+}
 
 /**
  * Read the pictures of a page. Gives null when `signal` says the page is no longer wanted before

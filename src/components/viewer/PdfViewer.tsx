@@ -88,6 +88,8 @@ import {
   readDocumentPath,
 } from "../../lib/platform";
 import { useDocumentStore } from "../../store/documentStore";
+import { writePictureIn } from "../../lib/pictureInPage";
+import { readAllPictures } from "../../lib/ocr/readAll";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import ViewerToolbar from "./ViewerToolbar";
 import type { ViewerMode } from "./ViewerToolbar";
@@ -287,7 +289,75 @@ function LoadedViewer({
   /** The selected items, all on one page. */
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  // A picture the user added is written into its page once it is placed: when it is no longer
+  // selected. Its text is then read, and works like the text of the page's own pictures.
+  const selectedRef = useRef(selectedIds);
+  useEffect(() => {
+    const before = selectedRef.current;
+    selectedRef.current = selectedIds;
+    for (const id of before) {
+      if (selectedIds.includes(id)) continue;
+      void writePictureIn(doc.id, id, () => !selectedRef.current.includes(id));
+    }
+  }, [doc.id, selectedIds]);
   const [selectAll, setSelectAll] = useState({ page: 0, seq: 0 });
+
+  // Reading the pictures of every page, from the toolbar.
+  const readingAll = useRef<AbortController | null>(null);
+  const [readsAll, setReadsAll] = useState(false);
+  const readAll = async () => {
+    const store = useDocumentStore.getState();
+    if (readingAll.current) {
+      // Stops at once; pages being read are finished in the background and kept.
+      readingAll.current.abort();
+      readingAll.current = null;
+      setReadsAll(false);
+      store.setStatus("");
+      return;
+    }
+    const preferences = usePreferencesStore.getState();
+    if (!preferences.preferences.readPictures) preferences.update({ readPictures: true });
+    const stop = new AbortController();
+    readingAll.current = stop;
+    setReadsAll(true);
+    store.setStatus("Reading the text in the pictures…");
+    try {
+      const lines = await readAllPictures(
+        pdf,
+        (done, total) =>
+          store.setStatus(`Reading the text in the pictures: page ${done} of ${total}…`),
+        stop.signal,
+      );
+      if (lines === null) return;
+      store.setStatus(
+        lines > 0
+          ? "The text in every picture is read: select, search and edit it anywhere."
+          : "No text was found in the pictures of this PDF.",
+      );
+      window.setTimeout(() => {
+        if (!readingAll.current) useDocumentStore.getState().setStatus("");
+      }, 5000);
+    } catch (error) {
+      if (stop.signal.aborted) return;
+      logError("Reading the pictures of the PDF failed:", error);
+      store.setStatus("");
+      store.setError("The pictures of this PDF could not be read.");
+    } finally {
+      if (readingAll.current === stop) {
+        readingAll.current = null;
+        setReadsAll(false);
+      }
+    }
+  };
+  // Another PDF, or this one closed: its reading stops.
+  useEffect(
+    () => () => {
+      if (!readingAll.current) return;
+      readingAll.current.abort();
+      useDocumentStore.getState().setStatus("");
+    },
+    [pdf],
+  );
   const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
   const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
   // The toolbar and the Edit ribbon can be hidden together, to give the page more room.
@@ -1028,6 +1098,10 @@ function LoadedViewer({
             onRemove={removeAnnotation}
             onErase={eraseInk}
             onOpen={(item) => item.kind === "equation" && setEquation(item)}
+            onReadPicture={(id) => {
+              setSelectedIds((current) => current.filter((other) => other !== id));
+              void writePictureIn(doc.id, id);
+            }}
             registerViewport={registerViewport}
             styleChange={styleChange}
             onEditingStyle={setEditingStyle}
@@ -1165,6 +1239,8 @@ function LoadedViewer({
           onRotate={rotate}
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((value) => !value)}
+          readingAll={readsAll}
+          onReadAll={() => void readAll()}
           pageStep={columns}
           onHide={mode === "view" ? toggleBars : undefined}
         />

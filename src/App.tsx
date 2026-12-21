@@ -27,6 +27,9 @@ import { usePreferencesStore } from "./store/preferencesStore";
 import { useUpdateStore } from "./store/updateStore";
 import { useWorkStore } from "./store/workStore";
 
+/** How long the note "PDF Studio was updated" stays. */
+const UPDATED_NOTICE_MS = 12_000;
+
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { dark, toggleTheme } = useTheme();
@@ -68,6 +71,13 @@ export default function App() {
   useEffect(() => {
     if (lastVersion === null) rememberVersion();
   }, [lastVersion, rememberVersion]);
+  // The note about the update goes away by itself after a while, unless the pointer is on it.
+  const [noticeHeld, setNoticeHeld] = useState(false);
+  useEffect(() => {
+    if (!justUpdated || noticeHeld) return;
+    const timer = window.setTimeout(rememberVersion, UPDATED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [justUpdated, noticeHeld, rememberVersion]);
 
   useEffect(() => {
     void useConverterStore.getState().refresh();
@@ -196,7 +206,14 @@ export default function App() {
       )}
 
       {justUpdated && (
-        <div className="notice" role="status">
+        <div
+          className="notice"
+          role="status"
+          onPointerEnter={() => setNoticeHeld(true)}
+          onPointerLeave={() => setNoticeHeld(false)}
+          onFocus={() => setNoticeHeld(true)}
+          onBlur={() => setNoticeHeld(false)}
+        >
           <span>PDF Studio was updated to version {__APP_VERSION__}.</span>
           <button
             className="link-button"

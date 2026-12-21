@@ -1043,6 +1043,29 @@ footer {
   transform: scale(1.1);
 }
 
+.ann-read-text {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--iris);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.3);
+  cursor: pointer;
+}
+
+.ann-read-text:hover {
+  filter: brightness(1.1);
+}
+
 .page-reading {
   position: absolute;
   top: 12px;

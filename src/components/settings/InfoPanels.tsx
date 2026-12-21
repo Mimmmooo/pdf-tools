@@ -7,7 +7,8 @@ import type { LinkName } from "../../lib/links";
 import Logo from "../Logo";
 import ReleaseList from "./ReleaseList";
 
-const RELEASES = releasesFor(parseChangelog(changelog), currentSystem());
+/** The two latest versions: what changed lately, without a long list. */
+const RELEASES = releasesFor(parseChangelog(changelog), currentSystem()).slice(0, 2);
 
 export function WhatsNewPanel() {
   return <ReleaseList releases={RELEASES} />;
@@ -75,10 +76,7 @@ export function ShortcutsPanel() {
 
 /** Other projects of the two authors that people can try. */
 const OTHER_APPS: Array<{ link: LinkName; name: string; hint: string }> = [
-  { link: "section-planner", name: "Section Planner", hint: "Class routines for UIU students" },
-  { link: "fee-calculator", name: "UIU Installment Calculator", hint: "Fees and their deadlines" },
-  { link: "study-rag", name: "StudyRAG", hint: "Ask questions about your notes" },
-  { link: "travel-partner", name: "Travel Partner", hint: "Share a ride in Dhaka" },
+  { link: "trimistra", name: "Trimistra", hint: "Plan your UIU trimester: exams, routines, fees" },
   { link: "download-manager", name: "Download Manager", hint: "For Ubuntu, early preview" },
   { link: "earbud-manager", name: "Earbud Manager", hint: "CMF Buds on Ubuntu" },
 ];
@@ -117,11 +115,11 @@ export function AboutPanel() {
       <div className="about-card">
         <Mail size={18} />
         <span className="setting-text">
-          <strong>Have a suggestion?</strong>
+          <strong>A suggestion or a problem?</strong>
           <span className="about-email">{SUGGESTION_EMAIL}</span>
         </span>
         <button className="secondary-button" onClick={() => openLink("suggestion")}>
-          Send an email
+          Suggest / Report
         </button>
       </div>
       <p className="about-apps">

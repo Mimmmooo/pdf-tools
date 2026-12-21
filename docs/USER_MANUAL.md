@@ -94,7 +94,7 @@ Select a word or a phrase in a PDF and click the book button that appears above 
 
 You can select, copy and search the text inside pictures: scans, photos, screenshots and posters. PDF Studio reads the pictures of a page when you open it, in Bangla and English, on your computer. This takes a second or two; a small note shows while it is busy. Then drag over the words as usual, or look them up in the dictionary. You can start and end the drag beside the words too: the nearest text is taken. To change the words, choose **Edit existing text** in Edit mode.
 
-Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. When you export the PDF, this text is written into it, invisibly over the pictures, so it can be selected and searched in every PDF program too. Pages you have opened before are ready at once; for a long scan you have not read yet, a note shows how far it is. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
+Check important words: a letter may have been read wrong, above all in small or blurred pictures. Handwriting and text that runs sideways inside a picture are not read. To read the pictures of every page at once, click the **Read the text in every picture** button next to **Search** at the top; click it again to stop. To read one picture again now, select it with **Select and move** in Edit mode and click **Read text** under it. When you export the PDF, this text is written into it, invisibly over the pictures, so it can be selected and searched in every PDF program too. Pages you have opened before are ready at once; for a long scan you have not read yet, a note shows how far it is. To turn this off, go to **?** → **Preferences** → **Text in pictures**.
 
 ---
 
@@ -108,7 +108,7 @@ Click **Edit** in the toolbar. A second row of tools appears. A hint on the righ
 
 Everything you can add to a page is under the **Insert** button at the left end of the tools. While one of these tools is in use, the button shows its name.
 
-- **Picture**: a JPG, PNG, WebP, GIF or BMP file.
+- **Picture**: a JPG, PNG, WebP, GIF or BMP file. When you have put it in place and click elsewhere, it becomes part of the page and its text is read, so you can select, copy, search, edit and move that text like the rest of the page. To have it read at once, click **Read text** under the selected picture.
 - **Equation**: pick structures (fractions, roots, sums, integrals, matrices and more) and signs, or type LaTeX such as `\frac{a}{b}`. The preview shows the result as you type. Press Enter to insert it, and double-click it later to change it.
 - **Text box**: click where the text should start, then type. Press Ctrl/⌘ + Enter or click elsewhere to finish.
 - **Sticky note**: click to place a note and type your comment. Click **✓** or anywhere else to close it. Click a note's icon to open it again.

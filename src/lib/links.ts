@@ -6,11 +6,9 @@ export const LINKS = {
   repository: "https://github.com/Mimmmooo/pdf-tools",
   mim: "https://github.com/Mimmmooo",
   ayon: "https://github.com/hasiiib",
-  suggestion: "mailto:hasiibur.rahmaan@gmail.com?subject=PDF%20Studio%20suggestion",
-  "section-planner": "https://section-planner.pages.dev/",
-  "fee-calculator": "https://uiu-fee.pages.dev",
-  "study-rag": "https://github.com/Mimmmooo/StudyRAG",
-  "travel-partner": "https://github.com/hasiiib/Travel-Partner",
+  suggestion:
+    "mailto:hasiibur.rahmaan@gmail.com?subject=PDF%20Studio%3A%20suggestion%20or%20problem",
+  trimistra: "https://trimistra.pages.dev",
   "download-manager": "https://github.com/hasiiib/download-manager",
   "earbud-manager": "https://github.com/Mimmmooo/earbud-manager",
 } as const;
