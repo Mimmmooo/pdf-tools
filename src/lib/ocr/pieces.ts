@@ -15,11 +15,16 @@ const INK = 150;
 /** A gap of this many letter heights starts another piece; typewriter letters stand far apart. */
 const WIDE_GAP = 1.5;
 
-const heightOf = ({ y0, y1 }: Piece) => y1 - y0;
-const widthOf = ({ x0, x1 }: Piece) => x1 - x0;
+export const heightOf = ({ y0, y1 }: Piece) => y1 - y0;
+export const widthOf = ({ x0, x1 }: Piece) => x1 - x0;
 
-/** Every connected spot of ink with the number of its pixels. */
-function spotsOf({ data, width, height }: Pixels): Array<Piece & { ink: number }> {
+/** A connected spot of ink with the number of its pixels. */
+export interface Spot extends Piece {
+  ink: number;
+}
+
+/** Every connected spot of ink. */
+export function spotsOf({ data, width, height }: Pixels): Spot[] {
   const label = new Int32Array(width * height);
   const parent = [0];
   const rootOf = (id: number) => {
@@ -47,7 +52,7 @@ function spotsOf({ data, width, height }: Pixels): Array<Piece & { ink: number }
       label[at] = id;
     }
   }
-  const spots = new Map<number, Piece & { ink: number }>();
+  const spots = new Map<number, Spot>();
   for (let at = 0; at < label.length; at += 1) {
     if (label[at] === 0) continue;
     const id = rootOf(label[at]);
@@ -63,6 +68,11 @@ function spotsOf({ data, width, height }: Pixels): Array<Piece & { ink: number }
   }
   return [...spots.values()];
 }
+
+/** Letters taller than this, in pixels, are only looked for after all others. */
+const TALL = 160;
+/** More large spots than this are a drawing or a photo, not a heading. */
+const MOST_LARGE = 60;
 
 /** Whether an upright line stands between two places: the side of a table cell. */
 function hasRule(pixels: Pixels, x0: number, x1: number, y0: number, y1: number) {
@@ -83,13 +93,16 @@ function hasRule(pixels: Pixels, x0: number, x1: number, y0: number, y1: number)
  * Pieces of text: letters side by side, without the lines of tables, the bars of charts and
  * pictures around them. A wide gap starts another piece.
  */
-export function piecesOf(pixels: Pixels): Piece[] {
-  const spots = spotsOf(pixels).filter((spot) => spot.ink >= 4);
+export function piecesOf(pixels: Pixels, all: Spot[] = spotsOf(pixels), tallest = TALL): Piece[] {
+  const spots = all.filter((spot) => spot.ink >= 4);
   const heights = spots
-    .filter((spot) => heightOf(spot) >= 10 && heightOf(spot) <= 160 && widthOf(spot) < 240)
+    .filter(
+      (spot) => heightOf(spot) >= 10 && heightOf(spot) <= tallest && widthOf(spot) < tallest * 1.5,
+    )
     .map(heightOf)
     .sort((a, b) => a - b);
-  if (heights.length === 0) return [];
+  // Nothing but very large letters: a banner, a watermark.
+  if (heights.length === 0) return tallest === TALL ? piecesOf(pixels, all, 700) : [];
   const usual = heights[heights.length >> 1];
   const letters = spots.filter((spot) => {
     const [high, wide] = [heightOf(spot), widthOf(spot)];
@@ -148,7 +161,16 @@ export function piecesOf(pixels: Pixels): Piece[] {
     home.y0 = Math.min(home.y0, mark.y0);
     home.y1 = Math.max(home.y1, mark.y1);
   }
-  return withSmallOnes(pieces).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  // The large letters of a heading are too different from the rest to be found along with it.
+  const large = spots.filter((spot) => {
+    const filled = spot.ink / (heightOf(spot) * widthOf(spot));
+    return heightOf(spot) > usual * 5 && heightOf(spot) < 700 && filled > 0.15 && filled < 0.9;
+  });
+  const headings =
+    tallest === TALL && large.length > 1 && large.length <= MOST_LARGE
+      ? piecesOf(pixels, large, 700)
+      : [];
+  return [...withSmallOnes(pieces), ...headings].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
 }
 
 /** Pieces with the commas and quotes beside them, which are too low or too high for their row. */

@@ -3,12 +3,12 @@ import simdCore from "tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url";
 import plainCore from "tesseract.js-core/tesseract-core-lstm.wasm.js?url";
 import workerPath from "tesseract.js/dist/worker.min.js?url";
 import type { Box } from "../annotations";
-import { leanAgain } from "./deskew";
+import { turnLines } from "./frames";
 import { readLatin } from "./latin";
 import { keepReading, keptReading } from "./kept";
 import { greyPicture } from "./pictureFile";
-import { pictureKey, prepare } from "./prepare";
-import type { Prepared } from "./prepare";
+import { cutOut, mostlySideways, pictureKey, prepare } from "./prepare";
+import type { Part, Picture, Prepared } from "./prepare";
 import type { PrepareAnswer, PrepareRequest } from "./prepareWorker";
 import { dictionary } from "../dictionary/entries";
 import { isKnownWord } from "../dictionary/lookup";
@@ -20,20 +20,29 @@ import type { PDFPageProxy } from "../pdfjs";
 import {
   banglaShare,
   disputedWords,
+  inReadingOrder,
+  hasSureBangla,
+  hasWords,
   isSure,
   linesFromBlocks,
   mergeReadings,
   mostlyDrawnText,
+  pageConfidence,
   tidyLines,
   withoutNoise,
   withoutStrayBangla,
   worthLookingCloser,
 } from "./ocrLines";
-import type { OcrLine, PageDrawing } from "./ocrLines";
+import type { OcrLine, PageDrawing, RecognizedBlock } from "./ocrLines";
 import { onPage, sheetOf, standSideBySide } from "./pieces";
 import type { Piece } from "./pieces";
+import { slantedText, stackedWord, turnsOf } from "./turnedText";
+import type { SheetReader, TurnedPiece } from "./turnedText";
+import type { Slanted } from "./slants";
+import { isInside, turnBack } from "./turns";
+import type { Turn } from "./turns";
 import { correctSpelling } from "./spelling";
-import { withLatinFixes } from "./latinFixes";
+import { withLatinFixes, withListsInOrder } from "./latinFixes";
 
 /**
  * Reading pages whose letters are only shapes: scans, and PDFs from design programs that turned
@@ -268,7 +277,7 @@ async function keyOf({ data, width, height }: ImageData): Promise<string> {
 }
 
 /** A rendered page made ready to be read, away from the page when possible. */
-async function preparePicture({ data, width, height }: ImageData, key: string): Promise<Prepared> {
+async function preparePicture({ data, width, height }: Picture, key: string): Promise<Prepared> {
   const answer = await askPreparer({
     picture: { data: new Uint8ClampedArray(data), width, height },
     key,
@@ -277,23 +286,277 @@ async function preparePicture({ data, width, height }: ImageData, key: string): 
   return prepare({ data: new Uint8ClampedArray(data), width, height }, key);
 }
 
-/** Every reading a picture needs, put together. */
-async function readWell(
+/** Part of a picture made ready to be read, away from the page when possible. */
+async function preparePart({ data, width, height }: Picture, part: Part): Promise<Prepared> {
+  const answer = await askPreparer({
+    picture: { data: new Uint8ClampedArray(data), width, height },
+    part,
+  });
+  if (answer && "prepared" in answer) return answer.prepared;
+  return cutOut({ data, width, height }, part);
+}
+
+async function blocksOf(
   engine: Engine,
-  { pixels, pieces, file: page }: Prepared,
+  picture: Uint8Array,
+  languages: Languages,
+  layout: Layout,
+): Promise<RecognizedBlock[]> {
+  const recognizer = await speak(engine, languages, layout);
+  const { data } = await recognizer.recognize(
+    // The engine also takes the bytes of a picture file, which its types leave out.
+    picture as unknown as ImageLike,
+    {},
+    { blocks: true, text: false },
+  );
+  return data.blocks ?? [];
+}
+
+const sheetReader =
+  (engine: Engine): SheetReader =>
+  (sheet) =>
+    blocksOf(engine, greyPicture(sheet), "Bengali", "list");
+
+/** Lines this sure run the way they were read. */
+const RIGHT_WAY = 88;
+
+/** Whether lines make so little sense that they may be upside down. */
+const isDoubtful = (lines: OcrLine[]) => lines.length === 0 || pageConfidence(lines) < 75;
+
+/** Text at a slant, where it stands on the page, with the letters that were read. */
+async function readSlanted(
+  engine: Engine,
+  rows: Slanted[],
+  scale: number,
+  height: number,
+  readSheet: SheetReader,
+  /** Whether level text counts too, as in a watermark. */
+  anyWay = false,
+): Promise<{ lines: OcrLine[]; spots: Piece[] }> {
+  const lines: OcrLine[] = [];
+  const spots: Piece[] = [];
+  for (const { row, upsideDown } of await slantedText(rows, readSheet, anyWay)) {
+    const { picture, degrees, x, y } = row;
+    const all = [{ x0: 0, y0: 0, x1: picture.width, y1: picture.height }];
+    const turn = upsideDown ? 180 : undefined;
+    const part = await preparePart(picture, { places: all, keep: true, turn });
+    const middle = { x: picture.width / scale / 2, y: picture.height / scale / 2 };
+    const read = await readWell(engine, part, scale, picture.height / scale, false);
+    if (read.lines.length === 0) continue;
+    const place = { x: x / scale, y: height - y / scale };
+    lines.push(...turnLines(read.lines, degrees + (upsideDown ? 180 : 0), middle, place));
+    spots.push(...row.spots);
+  }
+  return { lines, spots };
+}
+
+/**
+ * Everything on a picture, whichever way it runs. Text that runs up, down or upside down is
+ * read on its own, turned level, and is not there when the rest is read: its letters would be
+ * taken for other ones.
+ */
+async function readAllWays(
+  engine: Engine,
+  prepared: Prepared,
   scale: number,
   height: number,
 ): Promise<RecognizedPage> {
-  const recognized = async (picture: Uint8Array, languages: Languages, layout: Layout) => {
-    const recognizer = await speak(engine, languages, layout);
-    const { data } = await recognizer.recognize(
-      // The engine also takes the bytes of a picture file, which its types leave out.
-      picture as unknown as ImageLike,
-      {},
-      { blocks: true, text: false },
-    );
-    return data.blocks ?? [];
+  if (prepared.behind) {
+    // A watermark is read first, and the page then without it.
+    const { rows, without } = prepared.behind;
+    const { lines } = await readSlanted(engine, rows, scale, height, sheetReader(engine), true);
+    if (lines.length > 0) {
+      const rest = await preparePicture(without, prepared.key);
+      const page = await readAllWays(engine, { ...rest, behind: undefined }, scale, height);
+      return { ...page, lines: [...page.lines, ...lines] };
+    }
+  }
+  if (prepared.signs.length > 0) {
+    const { signs } = prepared;
+    const part = await preparePart(prepared.pixels, { places: signs, keep: true });
+    const { lines } = await readWell(engine, part, scale, height, false);
+    if (hasWords(lines, SURE_ON_PHOTO)) {
+      const rest = await preparePart(prepared.pixels, { places: signs, keep: false });
+      const isLeft = (piece: Piece) => !signs.some((sign) => isInside(piece, sign));
+      const photo: Prepared = {
+        ...rest,
+        isGrainy: true,
+        sideways: prepared.sideways.filter(isLeft),
+        slanted: prepared.slanted.filter(({ spots }) => spots.every(isLeft)),
+      };
+      const page = await readAllWays(engine, photo, scale, height);
+      const middle = { x: prepared.pixels.width / scale / 2, y: height / 2 };
+      const level = prepared.lean === 0 ? lines : turnLines(lines, -prepared.lean, middle);
+      return { ...page, lines: [...level, ...page.lines] };
+    }
+  }
+  const page = await readLevelPage(engine, prepared, scale, height);
+  // The leaves and stones of a photo look like a letter here and there.
+  if (prepared.isGrainy) page.lines = page.lines.filter((line) => hasWords([line], SURE_ON_PHOTO));
+  if (prepared.lean === 0) return page;
+  // It was read level; the page itself leans, and goes down to the right when that is positive.
+  const middle = { x: prepared.pixels.width / scale / 2, y: height / 2 };
+  return { ...page, lines: turnLines(page.lines, -prepared.lean, middle) };
+}
+
+async function readLevelPage(
+  engine: Engine,
+  prepared: Prepared,
+  scale: number,
+  height: number,
+): Promise<RecognizedPage> {
+  const { pixels, sideways } = prepared;
+  const size = { width: pixels.width / scale, height };
+  const readSheet: SheetReader = (sheet) => blocksOf(engine, greyPicture(sheet), "Bengali", "list");
+  const readTurned = async (pieces: TurnedPiece[], whole: boolean) => {
+    const lines: OcrLine[] = [];
+    for (const turn of new Set(pieces.map((entry) => entry.turn))) {
+      const places = pieces.filter((entry) => entry.turn === turn).map(({ piece }) => piece);
+      const all = [{ x0: 0, y0: 0, x1: pixels.width, y1: pixels.height }];
+      const part = await preparePart(pixels, { places: whole ? all : places, keep: true, turn });
+      const tall = (turn === 180 ? pixels.height : pixels.width) / scale;
+      const read = await readWell(engine, part, scale, tall, whole);
+      lines.push(...turnBack(read.lines, turn, size));
+    }
+    return lines;
   };
+
+  const { lines: aslant, spots: cut } = await readSlanted(
+    engine,
+    prepared.slanted,
+    scale,
+    height,
+    readSheet,
+  );
+  // Words with their letters one below the other, on signs.
+  const stacked: OcrLine[] = [];
+  const taken: Piece[] = [];
+  for (const piece of sideways.slice(0, MOST_STACKED)) {
+    const word = await stackedWord(pixels, piece, (text) => isKnownWord(dictionary, text)).catch(
+      () => null,
+    );
+    if (!word) continue;
+    taken.push(piece);
+    stacked.push(stackedLine(word, piece, scale, height));
+  }
+  const others = sideways.filter(
+    (piece) => !taken.includes(piece) && !cut.some((spot) => isInside(spot, piece)),
+  );
+  const running = (await turnsOf(pixels, others, [90, 270], readSheet)).filter(isTurned);
+  const ways = new Set(running.map(({ turn }) => turn));
+  const places = running.map(({ piece }) => piece);
+  if (
+    ways.size === 1 &&
+    taken.length + cut.length === 0 &&
+    mostlySideways(prepared.pieces, places)
+  ) {
+    return { lines: await readTurned(running, true), pictures: [] };
+  }
+  taken.push(...places, ...cut);
+  // A page scanned upside down is told by its longest lines, before it is read in vain.
+  const longest = prepared.pieces
+    .filter((piece) => !taken.some((place) => isInside(piece, place)))
+    .sort((one, two) => two.x1 - two.x0 - (one.x1 - one.x0))
+    .slice(0, FIRST_LOOK);
+  if (longest.length === FIRST_LOOK) {
+    const first = (await turnsOf(pixels, longest, [null, 180])).filter(isTurned);
+    if (first.length === FIRST_LOOK) {
+      const part = await preparePart(pixels, { places: taken, keep: false, turn: 180 });
+      const { lines } = await readWell(engine, part, scale, pixels.height / scale);
+      const others = [...stacked, ...aslant, ...(await readTurned(running, false))];
+      return { lines: [...turnBack(lines, 180, size), ...others], pictures: [] };
+    }
+  }
+  const level =
+    taken.length > 0 ? await preparePart(pixels, { places: taken, keep: false }) : prepared;
+  const result = await readWell(engine, level, scale, height);
+
+  // What made little sense may be upside down.
+  const onPixels = ({ box: [x1, y1, x2, y2] }: OcrLine): Piece => ({
+    x0: x1 * scale,
+    y0: (height - y2) * scale,
+    x1: x2 * scale,
+    y1: (height - y1) * scale,
+  });
+  const sure = result.lines.filter((line) => line.confidence >= RIGHT_WAY).map(onPixels);
+  const doubtful = level.pieces.filter(
+    (piece) =>
+      piece.x1 - piece.x0 > (piece.y1 - piece.y0) * 2 &&
+      !sure.some((line) => isInside(line, piece) || isInside(piece, line)),
+  );
+  const flipped = (
+    await turnsOf(
+      pixels,
+      doubtful,
+      [null, 180],
+      isDoubtful(result.lines) && doubtful.length > 1 ? readSheet : undefined,
+    )
+  ).filter(isTurned);
+  if (flipped.length > 0) {
+    const places = flipped.map(({ piece }) => piece);
+    // Nothing reads well as it stands, and most of it does upside down.
+    const lettersOf = (lines: OcrLine[]) => lines.reduce((sum, { text }) => sum + text.length, 0);
+    const read = result.lines.filter((line) => line.confidence >= RIGHT_WAY);
+    const isWhole =
+      lettersOf(read) * 6 < lettersOf(result.lines) + 1 &&
+      flipped.length * 2 >= level.pieces.length;
+    if (isWhole || mostlySideways(level.pieces, places)) {
+      result.lines = await readTurned(flipped, true);
+    } else {
+      const rest = await preparePart(level.pixels, { places, keep: false });
+      result.lines = (await readWell(engine, rest, scale, height)).lines;
+      result.lines.push(...(await readTurned(flipped, false)));
+    }
+  }
+  result.lines.push(...stacked, ...aslant, ...(await readTurned(running, false)));
+  return result;
+}
+
+const isTurned = (entry: { piece: Piece; turn: Turn | null }): entry is TurnedPiece =>
+  entry.turn !== null;
+
+/** Lines that tell whether a page is upside down. */
+const FIRST_LOOK = 3;
+/** Columns of letters looked at on one picture. */
+const MOST_STACKED = 20;
+
+function stackedLine(
+  { text, confidence, size }: { text: string; confidence: number; size: number },
+  { x0, y0, x1, y1 }: Piece,
+  scale: number,
+  height: number,
+): OcrLine {
+  const box: Box = [x0 / scale, height - y1 / scale, x1 / scale, height - y0 / scale];
+  return {
+    text,
+    x: box[0],
+    baseline: box[1],
+    width: box[2] - box[0],
+    size: Math.max(4, size / scale),
+    box,
+    confidence,
+    words: [{ text, box, confidence }],
+    stacked: true,
+  };
+}
+
+/** A word on a photo, such as a sign, is at least this sure at first sight. */
+const SURE_ON_PHOTO = 75;
+
+/** Whether a picture has only a few pieces of text. */
+const inFew = ({ length }: Piece[]) => length > 0 && length <= 20;
+
+/** Every reading a picture of level text needs, put together. */
+async function readWell(
+  engine: Engine,
+  { pixels, pieces, isGrainy, file: page }: Prepared,
+  scale: number,
+  height: number,
+  /** Whether it is a page, and not some words on one that may be in another language. */
+  isPage = true,
+): Promise<RecognizedPage> {
+  const recognized = (picture: Uint8Array, languages: Languages, layout: Layout) =>
+    blocksOf(engine, picture, languages, layout);
   const read = async (languages: Languages, layout: Layout = "page") =>
     linesFromBlocks(await recognized(page, languages, layout), scale, height);
   /** The same text once more, every piece of it on a line of its own. */
@@ -309,10 +572,17 @@ async function readWell(
       : undefined;
   // Other pages are read at the same time and may change `usual` in between.
   let result = await read(usual);
+  if (isGrainy && !hasWords(result.lines, SURE_ON_PHOTO)) {
+    // A photo without text: more readings of its grain take long and find nothing.
+    const latin = await (early ?? (pieces.length > 0 ? readLatin(pixels, pieces) : undefined));
+    result.lines = latin ? linesFromBlocks(latin, scale, height).lines : [];
+    if (!hasWords(result.lines, SURE_ON_PHOTO)) return { ...result, lines: [] };
+    result = await read(usual);
+  }
   const both = engine.languages === "ben+eng" ? result : undefined;
   let isBangla = banglaShare(result.lines) >= 0.02;
   let inPieces: OcrLine[] | undefined;
-  if (isBangla && pieces.length > 0 && banglaShare(withoutStrayBangla(result.lines)) < 0.02) {
+  if (isBangla && pieces.length > 0 && !hasSureBangla(result.lines)) {
     // No Bangla word is sure: blurred English is taken for Bangla too.
     inPieces = (await readPieces(pieces)).lines;
     isBangla = !isSure(inPieces);
@@ -348,6 +618,20 @@ async function readWell(
   if (!isBangla || banglaShare(result.lines) < 0.02) {
     result.lines = withoutStrayBangla(result.lines);
   }
+  if (!isGrainy && inFew(pieces) && !hasWords(result.lines, SURE_ON_PHOTO)) {
+    // A few words on a large empty picture are missed, but not on a sheet of their own.
+    const { picture, rows } = sheetOf(pixels, pieces);
+    const sheet = greyPicture(picture);
+    const readSheet = async (languages: Languages) => {
+      const blocks = await recognized(sheet, languages, "list");
+      return linesFromBlocks(onPage(blocks, rows), scale, height).lines;
+    };
+    const lines = await readSheet("Bengali");
+    if (hasSureBangla(lines)) {
+      result.lines = await merge(lines, await readSheet("ben"));
+      isBangla = true;
+    }
+  }
   if (result.lines.length === 0 || worthLookingCloser(result.lines)) {
     // Where there are Latin words, the English data is needed; without it this is quicker.
     const latin = result.lines.some((line) => /[A-Za-z]{2}/.test(line.text));
@@ -358,9 +642,12 @@ async function readWell(
     result.lines = await merge(result.lines, scattered.lines);
   }
   // Pages of one document are mostly in one language.
-  if (result.lines.length > 0) usual = banglaShare(result.lines) > 0.6 ? "Bengali" : "ben+eng";
+  if (isPage && result.lines.length > 0)
+    usual = banglaShare(result.lines) > 0.6 ? "Bengali" : "ben+eng";
   result.lines = await correctSpelling(result.lines, (word) => isKnownWord(dictionary, word));
-  result.lines = withoutNoise(tidyLines(withLatinFixes(result.lines)));
+  result.lines = inReadingOrder(
+    withoutNoise(withListsInOrder(tidyLines(withLatinFixes(result.lines)))),
+  );
   return result;
 }
 
@@ -407,8 +694,7 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
     else {
       result = await withEngine(async (engine) => {
         const prepared = await preparePicture(pixels, key);
-        const read = await readWell(engine, prepared, scale, height);
-        read.lines = leanAgain(read.lines, prepared.lean, canvas.width / scale, height);
+        const read = await readAllWays(engine, prepared, scale, height);
         return read;
       });
       for (const line of result.lines) {
@@ -445,6 +731,9 @@ const moved = ({ lines, pictures }: RecognizedPage, x: number, y: number): Recog
     x: line.x + x,
     baseline: line.baseline + y,
     box: movedBox(line.box, x, y),
+    ...(line.frame && {
+      frame: { ...line.frame, x: line.frame.x + x, y: line.frame.y + y },
+    }),
     words: line.words.map((word) => ({ ...word, box: movedBox(word.box, x, y) })),
   })),
   pictures: pictures.map((box) => movedBox(box, x, y)),

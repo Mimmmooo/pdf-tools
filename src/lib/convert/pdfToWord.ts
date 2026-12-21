@@ -4,6 +4,7 @@ import { ActualTextReader } from "./actualText";
 import { measureInk } from "../measureText";
 import { needsRecognition, recognizePage } from "../ocr/ocr";
 import { withFittedSizes } from "../ocr/ocrLines";
+import { levelled } from "../ocr/turns";
 import { READ_TEXT_FONT } from "../pdf/blankFont";
 import { BENGALI } from "../scripts";
 import { ensureWebFontsFor } from "../systemFonts";
@@ -287,8 +288,11 @@ interface FontInfo {
 
 /** Text read from the page's picture, for pages whose letters are only shapes. */
 async function recognizedContent(page: PDFPageProxy): Promise<PageContent> {
-  const { width, height } = page.getViewport({ scale: 1 });
-  const { lines, pictures } = await recognizePage(page);
+  const view = page.getViewport({ scale: 1 });
+  const { lines: all, pictures } = await recognizePage(page);
+  // A page scanned sideways is written level; labels that run another way stay pictures.
+  const { angle, lines, others, size } = levelled(all, view);
+  const { width, height } = size;
   await Promise.all([
     ensureWebFontsFor("ক", { font: "serif" }),
     ensureWebFontsFor("a", { font: "serif" }),
@@ -307,7 +311,7 @@ async function recognizedContent(page: PDFPageProxy): Promise<PageContent> {
       color: line.color && !isNearBlack(line.color) ? line.color : "#000000",
     }),
   );
-  const boxes = pictures
+  const boxes = [...pictures, ...(angle === 0 ? others.map(({ box }) => box) : [])]
     .map(([x1, y1, x2, y2]) => ({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }))
     .filter((box) => box.width * box.height < width * height * 0.85 || pieces.length === 0);
   return { width, height, pieces, images: await cropImages(page, boxes) };

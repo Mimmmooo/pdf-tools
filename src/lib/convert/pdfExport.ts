@@ -8,6 +8,8 @@ import { encodeBmp, encodeGif, encodeTiff, looksPhotographic } from "./imageEnco
 import { imageKind } from "./imagesToPdf";
 import type { PdfImage } from "./imagesToPdf";
 import { needsRecognition, recognizePage } from "../ocr/ocr";
+import type { OcrLine } from "../ocr/ocrLines";
+import { levelled } from "../ocr/turns";
 import { joinBanglaPieces, drawnText } from "./banglaPieces";
 import { multiply, readShapes, shownMatrix } from "./pageShapes";
 import type { Matrix } from "./pageShapes";
@@ -65,7 +67,19 @@ async function pageTextLines(
   if (await needsRecognition(page, text, [...fontNames])) {
     const { lines } = await recognizePage(page);
     if (lines.length > 0) {
-      return groupLines(lines.map(({ baseline, ...line }) => ({ ...line, y: baseline })));
+      const { lines: main, others } = levelled(lines, view);
+      const toPiece = ({ text, x, baseline, width, size }: OcrLine) => ({
+        text,
+        x,
+        y: baseline,
+        width,
+        size,
+      });
+      // What runs another way than the page does comes after it, each line on its own.
+      return [
+        ...groupLines(main.map(toPiece)),
+        ...others.flatMap((line) => groupLines([toPiece(line)])),
+      ];
     }
   }
   const { segments } = readShapes(operators.fnArray, operators.argsArray as unknown[][], base);
@@ -188,27 +202,37 @@ export async function renderPagesToImages(
   }
 }
 
-/**
- * JPEG or PNG bytes for pdf-lib. Other formats the system can display (WebP, GIF, BMP…) are
- * drawn on a canvas and re-encoded as PNG.
- */
-export async function toPdfImage(bytes: Uint8Array): Promise<PdfImage> {
-  const kind = imageKind(bytes);
-  if (kind !== "other") return { bytes, kind };
-  let bitmap: ImageBitmap;
-  try {
-    bitmap = await createImageBitmap(new Blob([bytes as BlobPart]));
-  } catch {
-    throw new Error("This image format is not supported.");
+/** Whether every pixel is solid; a JPEG cannot keep what shows through. */
+function isOpaque({ data }: ImageData): boolean {
+  for (let at = 3; at < data.length; at += 4) if (data[at] < 255) return false;
+  return true;
+}
+
+/** A drawn picture as a file: JPEG for photos, which would be very large as PNG. */
+async function pictureFile(canvas: HTMLCanvasElement): Promise<PdfImage> {
+  const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height);
+  if (pixels && isOpaque(pixels) && looksPhotographic(pixels)) {
+    return { bytes: await canvasToBytes(canvas, "image/jpeg", 0.95), kind: "jpg" };
   }
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Images cannot be converted on this system.");
-  context.drawImage(bitmap, 0, 0);
-  bitmap.close();
   return { bytes: await canvasToBytes(canvas, "image/png", 1), kind: "png" };
+}
+
+/**
+ * JPEG or PNG bytes for pdf-lib, one for each page of the file. Pictures of all other formats are
+ * drawn and written anew.
+ */
+export async function toPdfImages(bytes: Uint8Array, most = Infinity): Promise<PdfImage[]> {
+  const kind = imageKind(bytes);
+  if (kind !== "other") return [{ bytes, kind }];
+  const { openPicture } = await import("../pictures/openPicture");
+  const images: PdfImage[] = [];
+  for await (const canvas of openPicture(bytes)) {
+    images.push(await pictureFile(canvas));
+    // Gives the memory back at once, which some web views only do much later.
+    canvas.width = canvas.height = 0;
+    if (images.length >= most) break;
+  }
+  return images;
 }
 
 /**

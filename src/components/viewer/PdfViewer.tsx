@@ -75,7 +75,7 @@ import { usePreferencesStore } from "../../store/preferencesStore";
 import Thumbnail from "./Thumbnail";
 import ViewDock from "./ViewDock";
 import { isEncryptedPdf } from "../../lib/pdf/encryption";
-import { IMAGE_EXTENSIONS } from "../../lib/convert/formats";
+import { IMAGE_EXTENSIONS, PICTURE_FILES } from "../../lib/convert/formats";
 import { pictureSize, readPicture } from "../../lib/insertPicture";
 import { logError } from "../../lib/log";
 import type { Equation } from "../../lib/math/equation";
@@ -1282,7 +1282,7 @@ function LoadedViewer({
             ref={pictureInput}
             type="file"
             hidden
-            accept="image/*"
+            accept={PICTURE_FILES}
             onChange={(event) => {
               const [file] = Array.from(event.target.files ?? []);
               event.target.value = "";

@@ -59,7 +59,12 @@ async fn write_file(request: Request<'_>) -> Result<(), String> {
 }
 
 /// Image types that "Images to PDF" accepts.
-const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "jpe", "jfif", "png", "apng", "webp", "gif", "bmp", "dib", "tif", "tiff",
+    "heic", "heif", "hif", "avif", "jxl", "jp2", "j2k", "jpf", "jpx", "j2c", "jpc", "svg", "svgz",
+    "ico", "cur", "psd", "psb", "tga", "pbm", "pgm", "ppm", "pnm", "pam", "qoi", "pcx", "dng",
+    "cr2", "cr3", "nef", "nrw", "arw", "sr2", "orf", "rw2", "raf", "pef", "srw",
+];
 
 fn is_image(path: &Path) -> bool {
     path.extension()

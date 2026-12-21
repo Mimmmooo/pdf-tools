@@ -7,7 +7,8 @@ import { READ_TEXT_FONT } from "../pdf/blankFont";
 import type { PlacedWord } from "../pdf/pdfTextLayer";
 import type { SearchTextItem } from "../textSearch";
 import { OCR_PAGES_AT_ONCE, needsRecognition, recognizeArea, recognizePage } from "./ocr";
-import { LEGACY_BANGLA_FONT, continuesRow } from "./ocrLines";
+import { frameOf, goesOnAt, pointOn, roundAngle } from "./frames";
+import { LEGACY_BANGLA_FONT } from "./ocrLines";
 import type { OcrLine } from "./ocrLines";
 
 /**
@@ -113,7 +114,7 @@ function hiddenLetters(fnArray: number[], argsArray: unknown[][]): number {
 export function withoutRealText(lines: OcrLine[], real: Box[]): OcrLine[] {
   if (real.length === 0) return lines;
   return lines.flatMap((line) => {
-    const words = line.words.filter(({ box }) => {
+    const isOwn = ({ box }: { box: Box }) => {
       const covered = real.reduce(
         (sum, other) =>
           sum +
@@ -126,11 +127,24 @@ export function withoutRealText(lines: OcrLine[], real: Box[]): OcrLine[] {
         0,
       );
       return covered < areaOf(box) * 0.35;
-    });
+    };
+    const words = line.words.filter(isOwn);
     if (words.length === 0) return [];
     return words.length === line.words.length
       ? [line]
-      : [{ ...line, words, text: words.map((word) => word.text).join(" ") }];
+      : [
+          {
+            ...line,
+            words,
+            text: words.map((word) => word.text).join(" "),
+            ...(line.frame && {
+              frame: {
+                ...line.frame,
+                spans: line.frame.spans.filter((_, at) => isOwn(line.words[at])),
+              },
+            }),
+          },
+        ];
   });
 }
 
@@ -264,30 +278,30 @@ export async function readPictureText(
 /** The words of recognised lines in the page's own units, for writing them into the PDF. */
 export function placeWords(page: PDFPageProxy, lines: OcrLine[]): PlacedWord[] {
   const view = page.getViewport({ scale: 1 });
-  return lines.flatMap((line, row) =>
-    line.words.map((word, index) => {
-      const [x, y] = view.convertToPdfPoint(
-        word.box[0],
-        // The foot of the letters of the blank font is a fifth above the bottom of its line.
-        view.height - (line.box[1] + (line.box[3] - line.box[1]) * 0.2),
-      ) as [number, number];
-      const size = line.box[3] - line.box[1];
-      const beside = continuesRow(line, lines[row + 1]) ? lines[row + 1].box[0] : undefined;
-      const next = line.words[index + 1]?.box[0] ?? beside;
+  return lines.flatMap((line, row) => {
+    const frame = frameOf(line);
+    const { size } = frame;
+    const beside = goesOnAt(line, lines[row + 1]);
+    return line.words.map((word, index) => {
+      const [from, to] = frame.spans[index];
+      // The foot of the letters of the blank font is a fifth above the bottom of its line.
+      const start = pointOn(frame, from, size * 0.2);
+      const [x, y] = view.convertToPdfPoint(start.x, view.height - start.y) as [number, number];
+      const next = frame.spans[index + 1]?.[0] ?? beside;
       // Words that touch still get a space between them.
-      const room = next === undefined ? Infinity : next - word.box[0];
-      const width = Math.min(word.box[2] - word.box[0], Math.max(room - size * 0.12, room * 0.8));
+      const room = next === undefined ? Infinity : next - from;
+      const width = Math.min(to - from, Math.max(room - size * 0.12, room * 0.8));
       return {
         text: word.text,
         x,
         y,
         width,
         size,
-        angle: page.rotate % 360,
+        angle: roundAngle(page.rotate + frame.angle),
         ...(next !== undefined && { gap: Math.max(0.01, room - width) }),
       };
-    }),
-  );
+    });
+  });
 }
 
 /** The words of recognised lines as text items for the search (see `buildPageIndex`). */

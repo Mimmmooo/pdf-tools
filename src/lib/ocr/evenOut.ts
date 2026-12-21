@@ -122,9 +122,12 @@ function gainsOf(ink: Float32Array, width: number, height: number) {
  * The picture as dark letters on plain white, whatever it had behind them: what differs from the
  * colour around it counts as ink, so shadows and gradients go away, and light letters on a dark
  * ground read as well as dark ones. Changes the pixels in place. Tells whether the background
- * was uneven.
+ * was uneven, and which places of one colour it had.
  */
-export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
+export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): {
+  isUneven: boolean;
+  panels: Panels;
+} {
   const { data, width, height } = pixels;
   const panels = panelsOf(pixels);
   const background = backgroundOf(pixels, panels);
@@ -183,5 +186,5 @@ export function evenOut(pixels: Pixels & { data: Uint8ClampedArray }): boolean {
       data[at] = data[at + 1] = data[at + 2] = 255 - Math.min(1, ink * 1.25) * 255;
     }
   }
-  return isUneven(background);
+  return { isUneven: isUneven(background), panels };
 }

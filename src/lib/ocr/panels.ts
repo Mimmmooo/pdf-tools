@@ -1,4 +1,5 @@
 import type { Pixels } from "../pageColors";
+import type { Piece } from "./pieces";
 
 /** Pixels taken together when looking for panels. */
 const STEP = 2;
@@ -21,6 +22,8 @@ export interface Panels {
   /** For every `STEP` pixels the number of its panel, or -1. */
   of: Int32Array;
   colors: PanelColor[];
+  /** The box around each panel, in pixels. */
+  boxes: Piece[];
 }
 
 export const panelAt = ({ columns, rows, of }: Panels, x: number, y: number) =>
@@ -205,38 +208,77 @@ function regionOf(
   return region;
 }
 
+/** Every place of a picture is looked at so many times at most, for one surface after the other. */
+const MOST_LOOKS = 24;
+
+/** Letters cut off at the picture's side are at most this large, in cells, and leave room open. */
+const CUT_OFF = { side: 110, filled: 0.6 };
+
 /**
  * The cells a region goes around: letters on a button. Places open to its side, such as round
- * corners, do not count.
+ * corners, do not count; letters that touch the side of the whole picture do.
  */
-function insideOf(region: Region, marks: Int32Array, mark: number, columns: number): number[] {
+function insideOf(
+  region: Region,
+  marks: Int32Array,
+  mark: number,
+  columns: number,
+  rows: number,
+): number[] {
   const { left, top, right, bottom } = region;
   const [wide, high] = [right - left + 1, bottom - top + 1];
   // What can be reached from the sides is outside.
   const outside = new Uint8Array(wide * high);
-  const found: number[] = [];
+  let found: number[] = [];
   const visit = (x: number, y: number) => {
     const at = y * wide + x;
     if (outside[at] || marks[(top + y) * columns + left + x] === mark) return;
     outside[at] = 1;
     found.push(at);
   };
-  for (let x = 0; x < wide; x += 1) {
-    visit(x, 0);
-    visit(x, high - 1);
+  const spread = () => {
+    for (let next = 0; next < found.length; next += 1) {
+      const [x, y] = [found[next] % wide, (found[next] / wide) | 0];
+      if (x > 0) visit(x - 1, y);
+      if (x < wide - 1) visit(x + 1, y);
+      if (y > 0) visit(x, y - 1);
+      if (y < high - 1) visit(x, y + 1);
+    }
+  };
+  const sides = [
+    { isCut: top === 0, length: wide, at: (along: number) => [along, 0] },
+    { isCut: bottom === rows - 1, length: wide, at: (along: number) => [along, high - 1] },
+    { isCut: left === 0, length: high, at: (along: number) => [0, along] },
+    { isCut: right === columns - 1, length: high, at: (along: number) => [wide - 1, along] },
+  ];
+  for (const { isCut, length, at } of sides) {
+    if (isCut) continue;
+    for (let along = 0; along < length; along += 1) visit(at(along)[0], at(along)[1]);
   }
-  for (let y = 0; y < high; y += 1) {
-    visit(0, y);
-    visit(wide - 1, y);
-  }
-  for (let next = 0; next < found.length; next += 1) {
-    const [x, y] = [found[next] % wide, (found[next] / wide) | 0];
-    if (x > 0) visit(x - 1, y);
-    if (x < wide - 1) visit(x + 1, y);
-    if (y > 0) visit(x, y - 1);
-    if (y < high - 1) visit(x, y + 1);
-  }
+  spread();
   const inside: number[] = [];
+  for (const { isCut, length, at } of sides) {
+    if (!isCut) continue;
+    for (let along = 0; along < length; along += 1) {
+      found = [];
+      visit(at(along)[0], at(along)[1]);
+      if (found.length === 0) continue;
+      spread();
+      const box = { left: wide, right: 0, top: high, bottom: 0 };
+      for (const cell of found) {
+        const [x, y] = [cell % wide, (cell / wide) | 0];
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x);
+        box.top = Math.min(box.top, y);
+        box.bottom = Math.max(box.bottom, y);
+      }
+      const isSmall = Math.min(box.right - box.left, box.bottom - box.top) < CUT_OFF.side;
+      if (!isSmall || found.length > areaOf(box) * CUT_OFF.filled) continue;
+      for (const cell of found) {
+        inside.push((top + ((cell / wide) | 0)) * columns + left + (cell % wide));
+      }
+    }
+  }
   for (let y = 0; y < high; y += 1) {
     for (let x = 0; x < wide; x += 1) {
       const at = (top + y) * columns + left + x;
@@ -273,14 +315,18 @@ export function panelsOf(pixels: Pixels): Panels {
   const { parent, large } = surfaces(pixels, columns, rows);
   const of = new Int32Array(columns * rows).fill(-1);
   const marks = new Int32Array(columns * rows);
-  const found: Array<{ cells: number[]; area: number; color: PanelColor }> = [];
+  const found: Array<{ cells: number[]; area: number; color: PanelColor; box: Piece }> = [];
   const taken = new Set<number>();
   large.sort((a, b) => areaOf(b) - areaOf(a));
+  let looked = 0;
   large.forEach((surface, index) => {
+    // In the grain of a photo every surface runs over most of the picture.
+    if (looked > marks.length * MOST_LOOKS) return;
     if (taken.has(surface.id) || surface.spread > surface.cells * 0.1) return;
     const mark = index + 1;
     const region = regionOf(pixels, surface, parent, columns, marks, mark);
-    const inside = insideOf(region, marks, mark, columns);
+    looked += region.cells.length + areaOf(region);
+    const inside = insideOf(region, marks, mark, columns, rows);
     const area = areaOf(region);
     // A word whose letters hang together, as in Bangla, leaves much of its box open.
     if (inside.length < 6 || (region.cells.length + inside.length) / area < SOLID) return;
@@ -290,12 +336,24 @@ export function panelsOf(pixels: Pixels): Panels {
       return;
     }
     for (const cell of region.cells) taken.add(parent[cell]);
-    found.push({ cells: region.cells.concat(inside), area, color: surface.color });
+    const box = {
+      x0: region.left * STEP,
+      y0: region.top * STEP,
+      x1: Math.min(pixels.width, (region.right + 1) * STEP),
+      y1: Math.min(pixels.height, (region.bottom + 1) * STEP),
+    };
+    found.push({ cells: region.cells.concat(inside), area, color: surface.color, box });
   });
   // Smaller ones lie on larger ones, also when a small part of the larger one was found last.
   found.sort((a, b) => b.area - a.area);
   found.forEach(({ cells }, number) => {
     for (const cell of cells) of[cell] = number;
   });
-  return { columns, rows, of, colors: found.map(({ color }) => color) };
+  return {
+    columns,
+    rows,
+    of,
+    colors: found.map(({ color }) => color),
+    boxes: found.map(({ box }) => box),
+  };
 }

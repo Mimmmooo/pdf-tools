@@ -1,9 +1,7 @@
-import type { Box } from "../annotations";
 import type { Pixels } from "../pageColors";
-import type { OcrLine } from "./ocrLines";
 
 /** Scans and photos lean a little; more than this is meant to be so. */
-const MOST_DEGREES = 8;
+const MOST_DEGREES = 20;
 /** Leaning less than this does no harm. */
 const LEAST_DEGREES = 0.3;
 /** Width and height of the small copy the angle is measured on. */
@@ -64,40 +62,4 @@ export function leanOf(pixels: Pixels): number {
   const angle = best(around(rough, 0.4, 0.1));
   if (Math.abs(angle) < LEAST_DEGREES || sharpness(angle) < sharpness(0) * 1.1) return 0;
   return angle;
-}
-
-/**
- * Lines read from a picture that was turned by `-degrees` around its middle, back in their places
- * on the leaning picture. Sizes are in points, from the bottom left.
- */
-export function leanAgain(
-  lines: OcrLine[],
-  degrees: number,
-  width: number,
-  height: number,
-): OcrLine[] {
-  if (degrees === 0) return lines;
-  const cos = Math.cos((degrees * Math.PI) / 180);
-  const sin = Math.sin((degrees * Math.PI) / 180);
-  const turned = (x: number, y: number): [number, number] => {
-    const [dx, dy] = [x - width / 2, y - height / 2];
-    // Up is positive here, so going down to the right is a turn to the negative side.
-    return [width / 2 + dx * cos + dy * sin, height / 2 - dx * sin + dy * cos];
-  };
-  const turnedBox = ([x1, y1, x2, y2]: Box): Box => {
-    const [x, y] = turned((x1 + x2) / 2, (y1 + y2) / 2);
-    return [x - (x2 - x1) / 2, y - (y2 - y1) / 2, x + (x2 - x1) / 2, y + (y2 - y1) / 2];
-  };
-  return lines.map((line) => {
-    const words = line.words.map((word) => ({ ...word, box: turnedBox(word.box) }));
-    const boxes = words.map((word) => word.box);
-    const box: Box = [
-      Math.min(...boxes.map((one) => one[0])),
-      Math.min(...boxes.map((one) => one[1])),
-      Math.max(...boxes.map((one) => one[2])),
-      Math.max(...boxes.map((one) => one[3])),
-    ];
-    const [, baseline] = turned((line.box[0] + line.box[2]) / 2, line.baseline);
-    return { ...line, words, box, x: box[0], width: box[2] - box[0], baseline };
-  });
 }

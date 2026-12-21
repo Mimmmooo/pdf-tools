@@ -1,5 +1,6 @@
 import type { Box } from "../../lib/annotations";
-import { continuesRow } from "../../lib/ocr/ocrLines";
+import { frameOf, goesOnAt, pointOn, roundAngle } from "../../lib/ocr/frames";
+import type { Frame } from "../../lib/ocr/frames";
 import type { PictureText } from "../../lib/ocr/pictureText";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 
@@ -26,19 +27,25 @@ export function layPictureText(container: HTMLElement, page: PDFPageProxy, read:
   const view = page.getViewport({ scale: 1 });
   const [left, bottom, right, top] = page.view;
 
-  const place = (text: string, box: Box) => {
+  /**
+   * A text along a line, between two places on it, the way the line runs. All words of a line are
+   * as tall as the line, so the selection is one even band.
+   */
+  const place = (text: string, frame: Frame, from: number, to: number) => {
     const span = document.createElement("span");
-    const [x, y] = view.convertToPdfPoint(box[0], view.height - box[3]) as [number, number];
-    const size = box[3] - box[1];
+    const corner = pointOn(frame, from, frame.size);
+    const [x, y] = view.convertToPdfPoint(corner.x, view.height - corner.y) as [number, number];
+    const { size } = frame;
     span.className = CLASS;
     span.textContent = text;
     span.style.left = `${((x - left) / (right - left)) * 100}%`;
     span.style.top = `${((top - y) / (top - bottom)) * 100}%`;
     span.style.fontSize = `calc(var(--scale-factor) * ${size.toFixed(2)}px)`;
     span.style.fontFamily = "sans-serif";
-    const turn = page.rotate % 360 ? `rotate(${-page.rotate}deg) ` : "";
+    const degrees = roundAngle(page.rotate + frame.angle);
+    const turn = degrees ? `rotate(${-degrees}deg) ` : "";
     const natural = widthOf(text) * size;
-    span.style.transform = `${turn}scaleX(${natural > 0 ? (box[2] - box[0]) / natural : 1})`;
+    span.style.transform = `${turn}scaleX(${natural > 0 ? (to - from) / natural : 1})`;
     return span;
   };
 
@@ -54,23 +61,23 @@ export function layPictureText(container: HTMLElement, page: PDFPageProxy, read:
   const height = container.offsetHeight;
   const scale = height / Math.max(1, view.height);
   let previous: { line: Box; last: Element } | null = null;
+  /** The last line that was put after a piece of the page's own text, and after what followed. */
+  const lastAfter = new Map<Element, Element>();
+  let home: Element | undefined;
 
   for (const [at, line] of read.lines.entries()) {
     const row: Element[] = [];
+    const frame = frameOf(line);
     line.words.forEach((word, index) => {
-      // All words of a line are as tall as the line, so the selection is one even band.
-      const box: Box = [word.box[0], line.box[1], word.box[2], line.box[3]];
-      row.push(place(word.text, box));
-      const next = line.words[index + 1];
-      if (next && next.box[0] > word.box[2]) {
-        row.push(place(" ", [word.box[2], line.box[1], next.box[0], line.box[3]]));
-      } else if (next)
-        row.push(place(" ", [word.box[2], line.box[1], word.box[2] + 0.1, line.box[3]]));
+      const [from, to] = frame.spans[index];
+      row.push(place(word.text, frame, from, to));
+      const next = frame.spans[index + 1];
+      if (next) row.push(place(" ", frame, to, next[0] > to ? next[0] : to + 0.1));
     });
-    const beside = read.lines[at + 1];
-    if (continuesRow(line, beside)) {
+    const beside = goesOnAt(line, read.lines[at + 1]);
+    if (beside !== undefined) {
       // The next cell of a table: pasted into a spreadsheet, it goes into its own cell.
-      row.push(place("\t", [line.box[2], line.box[1], beside.box[0], line.box[3]]));
+      row.push(place("\t", frame, frame.spans[line.words.length - 1][1], beside));
     } else {
       const end = document.createElement("br");
       end.className = CLASS;
@@ -78,7 +85,8 @@ export function layPictureText(container: HTMLElement, page: PDFPageProxy, read:
       row.push(end);
     }
 
-    if (previous && line.box[1] <= previous.line[1] + (line.box[3] - line.box[1]) / 2) {
+    const isBelow = previous && line.box[1] <= previous.line[1] + (line.box[3] - line.box[1]) / 2;
+    if (previous && (isBelow || line.angle)) {
       previous.last.after(...row);
     } else {
       const from = (view.height - line.box[3]) * scale;
@@ -91,10 +99,16 @@ export function layPictureText(container: HTMLElement, page: PDFPageProxy, read:
         )
         .sort((a, b) => b.bottom - a.bottom)[0];
       const next = above?.element.nextElementSibling;
-      if (above) (next?.tagName === "BR" ? next : above.element).after(...row);
+      home = above?.element;
+      // After what was put there before: the column beside this one, which is read first.
+      const before = above && lastAfter.get(above.element);
+      if (before) before.after(...row);
+      else if (above) (next?.tagName === "BR" ? next : above.element).after(...row);
       else if (own.length > 0) container.prepend(...row);
       else container.append(...row);
     }
-    previous = { line: line.box, last: row[row.length - 1] };
+    const last = row[row.length - 1];
+    if (home) lastAfter.set(home, last);
+    previous = { line: line.box, last };
   }
 }

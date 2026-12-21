@@ -1,5 +1,5 @@
 import { imageKind, jpegOrientation } from "./convert/imagesToPdf";
-import { toPdfImage } from "./convert/pdfExport";
+import { toPdfImages } from "./convert/pdfExport";
 
 export interface InsertedPicture {
   /** PNG or JPEG data URL. */
@@ -30,7 +30,7 @@ async function load(src: string): Promise<HTMLImageElement> {
 
 /** A picture file as a JPEG or PNG that stands upright, ready to place on a page. */
 export async function readPicture(bytes: Uint8Array): Promise<InsertedPicture> {
-  const { bytes: data, kind } = await toPdfImage(bytes);
+  const [{ bytes: data, kind }] = await toPdfImages(bytes, 1);
   const type = kind === "jpg" ? "image/jpeg" : "image/png";
   const src = await toDataUrl(new Blob([data as BlobPart], { type }));
   const image = await load(src);
