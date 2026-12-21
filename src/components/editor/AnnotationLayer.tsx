@@ -47,7 +47,10 @@ import type {
   TextEditAnnotation,
   TextFormat,
 } from "../../lib/annotations";
-import { X } from "lucide-react";
+import { ScanText, X } from "lucide-react";
+import { canWriteIn, isAddedPicture } from "../../lib/pictureInPage";
+import { onPictureTextChange, readPictureAt } from "../../lib/ocr/pictureText";
+import { usePreferencesStore } from "../../store/preferencesStore";
 import { viewerCovered } from "../../lib/viewerCovered";
 import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/measureText";
 import { eraseInk } from "../../lib/eraser";
@@ -97,6 +100,8 @@ interface AnnotationLayerProps {
   onErase: (changed: ReadonlyMap<string, Annotation | null>) => void;
   /** An item was double-clicked that is changed in a dialog (a formula). */
   onOpen?: (annotation: Annotation) => void;
+  /** Write a picture the user added into the page now, so its text is read. */
+  onReadPicture?: (id: string) => void;
   registerViewport: (pageNumber: number, viewport: PageViewport | null) => void;
   /** The latest toolbar formatting change, applied to text being typed. */
   styleChange?: StyleChange | null;
@@ -171,6 +176,7 @@ export default function AnnotationLayer({
   onRemove,
   onErase,
   onOpen,
+  onReadPicture,
   registerViewport,
   styleChange = null,
   onEditingStyle,
@@ -248,6 +254,14 @@ export default function AnnotationLayer({
 
   // The text in pictures, when the page has other text too.
   const readsPictures = !readOnly && tool === "editText" && textRuns !== null;
+  /** Goes up when a picture of the page was read on its own, so its lines are taken again. */
+  const [picturesRead, setPicturesRead] = useState(0);
+  useEffect(
+    () => onPictureTextChange((changed) => changed === page && setPicturesRead((n) => n + 1)),
+    [page],
+  );
+  const picturesOn = usePreferencesStore((state) => state.preferences.readPictures);
+  const [readingPicture, setReadingPicture] = useState<string | null>(null);
   const pageRuns = useRef<TextRun[]>([]);
   pageRuns.current = textRuns ?? [];
   useEffect(() => {
@@ -274,7 +288,7 @@ export default function AnnotationLayer({
       onScreen.abort();
       setReading(null);
     };
-  }, [page, readsPictures]);
+  }, [page, readsPictures, picturesRead]);
 
   // Pictures and drawings, and what earlier edits have covered.
   const selects = !readOnly && tool === "select";
@@ -1530,6 +1544,47 @@ export default function AnnotationLayer({
           <X size={14} />
         </button>
       )}
+
+      {single &&
+        selectionBox &&
+        !change &&
+        !marquee &&
+        (() => {
+          // A picture added or moved: written into the page, which reads it. One the page has:
+          // read now, also when it is too small or one of too many to be read by itself.
+          const added = isAddedPicture(single) && canWriteIn(single, annotations);
+          const own = items.find((item) => item.id === single.id)?.object;
+          const ownPicture =
+            picturesOn && own && own.pictures.length > 0 && page.rotate % 360 === 0;
+          if (!(added && onReadPicture) && !ownPicture) return null;
+          const busy = readingPicture === single.id;
+          const read = () => {
+            if (added) {
+              onReadPicture?.(single.id);
+              return;
+            }
+            setReadingPicture(single.id);
+            readPictureAt(page, own!.box)
+              .catch((error: unknown) => logError("The picture could not be read:", error))
+              .finally(() => setReadingPicture(null));
+          };
+          return (
+            <button
+              className="ann-read-text"
+              aria-label="Read the text in this picture"
+              disabled={busy}
+              style={{
+                left: Math.max(2, Math.min(viewport.width - 120, selectionBox.left)),
+                top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={read}
+            >
+              <ScanText size={14} />
+              {busy ? "Reading…" : "Read text"}
+            </button>
+          );
+        })()}
 
       {reading && needsText && (
         <p className={`page-reading${reading === "failed" ? " is-failed" : ""}`} role="status">

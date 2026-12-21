@@ -61,9 +61,10 @@ interface DocumentState {
   setStatus: (status: string) => void;
   /**
    * Replace a document's contents with an edited version (undoable), in which the caller has
-   * written the pending annotations. `label` names the step in the history.
+   * written the pending annotations. `label` names the step in the history. `annotations` are
+   * those it did not write, which stay pending.
    */
-  applyEdit: (id: string, bytes: Uint8Array, label?: string) => void;
+  applyEdit: (id: string, bytes: Uint8Array, label?: string, annotations?: Annotation[]) => void;
   /** Keep the PDF with its annotations written in, for showing it. The document stays the same. */
   flatten: (id: string, bytes: Uint8Array) => void;
   /** Replace the pending annotations (undoable). */
@@ -190,12 +191,12 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   setBusy: (busy) => set({ busy }),
   setStatus: (status) => set({ status }),
 
-  applyEdit: (id, bytes, label = "Pages changed") =>
+  applyEdit: (id, bytes, label = "Pages changed", annotations = []) =>
     set((state) => ({
       documents: updateDocument(state.documents, id, (doc) => ({
         ...changed,
         bytes,
-        annotations: [],
+        annotations,
         step: { label, at: Date.now() },
         history: withSnapshot(doc),
         future: [],

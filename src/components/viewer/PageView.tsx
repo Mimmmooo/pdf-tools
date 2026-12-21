@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Box } from "../../lib/annotations";
 import type { PdfTarget } from "../../lib/outline";
-import { pictureTextOf, readPictureText } from "../../lib/ocr/pictureText";
+import { onPictureTextChange, pictureTextOf, readPictureText } from "../../lib/ocr/pictureText";
 import { logError } from "../../lib/log";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
@@ -86,6 +86,7 @@ export default function PageView({
     const timers: number[] = [];
     let renderTask: { cancel: () => void } | undefined;
     let textLayer: { cancel: () => void } | undefined;
+    let stopListening: (() => void) | undefined;
 
     const readPictures = async (page: PDFPageProxy, container: HTMLElement) => {
       timers.push(window.setTimeout(() => setReading(true), 700));
@@ -146,6 +147,11 @@ export default function PageView({
           await layer.render();
           if (cancelled) return;
           if (readsPictures) {
+            // A picture read later on its own, when asked for.
+            stopListening = onPictureTextChange((changed) => {
+              const read = changed === page && !cancelled && pictureTextOf(page);
+              if (read) layPictureText(container, page, read);
+            });
             const known = pictureTextOf(page);
             if (known) layPictureText(container, page, known);
             else {
@@ -167,6 +173,7 @@ export default function PageView({
 
     return () => {
       cancelled = true;
+      stopListening?.();
       wanted.abort();
       timers.forEach((timer) => window.clearTimeout(timer));
       setReading(false);
