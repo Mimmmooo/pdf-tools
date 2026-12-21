@@ -48,16 +48,21 @@ function weightsOf(length: number, wanted: number, start: number) {
   });
 }
 
-/** A piece of a grey picture, with a little of what is around it, scaled to the model's height. */
-export function cropOf({ data, width, height }: Pixels, piece: Piece): Crop {
+/**
+ * A piece of a grey picture, with a little of what is around it, scaled to the model's height.
+ * `blank` is white paper added on both sides, in heights of the piece.
+ */
+export function cropOf({ data, width, height }: Pixels, piece: Piece, blank = 0): Crop {
   const margin = Math.round((piece.y1 - piece.y0) * MARGIN);
-  const [left, top] = [piece.x0 - margin, piece.y0 - margin];
-  const [wide, high] = [piece.x1 - piece.x0 + margin * 2, piece.y1 - piece.y0 + margin * 2];
+  const aside = margin + Math.round((piece.y1 - piece.y0) * blank);
+  const [left, top] = [piece.x0 - aside, piece.y0 - margin];
+  const [wide, high] = [piece.x1 - piece.x0 + aside * 2, piece.y1 - piece.y0 + margin * 2];
   const scale = high / HEIGHT;
   const outWidth = Math.max(8, Math.min(WIDEST, Math.round(wide / scale)));
-  // Outside the picture is white paper.
+  // Outside the picture is white paper, and so is the added room.
+  const [first, last] = [Math.max(0, piece.x0 - margin), Math.min(width, piece.x1 + margin)];
   const shade = (x: number, y: number) =>
-    x < 0 || y < 0 || x >= width || y >= height ? 255 : data[(y * width + x) * 4];
+    x < first || y < 0 || x >= last || y >= height ? 255 : data[(y * width + x) * 4];
   const across = weightsOf(wide, outWidth, left);
   const down = weightsOf(high, HEIGHT, top);
   const rows = new Float32Array(high * outWidth);

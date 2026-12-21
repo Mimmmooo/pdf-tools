@@ -1,5 +1,6 @@
 import type { Box } from "../annotations";
 import { BENGALI } from "../scripts";
+import type { Frame } from "./frames";
 
 /** A recognised word, in the same points as its line. */
 export interface OcrWord {
@@ -23,6 +24,15 @@ export interface OcrLine {
   words: OcrWord[];
   /** Colour of the letters as #rrggbb. */
   color?: string;
+  /**
+   * The way the line runs when it is not level, in degrees counterclockwise: 90 is up, 270 is down,
+   * 180 is upside down. Boxes are places on the page all the same; `width` is along the line.
+   */
+  angle?: number;
+  /** Where a line at a slant stands, which its box does not tell (see `frames.ts`). */
+  frame?: Omit<Frame, "angle">;
+  /** One word whose upright letters stand below each other. */
+  stacked?: true;
 }
 
 interface Rect {
@@ -90,6 +100,16 @@ const SURE_LINE = 60;
 /** Words too doubtful to keep: specks and parts of pictures read as letters. */
 const isNoise = (word: { text: string; confidence: number }, line: number) =>
   /[\p{L}\p{N}]/u.test(word.text) ? word.confidence < 25 && line < SURE_LINE : word.confidence < 50;
+
+/** Letters are at least this wide for their height, on average over a word. */
+const NARROWEST = 0.2;
+
+/** A column of single digits that was taken for one word running up: "oOo" for "6". */
+const isSqueezed = ({ text, bbox, confidence }: { text: string; bbox: Rect; confidence: number }) =>
+  !BENGALI.test(text) &&
+  confidence < 90 &&
+  text.length > 1 &&
+  bbox.x1 - bbox.x0 < (bbox.y1 - bbox.y0) * text.length * NARROWEST;
 
 const textOf = (words: OcrWord[]) => words.map((word) => word.text).join(" ");
 
@@ -175,6 +195,14 @@ function joinNumbers(words: OcrWord[]): OcrWord[] {
   }, []);
 }
 
+/** Whether two words can stand on one line: beside each other, and in letters of about one size. */
+function isOneRow(one: { text: string; bbox: Rect }, other: { text: string; bbox: Rect }) {
+  if (![one, other].every(hasLetters)) return true;
+  const [a, b] = [one.bbox, other.bbox];
+  const [low, high] = [a.y1 - a.y0, b.y1 - b.y0].sort((x, y) => x - y);
+  return low > high * 0.4 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > low * 0.3;
+}
+
 /** Lines of text and pictures from a recognition result made at `scale` pixels per point. */
 export function linesFromBlocks(
   blocks: RecognizedBlock[],
@@ -195,16 +223,27 @@ export function linesFromBlocks(
       for (const row of rows) {
         const words = withoutOverlaps(
           row.words.filter((word) => word.text.trim() && !isNoise(word, row.confidence)),
-        );
+        ).filter((word) => !isSqueezed(word));
         if (words.length === 0 || row.confidence < 30) continue;
         const height = row.bbox.y1 - row.bbox.y0;
         // Words far apart are columns, answers side by side or cells of a table.
         const groups: Array<typeof words> = [];
+        // A heading and the small lines beside it may come as one row, as tall as the heading.
+        const tall = words.map(({ bbox }) => bbox.y1 - bbox.y0).sort((a, b) => a - b);
+        const usual = Math.min(height, tall[tall.length >> 1] * 1.8);
         for (const word of words) {
           const previous = groups.at(-1)?.at(-1);
-          if (previous && word.bbox.x0 - previous.bbox.x1 < height * 1.2) groups.at(-1)!.push(word);
-          else groups.push([word]);
+          if (
+            previous &&
+            word.bbox.x0 - previous.bbox.x1 < usual * 1.2 &&
+            isOneRow(previous, word)
+          ) {
+            groups.at(-1)!.push(word);
+          } else groups.push([word]);
         }
+        const isMixed = groups.some(
+          (group, at) => at > 0 && !isOneRow(groups[at - 1][0], group[0]),
+        );
         const rowHeight = row.rowAttributes?.rowHeight ?? row.rowAttributes?.row_height ?? height;
         for (const group of groups) {
           const rect = union(group.map((word) => word.bbox));
@@ -218,12 +257,13 @@ export function linesFromBlocks(
           const middle = (rect.x0 + rect.x1) / 2;
           const slope = x1 > x0 ? (y1 - y0) / (x1 - x0) : 0;
           const baseline = y0 + slope * (middle - x0);
+          const own = isMixed ? rect.y1 - rect.y0 : Math.min(height, rowHeight * 1.3);
           lines.push({
             text,
             x: rect.x0 / scale,
-            baseline: pageHeight - baseline / scale,
+            baseline: pageHeight - (isMixed ? rect.y1 : baseline) / scale,
             width: (rect.x1 - rect.x0) / scale,
-            size: Math.max(4, Math.min(height, rowHeight * 1.3) / scale / 1.15),
+            size: Math.max(4, own / scale / 1.15),
             box: toBox(rect),
             confidence: wordConfidence(read),
             words: read,
@@ -260,6 +300,14 @@ const overlap = (a: Box, b: Box, axis: 0 | 1) =>
 
 const sameRow = (a: Box, b: Box) => overlap(a, b, 1) > Math.min(a[3] - a[1], b[3] - b[1]) * 0.5;
 
+/** Not a heading beside small print: their letters differ too much in size. */
+const isAlikeTall = (a: Box, b: Box) => {
+  const [low, high] = [a[3] - a[1], b[3] - b[1]].sort((x, y) => x - y);
+  return high < low * 2.6;
+};
+
+const hasLetters = ({ text }: { text: string }) => /[\p{L}\p{N}]/u.test(text);
+
 /** A word of one reading over a word of another: mostly the same place. */
 const samePlace = (a: Box, b: Box) =>
   sameRow(a, b) && overlap(a, b, 0) > Math.min(a[2] - a[0], b[2] - b[0]) * 0.5;
@@ -294,11 +342,19 @@ function givesWay(
   numbers: boolean,
 ): boolean {
   if (word.text === other.text) return false;
+  // One sign, which no dictionary can tell: "4" for the answer "A", "1" for a bracket.
+  if (numbers && word.text.length === 1 && /^[A-Z0-9(){}[\]]$/.test(other.text)) {
+    if (!BENGALI.test(word.text) && other.confidence >= 95 && word.confidence < 90) return true;
+  }
   // Numbers of the same length: the engine that reads digits better decides when it is sure.
   if (numbers && isNumber(word.text) && isNumber(other.text)) {
     if (digits(word.text).length === digits(other.text).length) {
       return other.confidence >= SURE_NUMBER;
     }
+  }
+  // A number that the better reader of digits is sure of is no word: "one" for "2024".
+  if (numbers && isNumber(other.text) && !isNumber(word.text) && !BENGALI.test(word.text)) {
+    if (other.confidence >= 95 && other.confidence > word.confidence + SURER) return true;
   }
   // Between Bangla words, letters that look like "SA!" are nearly always Bangla read wrongly.
   if (banglaLine && LATIN.test(word.text) && !known.has(word.text)) {
@@ -422,6 +478,40 @@ export function mergeReadings(
     instead.set(under[0], other);
     spare.delete(other);
   }
+  // A name with a point in it, taken apart: "items." and "length" for "items.length".
+  for (const other of [...spare]) {
+    if (other.confidence < SURE_WORD || !/[\p{L}\d][.@_/][\p{Ll}\d]/u.test(other.text)) continue;
+    const under = own
+      .filter((word) => !gone.has(word) && samePlace(word.box, other.box))
+      .sort((a, b) => a.box[0] - b.box[0]);
+    if (under.length < 2 || under.map((word) => word.text).join("") !== other.text) continue;
+    if (!under.slice(0, -1).every((word) => /[.@_/]$/.test(word.text))) continue;
+    under.forEach((word) => gone.add(word));
+    instead.set(under[0], other);
+    spare.delete(other);
+  }
+  // The same with the letters of a heading that the first reading lost or took apart: "B", "G"
+  // and "EWS" for "BIG" and "NEWS".
+  for (const other of [...spare]) {
+    if (other.confidence < SURE_WORD || !/^\p{L}{3,}\p{P}?$/u.test(other.text)) continue;
+    if (BENGALI.test(other.text)) continue;
+    const under = own
+      .filter(
+        (word) =>
+          !gone.has(word) &&
+          overlap(word.box, other.box, 1) > heightOf(word) * 0.5 &&
+          overlap(word.box, other.box, 0) > (word.box[2] - word.box[0]) * 0.6,
+      )
+      .sort((a, b) => a.box[0] - b.box[0]);
+    const read = under.map((word) => word.text).join("");
+    if (under.length === 0 || under.some((word) => word.text === other.text)) continue;
+    if (!isWithin(read, other.text) || (under.length > 1 && under.every(isLongWord(known))))
+      continue;
+    if (under.length === 1 && read.length >= other.text.length - 1) continue;
+    under.forEach((word) => gone.add(word));
+    instead.set(under[0], other);
+    spare.delete(other);
+  }
   // Each word of the second reading belongs to the word of the first that it covers the most.
   const places = new Map<OcrWord, OcrWord[]>();
   for (const other of spare) {
@@ -471,6 +561,7 @@ export function mergeReadings(
       const height = line.box[3] - line.box[1];
       return (
         sameRow(line.box, word.box) &&
+        (!hasLetters(word) || isAlikeTall(line.box, word.box)) &&
         word.box[0] < line.box[2] + height * 1.2 &&
         word.box[2] > line.box[0] - height * 1.2 &&
         !words.some((other) => samePlace(other.box, word.box))
@@ -504,6 +595,20 @@ export function mergeReadings(
   return tidyLines(lines);
 }
 
+/** A word that both engines should have: letters are missing in the other reading. */
+const SURE_WORD = 85;
+
+/** Whether the letters of one text are all in another, in their order. */
+function isWithin(text: string, whole: string): boolean {
+  let at = 0;
+  for (const letter of whole) if (letter === text[at]) at += 1;
+  return at === text.length;
+}
+
+/** Whole words that stand side by side were not one word. */
+const isLongWord = (known: ReadonlySet<string>) => (word: OcrWord) =>
+  word.text.length > 1 && known.has(word.text);
+
 /** A mark that is drawn over the end of the word before it, which has it already. */
 const isDoubled = (mark: OcrWord, before: OcrWord | undefined) =>
   before !== undefined &&
@@ -521,10 +626,6 @@ const isRepeated = (mark: OcrWord, lines: Array<{ words: OcrWord[] }>) =>
         -overlap(word.box, mark.box, 0) < heightOf(word) * 0.5,
     ),
   );
-
-/** Whether a line goes on where another ends: cells of a table, or a line that came in parts. */
-export const continuesRow = (line: OcrLine, next: OcrLine | undefined): next is OcrLine =>
-  next !== undefined && sameRow(line.box, next.box) && next.box[0] >= line.box[2] - 1;
 
 const withWords = (line: OcrLine, words: OcrWord[]): OcrLine => {
   const box = unionBox(words.map((word) => word.box));
@@ -550,6 +651,7 @@ export function tidyLines(lines: OcrLine[]): OcrLine[] {
         const gap = -overlap(other.box, joined.box, 0);
         return (
           sameRow(other.box, joined.box) &&
+          (![other, joined].every(hasLetters) || isAlikeTall(other.box, joined.box)) &&
           gap < height * 1.2 &&
           // Words around those of the other part belong to it; the same words again do not.
           !other.words.some((word) =>
@@ -580,6 +682,109 @@ export function tidyLines(lines: OcrLine[]): OcrLine[] {
   });
 }
 
+/** A gap this wide, in line heights, may part two columns; spaces are narrower. */
+const GUTTER = 0.6;
+
+/**
+ * Lines that run from one column over into the next, as two. The columns are told by the lines
+ * above and below: they begin in the same place and none of them crosses the gap. Where columns
+ * stand as near to each other as words do, more lines have to agree, each with one beside it.
+ */
+function splitAtGutters(lines: OcrLine[]): OcrLine[] {
+  const all = lines.map((line) => ({
+    line,
+    /** Where words begin after a wide gap, and the line itself. */
+    starts: line.words
+      .filter(
+        ({ box }, at) =>
+          at === 0 || box[0] - line.words[at - 1].box[2] > heightOfLine(line) * GUTTER,
+      )
+      .map(({ box }) => box[0]),
+    hasNeighbour: lines.some(
+      (other) => sameRow(other.box, line.box) && other.box[2] <= line.box[0] + 1,
+    ),
+  }));
+  const split = (line: OcrLine): OcrLine[] => {
+    const height = heightOfLine(line);
+    const near = all.filter(
+      ({ line: other }) =>
+        !sameRow(other.box, line.box) &&
+        -overlap(other.box, line.box, 1) < height * 6 &&
+        heightOfLine(other) < height * 1.6 &&
+        height < heightOfLine(other) * 1.6,
+    );
+    const at = line.words.findIndex(({ box }, index) => {
+      if (index < 2 || line.words.length - index < 2) return false;
+      const from = line.words[index - 1].box[2];
+      const middle = (from + box[0]) / 2;
+      const crosses = near.some(({ line: other }) =>
+        other.words.some((word) => word.box[0] < middle && word.box[2] > middle),
+      );
+      if (crosses) return false;
+      const isWide = box[0] - from >= height * GUTTER;
+      const alike = near.filter(({ starts, hasNeighbour }) =>
+        isWide
+          ? starts.some((start) => Math.abs(start - box[0]) < height * 0.5)
+          : hasNeighbour && Math.abs(starts[0] - box[0]) < height * 0.25,
+      );
+      return alike.length >= (isWide ? 2 : 3);
+    });
+    if (at < 0) return [line];
+    return [
+      withWords(line, line.words.slice(0, at)),
+      ...split(withWords(line, line.words.slice(at))),
+    ];
+  };
+  return lines.flatMap(split);
+}
+
+const heightOfLine = ({ box }: OcrLine) => box[3] - box[1];
+
+/** Lines nearer than this to the line above, in heights, go on with it; table rows stand apart. */
+const LEADING = 0.95;
+
+/**
+ * Lines in the order they are read: a paragraph or a label of several lines as a whole, then the
+ * one beside it. The rows of tables stay rows. So what is selected in one place takes nothing
+ * from another.
+ */
+export function inReadingOrder(all: OcrLine[]): OcrLine[] {
+  const lines = splitAtGutters(all);
+  const follows = (line: OcrLine, above: OcrLine) => {
+    const [one, two] = [heightOfLine(line), heightOfLine(above)];
+    const gap = above.box[1] - line.box[3];
+    const wide = Math.min(line.width, above.width);
+    return (
+      line.baseline < above.baseline &&
+      Math.max(one, two) < Math.min(one, two) * 1.7 &&
+      gap < Math.max(one, two) * LEADING &&
+      gap > -Math.min(one, two) * 0.5 &&
+      overlap(line.box, above.box, 0) > wide * 0.5
+    );
+  };
+  const blocks: OcrLine[][] = [];
+  for (const line of [...lines].sort((a, b) => b.box[3] - a.box[3])) {
+    const home = blocks.find((block) => follows(line, block[block.length - 1]));
+    if (home) home.push(line);
+    else blocks.push([line]);
+  }
+  const words = (block: OcrLine[]) =>
+    block.reduce((sum, line) => sum + (line.text.match(/\p{L}{2,}/gu)?.length ?? 0), 0);
+  // Cells hold a word or a number; running text holds more on every line.
+  const running = new Map<OcrLine, OcrLine[]>();
+  for (const block of blocks) {
+    if (block.length < 2 || words(block) < block.length * 2) continue;
+    for (const line of block) running.set(line, block);
+  }
+  const done = new Set<OcrLine>();
+  return lines.flatMap((line) => {
+    if (done.has(line)) return [];
+    const block = running.get(line) ?? [line];
+    block.forEach((one) => done.add(one));
+    return block;
+  });
+}
+
 /** Lines of a page in another language without the Bangla letters that specks were taken for. */
 export function withoutStrayBangla(lines: OcrLine[]): OcrLine[] {
   return lines.flatMap((line) => {
@@ -587,6 +792,22 @@ export function withoutStrayBangla(lines: OcrLine[]): OcrLine[] {
     if (words.length === line.words.length) return [line];
     return words.length > 0 ? [withWords(line, words)] : [];
   });
+}
+
+/** Whether more than a sign here and there was read, as the leaves and stones of a photo are. */
+export const hasWords = (lines: OcrLine[], sure = 0) =>
+  lines.some(({ words }) =>
+    words.some(({ text, confidence }) => confidence >= sure && /[\p{L}\p{N}\p{M}]{3}/u.test(text)),
+  );
+
+/** Whether some Bangla is surely there: a sure word, not a digit that looks alike in both scripts. */
+export function hasSureBangla(lines: OcrLine[]): boolean {
+  const words = lines.flatMap((line) => line.words);
+  const sure = words.filter(
+    ({ text, confidence }) => confidence >= 80 && /^\P{L}*[\u0980-\u09ff]{2,}\P{L}*$/u.test(text),
+  );
+  const count = (some: OcrWord[]) => some.reduce((sum, { text }) => sum + text.length, 0);
+  return sure.length > 0 && count(sure) >= count(words) * 0.02;
 }
 
 /** Whether a reading as a whole makes sense: its letters are sure on average. */
@@ -612,9 +833,38 @@ export function withoutNoise(lines: OcrLine[]): OcrLine[] {
   const sure = text.filter(
     (line) => line.confidence >= (count(line) > 5 ? 45 : count(line) > 3 ? 75 : 85),
   );
-  return text.filter(
-    (line) => sure.includes(line) || sure.some((other) => sameRow(line.box, other.box)),
+  const isCode = sure.filter(({ text: own }) => /[{([]$|;$/.test(own)).length >= 2;
+  return lines.filter((line) =>
+    text.includes(line)
+      ? sure.includes(line) ||
+        sure.some((other) => sameRow(line.box, other.box)) ||
+        isInColumn(line, sure)
+      : isCode && isClosing(line, sure),
   );
+}
+
+/** Whether a line closes a block of code: "}", "});" as tall as the lines around it. */
+function isClosing(line: OcrLine, sure: OcrLine[]): boolean {
+  if (line.confidence < 85 || !/^[{}()[\]]{1,4}[;,]?$/.test(line.text)) return false;
+  const height = heightOfLine(line);
+  return sure.some((other) => {
+    const own = heightOfLine(other);
+    const gap = Math.max(other.box[1] - line.box[3], line.box[1] - other.box[3]);
+    return height > own * 0.6 && height < own * 1.6 && gap < own * 5;
+  });
+}
+
+/** Whether a number stands in one column with other numbers: "0" at the foot of a chart's axis. */
+function isInColumn(line: OcrLine, sure: OcrLine[]): boolean {
+  if (!isNumber(line.text)) return false;
+  const height = heightOfLine(line);
+  const near = sure.filter(
+    (other) =>
+      isNumber(other.text) &&
+      Math.abs(heightOfLine(other) - height) < height * 0.4 &&
+      [0, 2].some((side) => Math.abs(other.box[side] - line.box[side]) < height * 0.5),
+  );
+  return near.length >= 2;
 }
 
 /**

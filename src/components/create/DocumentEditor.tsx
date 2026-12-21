@@ -22,6 +22,10 @@ import { PAGE_SIZES } from "../../lib/convert/imagesToPdf";
 import type { PageSizeName } from "../../lib/convert/imagesToPdf";
 import { buildDocumentHtml, MARGINS } from "../../lib/create/documentHtml";
 import type { DocumentSetup, FontChoice, MarginName } from "../../lib/create/documentHtml";
+import { PICTURE_FILES } from "../../lib/convert/formats";
+import { readPicture } from "../../lib/insertPicture";
+import { logError } from "../../lib/log";
+import { useDocumentStore } from "../../store/documentStore";
 import ColorInput from "../ColorInput";
 
 const DRAFT_KEY = "pdf-studio.document-draft";
@@ -156,14 +160,16 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
     insertHtml(`<table class="doc-table"><tbody>${row.repeat(3)}</tbody></table><p><br></p>`);
   };
 
-  const addImage = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        insertHtml(`<p><img src="${reader.result}" alt=""></p>`);
-      }
-    };
-    reader.readAsDataURL(file);
+  const addImage = async (file: File) => {
+    try {
+      const { src } = await readPicture(new Uint8Array(await file.arrayBuffer()));
+      insertHtml(`<p><img src="${src}" alt=""></p>`);
+    } catch (error) {
+      logError("The picture could not be added:", error);
+      useDocumentStore
+        .getState()
+        .setError(error instanceof Error ? error.message : "The picture could not be added.");
+    }
   };
 
   const tools: Array<{ label: string; icon: LucideIcon; action: () => void } | "divider"> = [
@@ -349,12 +355,12 @@ export default function DocumentEditor({ busy, canExport, onExport }: DocumentEd
         ref={imageInput}
         className="file-input"
         type="file"
-        accept="image/*"
+        accept={PICTURE_FILES}
         aria-label="Choose a picture"
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (file) addImage(file);
+          if (file) void addImage(file);
         }}
       />
     </div>

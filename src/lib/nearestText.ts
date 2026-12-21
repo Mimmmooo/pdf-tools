@@ -50,24 +50,47 @@ export const isApart = ({ top, bottom }: TextPlace, y: number): boolean =>
 export const isTowards = ({ top, bottom }: TextPlace, y: number, to: number): boolean =>
   to >= y ? bottom > y : top < y;
 
-/** A point or box on the screen, for lines that are turned by `angle` degrees clockwise. */
+/** A point on the screen, for lines that are turned by `angle` degrees clockwise. */
 export function alongLines(angle: number, x: number, y: number): [along: number, across: number] {
-  switch (((Math.round(angle / 90) % 4) + 4) % 4) {
-    case 1:
-      return [y, -x];
-    case 2:
-      return [-x, -y];
-    case 3:
-      return [-y, x];
-    default:
-      return [x, y];
-  }
+  const [cos, sin] = turnOf(angle);
+  return [x * cos + y * sin, y * cos - x * sin];
 }
 
+/** Cosine and sine, exact for lines that run level, up, down or upside down. */
+function turnOf(angle: number): [cos: number, sin: number] {
+  const quarter = angle / 90;
+  if (Number.isInteger(quarter)) {
+    return (
+      [
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+        [0, -1],
+      ] as Array<[number, number]>
+    )[((quarter % 4) + 4) % 4];
+  }
+  const turn = (angle * Math.PI) / 180;
+  return [Math.cos(turn), Math.sin(turn)];
+}
+
+/**
+ * Where a piece of text is along and across its lines, from its box on the screen. `size` is its
+ * own width and height, which the box around text at a slant does not tell.
+ */
 export function placeOf(
   box: { left: number; right: number; top: number; bottom: number },
   angle: number,
+  size?: { width: number; height: number },
 ): TextPlace {
+  if (size && !Number.isInteger(angle / 90)) {
+    const [x, y] = alongLines(angle, (box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    return {
+      left: x - size.width / 2,
+      right: x + size.width / 2,
+      top: y - size.height / 2,
+      bottom: y + size.height / 2,
+    };
+  }
   const [x1, y1] = alongLines(angle, box.left, box.top);
   const [x2, y2] = alongLines(angle, box.right, box.bottom);
   return {
@@ -76,4 +99,14 @@ export function placeOf(
     top: Math.min(y1, y2),
     bottom: Math.max(y1, y2),
   };
+}
+
+/** How long a text `height` tall is along its line, from the size of its box on the screen. */
+export function lengthOf(
+  box: { width: number; height: number },
+  angle: number,
+  height: number,
+): number {
+  const [cos, sin] = turnOf(angle).map(Math.abs);
+  return cos >= sin ? (box.width - height * sin) / cos : (box.height - height * cos) / sin;
 }

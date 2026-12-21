@@ -79,6 +79,11 @@ function engines(): Promise<Worker[]> {
   return starting;
 }
 
+const surenessOf = (block: RecognizedBlock | undefined) =>
+  block?.paragraphs[0].lines[0].confidence ?? 0;
+
+const isClear = (block: RecognizedBlock | undefined) => surenessOf(block) >= 85;
+
 /**
  * The pieces of text of an evened-out picture, read by the second engine, as the first engine
  * gives its results. Nothing when the engine cannot run.
@@ -101,13 +106,21 @@ export async function readLatin(
         while (!failed && taken < pieces.length) {
           const at = taken;
           taken += 1;
-          const crop = cropOf(pixels, pieces[at]);
-          const answer = await ask(reader, { data: crop.data, width: crop.width }, [
-            crop.data.buffer,
-          ]);
-          if ("error" in answer) failed = true;
-          else if ("letters" in answer) {
-            blocks[at] = blockOf(answer.letters, answer.steps, crop, pieces[at]);
+          const read = async (blank: number) => {
+            const crop = cropOf(pixels, pieces[at], blank);
+            const answer = await ask(reader, { data: crop.data, width: crop.width }, [
+              crop.data.buffer,
+            ]);
+            if ("error" in answer) failed = true;
+            if (!("letters" in answer)) return undefined;
+            return blockOf(answer.letters, answer.steps, crop, pieces[at]);
+          };
+          blocks[at] = await read(0);
+          // A letter or digit on its own is often only seen with more paper around it.
+          const { x0, y0, x1, y1 } = pieces[at];
+          if (!failed && x1 - x0 < (y1 - y0) * 1.5 && !isClear(blocks[at])) {
+            const again = await read(1);
+            if (surenessOf(again) > surenessOf(blocks[at])) blocks[at] = again;
           }
         }
       }),

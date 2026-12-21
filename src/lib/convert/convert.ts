@@ -4,7 +4,7 @@ import { baseName, extensionOf, inputKind, pageFileName } from "./formats";
 import type { FromPdfFormat } from "./formats";
 import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
-import { extractTextLines, renderPagesToImages, toPdfImage } from "./pdfExport";
+import { extractTextLines, renderPagesToImages, toPdfImages } from "./pdfExport";
 import { readPagesForWord } from "./pdfToWord";
 import { fixPdfImport } from "./docxExact";
 import { setDocxPageColor } from "./docxPageColor";
@@ -56,7 +56,7 @@ export async function imageFilesToPdf(
   const images: PdfImage[] = [];
   for (const file of files) {
     try {
-      images.push(await toPdfImage(file.bytes));
+      images.push(...(await toPdfImages(file.bytes)));
     } catch (error) {
       throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
     }

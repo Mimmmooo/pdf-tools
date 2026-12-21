@@ -4,6 +4,37 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.23.0 (2026-12-22)
+
+- **Text that runs up, down or upside down is read.** The name beside a chart's axis, narrow table
+  headers, a book's spine and pages scanned sideways or upside down can now be selected, copied,
+  searched and exported, in English and Bangla. So can signs with their letters one below the
+  other. Before, such text was missing or left stray letters among the rest.
+- **Text at a slant is read as well:** the names below a chart's bars, stamps, and watermarks
+  such as "DRAFT" across a page. The text that a watermark covers is read without it. Photos of a
+  page held at an angle of up to 20 degrees are straightened first.
+- **Letters at the very edge of a picture are kept.** In cropped screenshots, Bangla words that
+  touched the edge could be missing.
+- **Pictures of nearly every format.** Besides JPG, PNG, WebP, GIF and BMP you can now add TIFF
+  (scans with many pages too), HEIC and HEIF from iPhones, AVIF, JPEG XL, JPEG 2000, SVG, icons,
+  Photoshop files, TGA, PCX, QOI, PNM and the raw photos of cameras. Their text is read as in all
+  others, on every system and without the internet.
+- **Signs and boards on photos are read** on their own, without the leaves and stones around them.
+  Photos without text are done sooner.
+- **Fewer wrong signs:** the answers A, B, C, D of a question, brackets in program code, Bangla
+  years, and tables of numbers that come after a Bangla page.
+- **Selecting text in one place takes nothing from another.** Columns that stand close together
+  are kept apart, each paragraph is selected as a whole before the one beside it, and a label that
+  runs up the page is selected along itself.
+- **Large headings beside small print** come out whole: "BIG NEWS", not "B G N EWS".
+- **Single numbers in tables and charts** are found more often, and columns of digits no longer
+  leave stray signs.
+- **Converting a page scanned sideways** gives a level page in Word and lines in the right order in
+  text files.
+- The button that reads the text of a picture is only an icon now; its name shows when the pointer
+  rests on it.
+- Pages you have opened before are read once more, to get the better text.
+
 ## 0.22.0 (2026-12-21)
 
 - **The text in a picture you add is read straight away.** Once the picture is in place and you

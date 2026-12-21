@@ -7,7 +7,7 @@ import type { RecognizedPage } from "./ocr";
  */
 
 /** Change when reading gives different results. */
-const VERSION = 1;
+const VERSION = 2;
 const NAME = "pdf-studio.reading";
 const STORE = "pages";
 /** Pages kept; the ones read longest ago go first. */

@@ -1,3 +1,5 @@
+import { PICTURE_EXTENSIONS } from "../pictures/kinds";
+
 /** Files that can be turned into a PDF with LibreOffice. */
 export const OFFICE_EXTENSIONS = [
   "doc",
@@ -39,7 +41,10 @@ export const OFFICE_EXTENSIONS = [
 ];
 
 /** Images that become PDF pages in the app itself. */
-export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "bmp"];
+export const IMAGE_EXTENSIONS = PICTURE_EXTENSIONS;
+
+/** The same for a file input: browsers do not take all of them for pictures. */
+export const PICTURE_FILES = ["image/*", ...IMAGE_EXTENSIONS.map((own) => `.${own}`)].join(",");
 
 export function extensionOf(name: string): string {
   const match = /\.([^.\\/]+)$/.exec(name);

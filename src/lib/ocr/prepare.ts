@@ -1,8 +1,13 @@
 import { leanOf } from "./deskew";
 import { evenOut } from "./evenOut";
-import { piecesOf } from "./pieces";
+import { heightOf, piecesOf, spotsOf, widthOf } from "./pieces";
 import type { Piece } from "./pieces";
 import { greyPicture } from "./pictureFile";
+import { partOf, sidewaysPieces, turnPicture } from "./turns";
+import type { Turn } from "./turns";
+import { slantedRows } from "./slants";
+import type { Slanted } from "./slants";
+import { behindText } from "./watermark";
 
 /**
  * Everything done to a page's picture before it is read: evened out, straightened, its pieces of
@@ -23,6 +28,16 @@ export interface Prepared {
   /** How far the page leaned, in degrees. */
   lean: number;
   pieces: Piece[];
+  /** Pieces that may run up or down; reading them tells. */
+  sideways: Piece[];
+  /** Whether it has far more spots than lines of text have letters, as photos do. */
+  isGrainy: boolean;
+  /** Signs and boards on a photo: places of one colour, which are read without what is around. */
+  signs: Piece[];
+  /** Rows of letters that may be text at a slant. */
+  slanted: Slanted[];
+  /** Pale letters behind the text, and the page without them. */
+  behind?: { rows: Slanted[]; without: Picture };
   /** `pixels` as a picture file for the recognition engine. */
   file: Uint8Array;
 }
@@ -86,13 +101,93 @@ export function emptyCorners({ data, width, height }: Picture, lean: number) {
 export function prepare(picture: Picture, key: string): Prepared {
   // Buttons and table headers are found where they stand level, so a leaning page starts afresh.
   const original = new Uint8ClampedArray(picture.data);
-  evenOut(picture);
-  const lean = leanOf(picture);
+  let { panels } = evenOut(picture);
+  const spots = spotsOf(picture);
+  const pieces = piecesOf(picture, spots);
+  // Lines that run up or down lean as much as the page does: measured with the page on its side.
+  const isSideways = mostlySideways(pieces, sidewaysPieces(picture, spots));
+  const isPhoto = isGrain(picture, spots.length, pieces);
+  const lean = isPhoto ? 0 : leanOf(isSideways ? turnPicture(picture, 90) : picture);
   let pixels = picture;
   if (lean !== 0) {
     pixels = turned({ ...picture, data: original }, lean);
-    evenOut(pixels);
+    panels = evenOut(pixels).panels;
     emptyCorners(pixels, lean);
   }
-  return { key, pixels, lean, pieces: piecesOf(pixels), file: greyPicture(pixels) };
+  const behind = behindText({ ...picture, data: original });
+  const rows = behind ? slantedRows(behind.letters, behind.spots, true) : [];
+  const ready = piecesAndFile(pixels, true);
+  return {
+    key,
+    lean,
+    ...ready,
+    signs: ready.isGrainy ? signsOf(pixels, panels.boxes) : [],
+    ...(behind && rows.length > 0 && { behind: { rows, without: behind.without } }),
+  };
+}
+
+/** The boards on a photo, without those that lie on others. */
+function signsOf(photo: Picture, all: Piece[]): Piece[] {
+  const boxes = all.filter(
+    (box) => heightOf(box) * widthOf(box) < photo.width * photo.height * 0.7,
+  );
+  const holds = (one: Piece, other: Piece) =>
+    one.x0 <= other.x0 && one.y0 <= other.y0 && one.x1 >= other.x1 && one.y1 >= other.y1;
+  return boxes.filter((box, at) => !boxes.slice(0, at).some((other) => holds(other, box)));
+}
+
+/** A picture with fewer spots than this is not a photo with much on it. */
+const FEWEST_GRAINS = 300;
+
+/** Whether what looks like lines of text lies all over each other, as the grain of a photo does. */
+const isGrain = ({ width, height }: Picture, spots: number, pieces: Piece[]) =>
+  spots > FEWEST_GRAINS &&
+  (areaOf(pieces) > width * height * 0.9 || spots > Math.max(1200, pieces.length * 150));
+
+function piecesAndFile(pixels: Picture, anyWay: boolean) {
+  const spots = spotsOf(pixels);
+  const pieces = piecesOf(pixels, spots);
+  return {
+    pixels,
+    pieces,
+    sideways: anyWay ? sidewaysPieces(pixels, spots) : [],
+    isGrainy: isGrain(pixels, spots.length, pieces),
+    slanted: anyWay ? slantedRows(pixels, spots) : [],
+    file: greyPicture(pixels),
+  };
+}
+
+const areaOf = (pieces: Piece[]) =>
+  pieces.reduce((sum, piece) => sum + heightOf(piece) * widthOf(piece), 0);
+
+/** Whether nearly all text of a page lies in these places. */
+export function mostlySideways(pieces: Piece[], sideways: Piece[]): boolean {
+  if (sideways.length < 2) return false;
+  const rest = pieces.filter(
+    (piece) =>
+      !sideways.some(
+        (place) =>
+          Math.min(place.x1, piece.x1) - Math.max(place.x0, piece.x0) > 0 &&
+          Math.min(place.y1, piece.y1) - Math.max(place.y0, piece.y0) > 0,
+      ),
+  );
+  return areaOf(rest) < areaOf(sideways) * 0.1;
+}
+
+/** A part of a picture made ready, or what is left without it, turned so that its text is level. */
+export interface Part {
+  places: Piece[];
+  /** Whether what is in the places stays, or all the rest. */
+  keep: boolean;
+  turn?: Turn;
+}
+
+export function cutOut(picture: Picture, { places, keep, turn }: Part): Prepared {
+  const part = partOf(picture, places, keep);
+  return {
+    key: "",
+    lean: 0,
+    signs: [],
+    ...piecesAndFile(turn ? turnPicture(part, turn) : part, false),
+  };
 }

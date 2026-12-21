@@ -1571,17 +1571,19 @@ export default function AnnotationLayer({
           return (
             <button
               className="ann-read-text"
-              aria-label="Read the text in this picture"
+              aria-label={
+                busy ? "Reading the text in this picture…" : "Read the text in this picture"
+              }
+              aria-busy={busy}
               disabled={busy}
               style={{
-                left: Math.max(2, Math.min(viewport.width - 120, selectionBox.left)),
+                left: Math.max(2, Math.min(viewport.width - 30, selectionBox.left)),
                 top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
               }}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={read}
             >
-              <ScanText size={14} />
-              {busy ? "Reading…" : "Read text"}
+              <ScanText size={15} />
             </button>
           );
         })()}

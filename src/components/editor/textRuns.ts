@@ -8,6 +8,7 @@ import { loadDocumentFont } from "../../lib/documentFonts";
 import type { PdfFontObject } from "../../lib/documentFonts";
 import { joinLinePieces } from "../../lib/linePieces";
 import { measureInk } from "../../lib/measureText";
+import { offLevel } from "../../lib/ocr/frames";
 import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
 import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
 import type { OcrLine } from "../../lib/ocr/ocrLines";
@@ -52,7 +53,9 @@ async function recognizedRuns(page: PDFPageProxy): Promise<TextRun[]> {
   return runsOfLines(page, (await recognizePage(page)).lines);
 }
 
-async function runsOfLines(page: PDFPageProxy, lines: OcrLine[]): Promise<TextRun[]> {
+async function runsOfLines(page: PDFPageProxy, all: OcrLine[]): Promise<TextRun[]> {
+  // Only level text can be replaced in place.
+  const lines = all.filter((line) => offLevel(line.angle) < 8 && !line.stacked);
   const [originX, originY] = page.view;
   await Promise.all([
     ensureWebFontsFor("ক", { font: "serif" }),

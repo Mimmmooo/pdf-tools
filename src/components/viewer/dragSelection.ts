@@ -1,4 +1,11 @@
-import { alongLines, isApart, isTowards, nearestText, placeOf } from "../../lib/nearestText";
+import {
+  alongLines,
+  isApart,
+  isTowards,
+  lengthOf,
+  nearestText,
+  placeOf,
+} from "../../lib/nearestText";
 import type { TextPlace } from "../../lib/nearestText";
 
 /**
@@ -12,12 +19,22 @@ interface Piece {
   /** Places on the screen, measured from the corner of the text layer. */
   place: TextPlace;
   angle: number;
+  /** Its size along and across the line. */
+  size: { width: number; height: number };
 }
 
 interface Layer {
   element: HTMLElement;
   pieces: Piece[];
-  /** How the lines of the page run, in degrees clockwise. */
+  /** The way the lines run that are being selected, in degrees clockwise. */
+  angle: number;
+}
+
+/** The text of a page, whichever way it runs. */
+interface Page {
+  element: HTMLElement;
+  pieces: Piece[];
+  /** The way most of it runs. */
   angle: number;
 }
 
@@ -28,7 +45,9 @@ const EDGE = 28;
 
 const turnOf = (transform: string) => Number(/rotate\((-?[\d.]+)deg\)/.exec(transform)?.[1] ?? 0);
 
-function readLayer(element: HTMLElement): Layer {
+const stretchOf = (transform: string) => Number(/scaleX\((-?[\d.]+)\)/.exec(transform)?.[1] ?? 1);
+
+function readPage(element: HTMLElement): Page {
   const corner = element.getBoundingClientRect();
   const turned = Number(element.dataset.mainRotation ?? 0);
   const pieces: Piece[] = [];
@@ -46,12 +65,49 @@ function readLayer(element: HTMLElement): Layer {
       top: rect.top - corner.top,
       bottom: rect.bottom - corner.top,
     };
-    pieces.push({ node: node as Text, place: placeOf(box, angle), angle });
+    // Of text at a slant, the box on the screen is larger than the text.
+    const size = {
+      width: parent.offsetWidth * stretchOf(parent.style.transform),
+      height: parent.offsetHeight,
+    };
+    pieces.push({ node: node as Text, place: placeOf(box, angle, size), angle, size });
     angles.set(angle, (angles.get(angle) ?? 0) + node.textContent.length);
   }
   const angle = [...angles].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
-  return { element, pieces: pieces.filter((piece) => piece.angle === angle), angle };
+  return { element, pieces, angle };
 }
+
+/** This far from a text, in heights of it, a drag that starts there is meant for it. */
+const BESIDE = 0.8;
+
+/**
+ * The way the text at a point runs: a label beside a chart is selected along itself, also when
+ * the drag starts just outside of it.
+ */
+function angleAt({ element, pieces, angle }: Page, { x, y }: Pointer): number {
+  const corner = element.getBoundingClientRect();
+  let [best, least] = [angle, BESIDE];
+  for (const piece of pieces) {
+    const [along, across] = alongLines(piece.angle, x - corner.left, y - corner.top);
+    const { left, right, top, bottom } = piece.place;
+    const away = Math.hypot(
+      Math.max(left - along, 0, along - right),
+      Math.max(top - across, 0, across - bottom),
+    );
+    const distance = away / Math.max(1, bottom - top);
+    if (distance < least) [best, least] = [piece.angle, distance];
+    if (least === 0) break;
+  }
+  return best;
+}
+
+/** The lines of a page that run one way; all others are left alone. */
+const layerOf = ({ element, pieces, angle }: Page, wanted: number): Layer => {
+  const own = pieces.filter((piece) => piece.angle === wanted);
+  // Another page may have no such lines.
+  if (own.length > 0) return { element, pieces: own, angle: wanted };
+  return { element, pieces: pieces.filter((piece) => piece.angle === angle), angle };
+};
 
 let letters: Intl.Segmenter | null | undefined;
 
@@ -63,17 +119,16 @@ function letterEnds(text: string): number[] {
 }
 
 /** How many letters of a piece lie before a point (`along`, on the screen). */
-function offsetIn({ node, angle }: Piece, along: number): number {
+function offsetIn({ node, angle, size }: Piece, along: number): number {
   const range = document.createRange();
   range.setStart(node, 0);
   const stops = [0, ...letterEnds(node.data)];
+  range.setEnd(node, node.length);
+  const start = placeOf(range.getBoundingClientRect(), angle, size).left;
   const placeAt = (stop: number) => {
-    if (stop === 0) {
-      range.setEnd(node, node.length);
-      return placeOf(range.getBoundingClientRect(), angle).left;
-    }
+    if (stop === 0) return start;
     range.setEnd(node, stop);
-    return placeOf(range.getBoundingClientRect(), angle).right;
+    return start + lengthOf(range.getBoundingClientRect(), angle, size.height);
   };
   let low = 0;
   let high = stops.length - 1;
@@ -164,15 +219,15 @@ export function startDragSelection(event: MouseEvent) {
   event.preventDefault();
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
-  const layers = new Map<HTMLElement, Layer>();
-  const layerOf = (element: HTMLElement): Layer => {
-    let layer = layers.get(element);
+  const pages = new Map<HTMLElement, Page>();
+  const pageOf = (element: HTMLElement): Page => {
+    let page = pages.get(element);
     // Text that was read from pictures in the meantime is new in the layer.
-    if (!layer || !layer.pieces.every(({ node }) => node.isConnected)) {
-      layer = readLayer(element);
-      layers.set(element, layer);
+    if (!page || !page.pieces.every(({ node }) => node.isConnected)) {
+      page = readPage(element);
+      pages.set(element, page);
     }
-    return layer;
+    return page;
   };
 
   const extending = event.shiftKey && selection.anchorNode?.isConnected;
@@ -182,10 +237,12 @@ export function startDragSelection(event: MouseEvent) {
   const [startX, startY] = [from.x - corner.left, from.y - corner.top];
   let pointer = from;
   let moved = false;
+  let angle: number | undefined;
   const extend = () => {
     const under = layerAt(root, pointer.x, pointer.y);
     if (!under) return;
-    const end = layerOf(under);
+    angle ??= angleAt(pageOf(start), from);
+    const end = layerOf(pageOf(under), angle);
     if (extending) {
       const focus = pieceAt(end, pointer);
       if (!focus) return;
@@ -195,7 +252,8 @@ export function startDragSelection(event: MouseEvent) {
     }
     if (!start.isConnected) return;
     const { left, top } = start.getBoundingClientRect();
-    const carets = caretsOf({ x: left + startX, y: top + startY }, layerOf(start), pointer, end);
+    const begin = under === start ? end : layerOf(pageOf(start), angle);
+    const carets = caretsOf({ x: left + startX, y: top + startY }, begin, pointer, end);
     if (!carets) return;
     const [anchor, focus] = carets;
     selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
