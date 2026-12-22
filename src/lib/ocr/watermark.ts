@@ -19,7 +19,10 @@ const FAINT = 14;
 const DARK = 110;
 /** This much of a page is plain paper when a watermark can be told from it. */
 const PLAIN = 0.5;
-/** The smallest letters of a watermark, in pixels: far larger than print. */
+/**
+ * The lowest letters of a watermark, in pixels: far higher than print. Pale print, such as grey
+ * text in a screenshot, joins into words as wide as that, but no higher than its lines.
+ */
 const LARGE = 90;
 
 /** Print covers this much of a pale letter, in pixels: a wider gap lies between two letters. */
@@ -59,6 +62,31 @@ function grown(mask: Uint8Array, width: number, height: number, reach: number): 
   return spread(spread(mask, height, width, 1, width), width, height, width, 1);
 }
 
+/** How far from the paper the marked pixels in the spots are, at most, leaving out the farthest. */
+function palest(
+  aways: Uint8Array,
+  marked: Uint8Array,
+  spots: Spot[],
+  width: number,
+  part: number,
+): number {
+  const counts = new Uint32Array(256);
+  let total = 0;
+  for (const spot of spots) {
+    for (let y = spot.y0; y < spot.y1; y += 1) {
+      for (let x = spot.x0; x < spot.x1; x += 1) {
+        const at = y * width + x;
+        if (!marked[at]) continue;
+        counts[aways[at]] += 1;
+        total += 1;
+      }
+    }
+  }
+  let shade = 0;
+  for (let seen = counts[0]; seen < total * part && shade < 255; seen += counts[shade]) shade += 1;
+  return shade;
+}
+
 /** The watermark of a page, when it has large pale letters; nothing for all other pages. */
 export function behindText(picture: Picture): Behind | null {
   const { data, width, height } = picture;
@@ -68,6 +96,8 @@ export function behindText(picture: Picture): Behind | null {
   const size = width * height;
   const faint = new Uint8Array(size);
   const dark = new Uint8Array(size);
+  /** How far each pixel is from the paper. */
+  const aways = new Uint8Array(size);
   let count = 0;
   for (let at = 0; at < size; at += 1) {
     const from = at * 4;
@@ -76,6 +106,7 @@ export function behindText(picture: Picture): Behind | null {
       Math.abs(data[from + 1] - color[1]),
       Math.abs(data[from + 2] - color[2]),
     );
+    aways[at] = away;
     // Coloured print is far from the paper in one colour only, but pale in the others.
     const darker = color[0] + color[1] + color[2] - data[from] - data[from + 1] - data[from + 2];
     if (darker >= DARK * 3 || away >= DARK * 1.6) dark[at] = 1;
@@ -113,16 +144,19 @@ export function behindText(picture: Picture): Behind | null {
   const spots = spotsOf(letters).filter((spot) => {
     const [high, wide] = [heightOf(spot), widthOf(spot)];
     const share = spot.ink / (high * wide);
-    return Math.max(high, wide) >= LARGE && share > 0.08 && share < 0.85 && wide < width * 0.6;
+    return high >= LARGE && share > 0.08 && share < 0.85 && wide < width * 0.6;
   });
   if (spots.length < 3 || spots.length > 60) return null;
   const without = { data: new Uint8ClampedArray(data), width, height };
   const own = grown(layer, width, height, 1);
+  // Pale print on the watermark, such as grey text, is darker than the watermark itself and stays.
+  const deepest = palest(aways, layer, spots, width, 0.9);
+  const most = deepest + Math.max(8, deepest * 0.25);
   for (const spot of spots) {
     for (let y = spot.y0; y < spot.y1; y += 1) {
       for (let x = spot.x0; x < spot.x1; x += 1) {
         const at = y * width + x;
-        if (!own[at] || dark[at]) continue;
+        if (!own[at] || dark[at] || aways[at] > most) continue;
         for (let channel = 0; channel < 3; channel += 1)
           without.data[at * 4 + channel] = color[channel];
       }

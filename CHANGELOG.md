@@ -4,6 +4,18 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.25.0 (2026-12-23)
+
+- **Grey and pale text is read.** Light grey text, as in many apps and websites, was taken for a
+  watermark and came out in scattered pieces, or not at all. It is now read like any other text;
+  watermarks such as "DRAFT" are still read on their own, and grey text that lies on one stays.
+- **Tables in pictures are read row by row**, so copied text keeps each row together.
+- **Fewer stray signs:** icons in menus and side bars, boxes to tick, and the edges of buttons are
+  no longer read as letters such as "©", "@", "(a)" or "]". Codes such as INV-20419 keep their
+  capitals.
+- **Search finds curly quotes and dashes** when you type straight ones, and the other way round:
+  "it's" finds "it’s", and 4-9 finds 4–9.
+
 ## 0.24.0 (2026-12-23)
 
 - **Small text in screenshots is read far better.** Pictures whose letters are only a few pixels

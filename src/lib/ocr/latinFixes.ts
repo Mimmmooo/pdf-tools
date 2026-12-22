@@ -1,3 +1,4 @@
+import { withWords } from "./ocrLines";
 import type { OcrLine, OcrWord } from "./ocrLines";
 
 /** Letters that the engines write for digits: O for 0, and I or l for 1. */
@@ -37,6 +38,38 @@ const SIZE = /^([KMGT])8(\/s)?$/;
 /** "No:BX0583216": a label and its value, read as one word because the space is small. */
 const LABELLED = /^(\p{L}{2,}:)([\p{Lu}\d][\p{L}\d./-]{2,})$/u;
 
+/**
+ * A code of capitals and digits, such as INV-20419 or AB12C, with its small letters made capitals
+ * where they look the same. A last "s" stays, as in "PDFs" or "IDs".
+ */
+export function codeInCapitals(text: string): string {
+  if (!/\d/.test(text) || /[^\p{Lu}\p{N}cosuvwx./#-]/u.test(text)) return text;
+  const capitals = text.match(/\p{Lu}/gu)?.length ?? 0;
+  // Small letters that look like their capitals.
+  const small = text.match(/[cosuvwx]/g)?.length ?? 0;
+  if (small === 0 || capitals < 2 || small >= capitals || /s(?!\p{L})/u.test(text)) return text;
+  return text.toUpperCase();
+}
+
+/** A bracket on its own, which is mostly the edge of a button or a box: printed ones hold words. */
+const isLoneBracket = (word: OcrWord, next: OcrWord | undefined, before: OcrWord | undefined) =>
+  /^[[\]]$/.test(word.text) && next?.text !== "]" && before?.text !== "[";
+
+/** A sign on its own that is an icon or a box to tick, not a bullet, an amount or a sum: "©", "⑧". */
+const ICON = /^[\p{So}\p{No}@]$/u;
+const BULLET = /[■□▪▫●○◦•►▶◆◇]/;
+
+/**
+ * An icon before or after a label, as in menus, side bars and forms: far from the word beside it,
+ * which the engine is sure of, and a sign on its own or a few the engine is unsure of.
+ */
+function isIcon(word: OcrWord, beside: OcrWord | undefined, height: number): boolean {
+  if (!beside || beside.confidence < 85) return false;
+  const gap = Math.max(beside.box[0] - word.box[2], word.box[0] - beside.box[2]);
+  if (ICON.test(word.text) && !BULLET.test(word.text)) return gap > height * 0.4;
+  return gap > height * 0.5 && word.text.length <= 3 && word.confidence < 65;
+}
+
 /** The word as two, each with its share of the box by its letters. */
 function split(word: OcrWord, first: string, second: string): OcrWord[] {
   const [left, top, right, bottom] = word.box;
@@ -57,11 +90,21 @@ function isRepeat(word: OcrWord, before: OcrWord | undefined): boolean {
 
 /** English words of each line with letters and digits that were taken for each other put right. */
 export function withLatinFixes(lines: OcrLine[]): OcrLine[] {
-  return lines.map((line) => {
+  return lines.flatMap((line) => {
     let changed = false;
+    let dropped = false;
+    const height = line.box[3] - line.box[1];
     const words: OcrWord[] = [];
     line.words.forEach((word, index) => {
-      let text = numberInBangla(numberWithDigits(word.text));
+      const next = line.words[index + 1];
+      if (
+        isLoneBracket(word, next, line.words[index - 1]) ||
+        ((index === 0 || !next) && isIcon(word, next ?? line.words[index - 1], height))
+      ) {
+        dropped = true;
+        return;
+      }
+      let text = codeInCapitals(numberInBangla(numberWithDigits(word.text)));
       const before = line.words[index - 1]?.text;
       if (before && /\d$/.test(before)) text = text.replace(SIZE, "$1B$2");
       const labelled = LABELLED.exec(text);
@@ -74,8 +117,9 @@ export function withLatinFixes(lines: OcrLine[]): OcrLine[] {
         else words.push(part);
       }
     });
-    if (!changed) return line;
-    return { ...line, words, text: words.map(({ text }) => text).join(" ") };
+    if (dropped) return words.length > 0 ? [withWords(line, words)] : [];
+    if (!changed) return [line];
+    return [{ ...line, words, text: words.map(({ text }) => text).join(" ") }];
   });
 }
 

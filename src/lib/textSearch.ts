@@ -69,11 +69,23 @@ export function buildPageIndex(items: SearchTextItem[]): PageTextIndex {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A case-insensitive pattern where any run of spaces in the query matches any whitespace. */
+/** Signs typed one way and printed or read another: straight and curly quotes, dashes. */
+const KINDS = ["['‘’‛`´]", '["“”„]', "[-‐‑‒–—]"];
+
+const wordPattern = (word: string) =>
+  escapeRegExp(word).replace(
+    /['‘’"“”\-–—]/g,
+    (sign) => KINDS.find((kind) => kind.includes(sign)) ?? sign,
+  );
+
+/**
+ * A case-insensitive pattern where any run of spaces in the query matches any whitespace, and a
+ * quote or a dash matches the others of its kind.
+ */
 export function queryPattern(query: string): RegExp | null {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return null;
-  return new RegExp(words.map(escapeRegExp).join("\\s+"), "giu");
+  return new RegExp(words.map(wordPattern).join("\\s+"), "giu");
 }
 
 function lineOf(lineStarts: number[], offset: number): number {
