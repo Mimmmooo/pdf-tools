@@ -787,8 +787,12 @@ export function inReadingOrder(all: OcrLine[]): OcrLine[] {
 
 /** Lines of a page in another language without the Bangla letters that specks were taken for. */
 export function withoutStrayBangla(lines: OcrLine[]): OcrLine[] {
+  // Without any Bangla word, a lone Bangla digit or letter is a ring or a dot taken for one.
+  const lone = hasSureBangla(lines) ? null : /^[^\p{L}\p{N}]*[\u0980-\u09ff]{1,2}[^\p{L}\p{N}]*$/u;
   return lines.flatMap((line) => {
-    const words = line.words.filter((word) => !BENGALI.test(word.text) || word.confidence >= 80);
+    const words = line.words.filter(
+      (word) => !BENGALI.test(word.text) || (word.confidence >= 80 && !lone?.test(word.text)),
+    );
     if (words.length === line.words.length) return [line];
     return words.length > 0 ? [withWords(line, words)] : [];
   });

@@ -664,47 +664,92 @@ function drawSmoothly(context: CanvasRenderingContext2D) {
   });
 }
 
-async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPage> {
+/** Lines of text are read best when they are about this many pixels high. */
+const LINE_PIXELS = 36;
+/** Lines lower than this are drawn larger before they are read, as small screenshot text is. */
+const SMALL_LINE = 26;
+/** A picture is drawn at most this many times larger for that. */
+const MOST_ENLARGED = 3;
+
+/** How high its lines of text are in pixels, in the middle; 0 when it has none. */
+function lineHeight(pieces: Piece[]): number {
+  const heights = pieces
+    .filter(({ x0, y0, x1, y1 }) => x1 - x0 >= (y1 - y0) * 1.5)
+    .map(({ y0, y1 }) => y1 - y0)
+    .sort((a, b) => a - b);
+  return heights.length > 0 ? heights[heights.length >> 1] : 0;
+}
+
+/** Part of a page drawn at `scale`, on white. Gives back the canvas, to be emptied after. */
+async function drawArea(
+  page: PDFPageProxy,
+  [left, , right, top]: Box,
+  height: number,
+  scale: number,
+): Promise<{ canvas: HTMLCanvasElement; context: CanvasRenderingContext2D }> {
   const base = page.getViewport({ scale: 1 });
-  const [left, bottom, right, top] = area?.box ?? [0, 0, base.width, base.height];
-  const width = right - left;
-  const height = top - bottom;
-  const wanted = Math.max(DPI / 72, Math.min(area?.density ?? 0, MAX_DPI / 72));
-  const scale = Math.min(wanted, MAX_SIDE / Math.max(width, height));
   const viewport = page.getViewport({
     scale,
     offsetX: -left * scale,
     offsetY: -(base.height - top) * scale,
   });
   const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(width * scale);
+  canvas.width = Math.ceil((right - left) * scale);
   canvas.height = Math.ceil(height * scale);
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) {
+    canvas.width = 0;
+    throw new Error("This page could not be read.");
+  }
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  drawSmoothly(context);
+  await page.render({ canvasContext: context, viewport }).promise;
+  return { canvas, context };
+}
+
+async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPage> {
+  const base = page.getViewport({ scale: 1 });
+  const box: Box = area?.box ?? [0, 0, base.width, base.height];
+  const [left, bottom, right, top] = box;
+  const width = right - left;
+  const height = top - bottom;
+  const wanted = Math.max(DPI / 72, Math.min(area?.density ?? 0, MAX_DPI / 72));
+  const largest = MAX_SIDE / Math.max(width, height);
+  let scale = Math.min(wanted, largest);
+  let drawn = await drawArea(page, box, height, scale);
   try {
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new Error("This page could not be read.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    drawSmoothly(context);
-    await page.render({ canvasContext: context, viewport }).promise;
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    let pixels = drawn.context.getImageData(0, 0, drawn.canvas.width, drawn.canvas.height);
     const key = await keyOf(pixels);
     // Read before, in this session or an earlier one: no engine is needed.
     let result = results.get(key) ?? (await keptReading(key));
     if (result) results.delete(key);
     else {
-      result = await withEngine(async (engine) => {
-        const prepared = await preparePicture(pixels, key);
-        const read = await readAllWays(engine, prepared, scale, height);
-        return read;
-      });
+      let prepared = await preparePicture(pixels, key);
+      // Small letters, as in screenshots, are read far better drawn larger.
+      const high = lineHeight(prepared.pieces);
+      const larger = Math.min(
+        largest,
+        scale * Math.min(MOST_ENLARGED, high > 0 ? LINE_PIXELS / high : 1),
+      );
+      if (high > 0 && high < SMALL_LINE && larger > scale * 1.2) {
+        drawn.canvas.width = 0;
+        scale = larger;
+        drawn = await drawArea(page, box, height, scale);
+        pixels = drawn.context.getImageData(0, 0, drawn.canvas.width, drawn.canvas.height);
+        prepared = await preparePicture(pixels, await keyOf(pixels));
+      }
+      const ready = prepared;
+      result = await withEngine((engine) => readAllWays(engine, ready, scale, height));
+      const { canvas, context } = drawn;
       for (const line of result.lines) {
         const [x1, y1, x2, y2] = line.box;
         const x = Math.max(0, Math.floor(x1 * scale));
         const y = Math.max(0, Math.floor((height - y2) * scale));
         const wide = Math.min(canvas.width - x, Math.ceil((x2 - x1) * scale));
-        const high = Math.min(canvas.height - y, Math.ceil((y2 - y1) * scale));
-        if (wide > 1 && high > 1) {
-          line.color = sampleTextColors(context.getImageData(x, y, wide, high)).text;
+        const tall = Math.min(canvas.height - y, Math.ceil((y2 - y1) * scale));
+        if (wide > 1 && tall > 1) {
+          line.color = sampleTextColors(context.getImageData(x, y, wide, tall)).text;
         }
       }
       void keepReading(key, result);
@@ -713,7 +758,7 @@ async function recognize(page: PDFPageProxy, area?: Area): Promise<RecognizedPag
     if (results.size > RESULTS_KEPT) results.delete(results.keys().next().value!);
     return area ? moved(result, left, bottom) : result;
   } finally {
-    canvas.width = 0;
+    drawn.canvas.width = 0;
   }
 }
 

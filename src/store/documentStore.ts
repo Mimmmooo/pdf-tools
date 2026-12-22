@@ -73,6 +73,11 @@ interface DocumentState {
   redo: (id: string) => void;
   /** Go to a step of the history, counted from the oldest. Later steps can be redone. */
   jumpTo: (id: string, index: number) => void;
+  /**
+   * Take a step out of the history, counted from the oldest. The other steps stay as they are;
+   * taking out the step shown goes to the one before it (or after it, for the first).
+   */
+  removeStep: (id: string, index: number) => void;
   markSaved: (id: string, path: string | null, name: string, fingerprint?: string) => void;
 }
 
@@ -109,6 +114,26 @@ function atStep(doc: PdfDocumentEntry, index: number): Partial<PdfDocumentEntry>
     ...changed,
     history: states.slice(0, index),
     future: states.slice(index + 1).reverse(),
+  };
+}
+
+/** The history without one of its steps. */
+function withoutStep(doc: PdfDocumentEntry, index: number): Partial<PdfDocumentEntry> | null {
+  const states = [...doc.history, snapshot(doc), ...[...doc.future].reverse()];
+  const current = doc.history.length;
+  if (states.length < 2 || !states[index]) return null;
+  const kept = states.filter((_, other) => other !== index);
+  if (index !== current) {
+    const at = index < current ? current - 1 : current;
+    return { history: kept.slice(0, at), future: kept.slice(at + 1).reverse() };
+  }
+  // The step shown is taken out: the one before it is shown, or for the first one, the next.
+  const at = index > 0 ? index - 1 : 0;
+  return {
+    ...kept[at],
+    ...changed,
+    history: kept.slice(0, at),
+    future: kept.slice(at + 1).reverse(),
   };
 }
 
@@ -234,6 +259,11 @@ export const useDocumentStore = create<DocumentState>()((set) => ({
   jumpTo: (id, index) =>
     set((state) => ({
       documents: updateDocument(state.documents, id, (doc) => atStep(doc, index)),
+    })),
+
+  removeStep: (id, index) =>
+    set((state) => ({
+      documents: updateDocument(state.documents, id, (doc) => withoutStep(doc, index)),
     })),
 
   markSaved: (id, path, name, fingerprint) =>

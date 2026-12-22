@@ -178,76 +178,82 @@ export default function App() {
         }}
       />
 
-      {error && (
-        <div className="file-error" role="alert">
-          <span>{error}</span>
-          <button className="link-button" onClick={() => setError("")}>
-            Dismiss
-          </button>
-        </div>
-      )}
+      {/* Notes float over the page, under the header, so nothing below them moves. */}
+      <div className="toasts">
+        {error && (
+          <div className="file-error" role="alert">
+            <span>{error}</span>
+            <button className="link-button" onClick={() => setError("")}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
-      {status && (
-        <div className="notice" role="status">
-          <span>{status}</span>
-        </div>
-      )}
+        {status && (
+          <div className="notice" role="status">
+            <span>{status}</span>
+          </div>
+        )}
 
-      {restored.length > 0 && (
-        <div className="notice" role="status">
-          <span>
-            Your changes to {restored.join(", ")} are back. <strong>Edit history</strong> in the
-            toolbar shows every step.
-          </span>
-          <button className="link-button" onClick={() => useWorkStore.setState({ restored: [] })}>
-            Dismiss
-          </button>
-        </div>
-      )}
+        {restored.length > 0 && (
+          <div className="notice" role="status">
+            <span>
+              Your changes to {restored.join(", ")} are back. <strong>Edit history</strong> in the
+              toolbar shows every step.
+            </span>
+            <button className="link-button" onClick={() => useWorkStore.setState({ restored: [] })}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
-      {justUpdated && (
-        <div
-          className="notice"
-          role="status"
-          onPointerEnter={() => setNoticeHeld(true)}
-          onPointerLeave={() => setNoticeHeld(false)}
-          onFocus={() => setNoticeHeld(true)}
-          onBlur={() => setNoticeHeld(false)}
-        >
-          <span>PDF Studio was updated to version {__APP_VERSION__}.</span>
-          <button
-            className="link-button"
-            onClick={() => {
-              rememberVersion();
-              openSettings("whats-new");
-            }}
+        {justUpdated && (
+          <div
+            className="notice"
+            role="status"
+            onPointerEnter={() => setNoticeHeld(true)}
+            onPointerLeave={() => setNoticeHeld(false)}
+            onFocus={() => setNoticeHeld(true)}
+            onBlur={() => setNoticeHeld(false)}
           >
-            See what’s new
-          </button>
-          <button className="link-button" onClick={rememberVersion}>
-            Dismiss
-          </button>
-        </div>
-      )}
+            <span>PDF Studio was updated to version {__APP_VERSION__}.</span>
+            <button
+              className="link-button"
+              onClick={() => {
+                rememberVersion();
+                openSettings("whats-new");
+              }}
+            >
+              See what’s new
+            </button>
+            <button className="link-button" onClick={rememberVersion}>
+              Dismiss
+            </button>
+          </div>
+        )}
 
-      {askForStar && view === "home" && (
-        <div className="notice" role="status">
-          <Star size={16} />
-          <span>Enjoying PDF Studio? A star on GitHub helps other people find it.</span>
-          <button
-            className="link-button"
-            onClick={() => {
-              updatePreferences({ starAnswered: true });
-              openLink("repository");
-            }}
-          >
-            Star on GitHub
-          </button>
-          <button className="link-button" onClick={() => updatePreferences({ starAnswered: true })}>
-            No thanks
-          </button>
-        </div>
-      )}
+        {askForStar && view === "home" && (
+          <div className="notice" role="status">
+            <Star size={16} />
+            <span>Enjoying PDF Studio? A star on GitHub helps other people find it.</span>
+            <button
+              className="link-button"
+              onClick={() => {
+                updatePreferences({ starAnswered: true });
+                openLink("repository");
+              }}
+            >
+              Star on GitHub
+            </button>
+            <button
+              className="link-button"
+              onClick={() => updatePreferences({ starAnswered: true })}
+            >
+              No thanks
+            </button>
+          </div>
+        )}
+      </div>
 
       {view === "convert" && (
         <ConvertPage
