@@ -627,7 +627,7 @@ const isRepeated = (mark: OcrWord, lines: Array<{ words: OcrWord[] }>) =>
     ),
   );
 
-const withWords = (line: OcrLine, words: OcrWord[]): OcrLine => {
+export const withWords = (line: OcrLine, words: OcrWord[]): OcrLine => {
   const box = unionBox(words.map((word) => word.box));
   return {
     ...line,
@@ -776,19 +776,55 @@ export function inReadingOrder(all: OcrLine[]): OcrLine[] {
     if (block.length < 2 || words(block) < block.length * 2) continue;
     for (const line of block) running.set(line, block);
   }
+  const grids = gridsOf(lines.filter((line) => !running.has(line)));
   const done = new Set<OcrLine>();
   return lines.flatMap((line) => {
     if (done.has(line)) return [];
-    const block = running.get(line) ?? [line];
+    const block = running.get(line) ?? grids.get(line) ?? [line];
     block.forEach((one) => done.add(one));
     return block;
   });
 }
 
+/**
+ * Cells that stand in rows and columns, as in a table, with each of them its whole table, row by
+ * row. The engine may give a column of it before the rows beside it.
+ */
+function gridsOf(cells: OcrLine[]): Map<OcrLine, OcrLine[]> {
+  const rows: OcrLine[][] = [];
+  for (const cell of [...cells].sort((a, b) => b.box[3] - a.box[3])) {
+    const row = rows.find((one) => one.every((other) => sameRow(cell.box, other.box)));
+    if (row) row.push(cell);
+    else rows.push([cell]);
+  }
+  for (const row of rows) row.sort((a, b) => a.box[0] - b.box[0]);
+  rows.sort((a, b) => b[0].box[3] - a[0].box[3]);
+  /** Whether a row goes on with the one above it: as many cells, each below its own. */
+  const goesOn = (row: OcrLine[], above: OcrLine[]) =>
+    row.length >= 2 &&
+    row.length === above.length &&
+    above[0].box[1] - row[0].box[3] < heightOfLine(row[0]) * 2.5 &&
+    row.every((cell, at) => overlap(cell.box, above[at].box, 0) > 0);
+  const grids = new Map<OcrLine, OcrLine[]>();
+  let grid: OcrLine[][] = [];
+  const close = () => {
+    if (grid.length >= 2) for (const cell of grid.flat()) grids.set(cell, grid.flat());
+  };
+  for (const row of rows) {
+    if (grid.length > 0 && goesOn(row, grid[grid.length - 1])) grid.push(row);
+    else {
+      close();
+      grid = [row];
+    }
+  }
+  close();
+  return grids;
+}
+
 /** Lines of a page in another language without the Bangla letters that specks were taken for. */
 export function withoutStrayBangla(lines: OcrLine[]): OcrLine[] {
   // Without any Bangla word, a lone Bangla digit or letter is a ring or a dot taken for one.
-  const lone = hasSureBangla(lines) ? null : /^[^\p{L}\p{N}]*[\u0980-\u09ff]{1,2}[^\p{L}\p{N}]*$/u;
+  const lone = hasSureBangla(lines) ? null : /^[^\p{L}]*[\u0980-\u09ff]{1,2}[^\p{L}]*$/u;
   return lines.flatMap((line) => {
     const words = line.words.filter(
       (word) => !BENGALI.test(word.text) || (word.confidence >= 80 && !lone?.test(word.text)),
