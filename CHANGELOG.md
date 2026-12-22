@@ -4,6 +4,21 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.24.0 (2026-12-23)
+
+- **Small text in screenshots is read far better.** Pictures whose letters are only a few pixels
+  high, such as screenshots of apps, error messages and code, are now drawn larger before they are
+  read. A screenshot made small on the page could lose two thirds of its words; now it is read as
+  well as at full size, with fewer wrong letters and numbers.
+- **Pictures added to a PDF that was read before are read too.** In a PDF exported from PDF Studio,
+  or one another program had read, the text of new pictures was not read at all. Now only the
+  pictures read then are left as they are.
+- **Fewer stray signs** in English pictures: rings and dots are no longer taken for Bangla digits.
+- **Notes float over the page.** Messages such as "updated to version" or "Reading the text in the
+  pictures" now pop up under the top bar, so the toolbar and the page no longer move down.
+- **Take steps out of the edit history.** Each step has a × (or press Delete on it). Taking out the
+  step shown goes back to the one before it.
+
 ## 0.23.0 (2026-12-22)
 
 - **Text that runs up, down or upside down is read.** The name beside a chart's axis, narrow table

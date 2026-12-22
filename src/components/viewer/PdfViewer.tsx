@@ -1228,7 +1228,14 @@ function LoadedViewer({
           onUndo={actions.undo}
           onRedo={actions.redo}
           onExport={() => void actions.exportPdf()}
-          history={<HistoryMenu doc={doc} busy={actions.busy} onJump={actions.jumpTo} />}
+          history={
+            <HistoryMenu
+              doc={doc}
+              busy={actions.busy}
+              onJump={actions.jumpTo}
+              onRemove={actions.removeStep}
+            />
+          }
           onPrint={() => void print()}
           onDetails={() => setDetailsOpen(true)}
           pageNumber={currentPage}

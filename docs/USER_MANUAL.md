@@ -190,7 +190,7 @@ Use the curved arrows at the top right, or press Ctrl/⌘ + Z to undo and Ctrl/�
 
 ### Edit history
 
-Click the clock with the arrow, next to undo and redo, to see every step with its time, newest first. Click a step to see the PDF as it was then; click a later one to go forward again. If you change something after going back, the steps after it are replaced. PDF Studio keeps up to 300 steps, and up to 20 for changes to the pages themselves.
+Click the clock with the arrow, next to undo and redo, to see every step with its time, newest first. Click a step to see the PDF as it was then; click a later one to go forward again. If you change something after going back, the steps after it are replaced. To take a step out of the list, click the **×** beside it (or press Delete on it); taking out the step you are on goes back to the one before it. PDF Studio keeps up to 300 steps, and up to 20 for changes to the pages themselves.
 
 ### How edits are exported
 

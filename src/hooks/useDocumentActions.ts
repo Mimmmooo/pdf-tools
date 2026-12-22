@@ -32,6 +32,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
   const undo = useDocumentStore((state) => state.undo);
   const redo = useDocumentStore((state) => state.redo);
   const jumpTo = useDocumentStore((state) => state.jumpTo);
+  const removeStep = useDocumentStore((state) => state.removeStep);
   const setBusy = useDocumentStore((state) => state.setBusy);
   const setError = useDocumentStore((state) => state.setError);
   const busy = useDocumentStore((state) => state.busy);
@@ -133,6 +134,7 @@ export function useDocumentActions(doc: PdfDocumentEntry) {
     undo: () => undo(doc.id),
     redo: () => redo(doc.id),
     jumpTo: (index: number) => jumpTo(doc.id, index),
+    removeStep: (index: number) => removeStep(doc.id, index),
     runTask,
   };
 }

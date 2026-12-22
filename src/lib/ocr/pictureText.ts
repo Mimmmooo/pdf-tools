@@ -41,6 +41,12 @@ const touching = (a: Box, b: Box) =>
   Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > -2 &&
   Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > -2;
 
+const middleIn = (line: Box, area: Box) => {
+  const x = (line[0] + line[2]) / 2;
+  const y = (line[1] + line[3]) / 2;
+  return x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3];
+};
+
 /** Pictures of a page, with the strips and tiles many scans are made of put together. */
 export function pictureRegions(
   pictures: Array<{
@@ -94,7 +100,12 @@ export function pictureRegions(
     .sort((a, b) => areaOf(b.box) - areaOf(a.box));
 }
 
-/** Letters drawn invisibly: a program has read this page's pictures before. */
+/** This many letters drawn invisibly tell that a program has read a page's pictures before. */
+const READ_BEFORE = 20;
+/** A picture with this many letters of text on it was read then. */
+const READ_BEFORE_IN = 3;
+
+/** Letters drawn invisibly. */
 function hiddenLetters(fnArray: number[], argsArray: unknown[][]): number {
   const { OPS } = pdfjsLib;
   let hidden = false;
@@ -158,6 +169,8 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
   const content = await page.getTextContent();
   const fontNames = new Set<string>();
   const real: Box[] = [];
+  /** Where the text is, with how many letters, to tell the pictures that were read before. */
+  const written: Array<{ box: Box; letters: number }> = [];
   let text = "";
   for (const item of content.items) {
     if (!("str" in item) || !item.str.trim()) continue;
@@ -176,23 +189,32 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
     ];
     const xs = corners.map(([x]) => x);
     const ys = corners.map(([, y]) => y);
-    real.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+    const box: Box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    real.push(box);
+    written.push({ box, letters: item.str.trim().length });
   }
   const names = [...fontNames];
-  if (names.some((name) => READ_TEXT_FONT.test(name))) return NOTHING;
-  if (hiddenLetters(operators.fnArray, argsArray) >= 20) return NOTHING;
+  // A program read this page before and wrote what it found as hidden text. The pictures with
+  // that text on them are left as they are; pictures added since are still read.
+  const readBefore =
+    names.some((name) => READ_TEXT_FONT.test(name)) ||
+    hiddenLetters(operators.fnArray, argsArray) >= READ_BEFORE;
+  const isNew = ({ box }: Region) =>
+    written.reduce((sum, item) => sum + (middleIn(item.box, box) ? item.letters : 0), 0) <
+    READ_BEFORE_IN;
 
-  if (await needsRecognition(page, text, names)) {
+  if (!readBefore && (await needsRecognition(page, text, names))) {
     const { lines } = await recognizePage(page);
     const unknown = /[\ue000-\uf8ff\ufffd]/.test(text);
     const replacesText =
       lines.length > 0 && (unknown || names.some((name) => LEGACY_BANGLA_FONT.test(name)));
     return { lines: replacesText ? lines : withoutRealText(lines, real), replacesText };
   }
-  if (regions.length === 0) return NOTHING;
+  const unread = readBefore ? regions.filter(isNew) : regions;
+  if (unread.length === 0) return NOTHING;
   const found: OcrLine[] = [];
   // From the top of the page down.
-  for (const region of [...regions].sort((a, b) => b.box[3] - a.box[3])) {
+  for (const region of [...unread].sort((a, b) => b.box[3] - a.box[3])) {
     found.push(...(await recognizeArea(page, region)).lines);
   }
   return { lines: withoutRealText(found, real), replacesText: false };
@@ -214,12 +236,6 @@ export function onPictureTextChange(listener: (page: PDFPageProxy) => void): () 
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-
-const middleIn = (line: Box, area: Box) => {
-  const x = (line[0] + line[2]) / 2;
-  const y = (line[1] + line[3]) / 2;
-  return x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3];
-};
 
 /**
  * Read one picture of a page now, also one that is left out when the page is read: a small one,
