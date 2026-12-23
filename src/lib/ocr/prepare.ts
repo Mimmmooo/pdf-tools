@@ -7,6 +7,7 @@ import { partOf, sidewaysPieces, turnPicture } from "./turns";
 import type { Turn } from "./turns";
 import { slantedRows } from "./slants";
 import type { Slanted } from "./slants";
+import { withoutRules, withoutStrikes } from "./strikes";
 import { behindText } from "./watermark";
 
 /**
@@ -102,6 +103,7 @@ export function prepare(picture: Picture, key: string): Prepared {
   // Buttons and table headers are found where they stand level, so a leaning page starts afresh.
   const original = new Uint8ClampedArray(picture.data);
   let { panels } = evenOut(picture);
+  withoutStrikes(picture);
   const spots = spotsOf(picture);
   const pieces = piecesOf(picture, spots);
   // Lines that run up or down lean as much as the page does: measured with the page on its side.
@@ -112,8 +114,11 @@ export function prepare(picture: Picture, key: string): Prepared {
   if (lean !== 0) {
     pixels = turned({ ...picture, data: original }, lean);
     panels = evenOut(pixels).panels;
+    withoutStrikes(pixels);
     emptyCorners(pixels, lean);
   }
+  // Measuring the lean needs them; reading does not.
+  withoutRules(pixels);
   const behind = behindText({ ...picture, data: original });
   const rows = behind ? slantedRows(behind.letters, behind.spots, true) : [];
   const ready = piecesAndFile(pixels, true);

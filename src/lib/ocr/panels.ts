@@ -288,6 +288,50 @@ function insideOf(
   return inside;
 }
 
+/** A part of what a region goes around this large, in both ways, is a surface, not letters. */
+const SURFACE = { share: 0.15, side: 0.2 };
+
+/**
+ * What a region goes around, split into letters and parts as large as surfaces of their own: a
+ * sheet of paper lying on a desk is not letters on the desk.
+ */
+function lettersOf(inside: number[], region: Region, columns: number) {
+  const { left, top, right, bottom } = region;
+  const [wide, high] = [right - left + 1, bottom - top + 1];
+  const area = wide * high;
+  const isInside = new Set(inside);
+  const seen = new Set<number>();
+  const kept: number[] = [];
+  const surfaces: number[][] = [];
+  for (const start of inside) {
+    if (seen.has(start)) continue;
+    const part = [start];
+    seen.add(start);
+    const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    for (let next = 0; next < part.length; next += 1) {
+      const at = part[next];
+      const [x, y] = [at % columns, (at / columns) | 0];
+      box.left = Math.min(box.left, x);
+      box.right = Math.max(box.right, x);
+      box.top = Math.min(box.top, y);
+      box.bottom = Math.max(box.bottom, y);
+      for (const near of [x > 0 ? at - 1 : -1, at + 1, at - columns, at + columns]) {
+        if (near < 0 || seen.has(near) || !isInside.has(near)) continue;
+        if (near === at + 1 && x === columns - 1) continue;
+        seen.add(near);
+        part.push(near);
+      }
+    }
+    const isSurface =
+      part.length > area * SURFACE.share &&
+      box.right - box.left + 1 > wide * SURFACE.side &&
+      box.bottom - box.top + 1 > high * SURFACE.side;
+    if (isSurface) surfaces.push(part);
+    else kept.push(...part);
+  }
+  return { kept, surfaces };
+}
+
 /** Whether a region reaches along all four sides of its box, as no letter does. */
 function hasSides(
   { left, top, right, bottom }: Region,
@@ -315,7 +359,13 @@ export function panelsOf(pixels: Pixels): Panels {
   const { parent, large } = surfaces(pixels, columns, rows);
   const of = new Int32Array(columns * rows).fill(-1);
   const marks = new Int32Array(columns * rows);
-  const found: Array<{ cells: number[]; area: number; color: PanelColor; box: Piece }> = [];
+  const found: Array<{
+    cells: number[];
+    surfaces: number[][];
+    area: number;
+    color: PanelColor;
+    box: Piece;
+  }> = [];
   const taken = new Set<number>();
   large.sort((a, b) => areaOf(b) - areaOf(a));
   let looked = 0;
@@ -326,10 +376,11 @@ export function panelsOf(pixels: Pixels): Panels {
     const mark = index + 1;
     const region = regionOf(pixels, surface, parent, columns, marks, mark);
     looked += region.cells.length + areaOf(region);
-    const inside = insideOf(region, marks, mark, columns, rows);
+    const around = insideOf(region, marks, mark, columns, rows);
     const area = areaOf(region);
     // A word whose letters hang together, as in Bangla, leaves much of its box open.
-    if (inside.length < 6 || (region.cells.length + inside.length) / area < SOLID) return;
+    if (around.length < 6 || (region.cells.length + around.length) / area < SOLID) return;
+    const { kept: inside, surfaces } = lettersOf(around, region, columns);
     const wide = region.right - region.left > (region.bottom - region.top) * 1.8;
     // An "O" or a "B" goes around something as well.
     if (!(region.cells.length > area * 0.85 || wide || hasSides(region, marks, mark, columns))) {
@@ -342,12 +393,21 @@ export function panelsOf(pixels: Pixels): Panels {
       x1: Math.min(pixels.width, (region.right + 1) * STEP),
       y1: Math.min(pixels.height, (region.bottom + 1) * STEP),
     };
-    found.push({ cells: region.cells.concat(inside), area, color: surface.color, box });
+    found.push({ cells: region.cells.concat(inside), surfaces, area, color: surface.color, box });
   });
   // Smaller ones lie on larger ones, also when a small part of the larger one was found last.
   found.sort((a, b) => b.area - a.area);
   found.forEach(({ cells }, number) => {
     for (const cell of cells) of[cell] = number;
+  });
+  // A surface inside a panel that is a panel of its own stays on it, as letters do; one that is
+  // not, such as paper on a desk whose shading is uneven, is measured against what is around it.
+  found.forEach(({ surfaces }, number) => {
+    for (const part of surfaces) {
+      const covered = part.filter((cell) => of[cell] >= 0).length;
+      if (covered < part.length * 0.5) continue;
+      for (const cell of part) if (of[cell] < 0) of[cell] = number;
+    }
   });
   return {
     columns,

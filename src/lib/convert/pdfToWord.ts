@@ -3,7 +3,7 @@ import type { PDFPageProxy } from "../pdfjs";
 import { ActualTextReader } from "./actualText";
 import { measureInk } from "../measureText";
 import { needsRecognition, recognizePage } from "../ocr/ocr";
-import { withFittedSizes } from "../ocr/ocrLines";
+import { hasBrokenBangla, withFittedSizes } from "../ocr/ocrLines";
 import { levelled } from "../ocr/turns";
 import { READ_TEXT_FONT } from "../pdf/blankFont";
 import { BENGALI } from "../scripts";
@@ -366,7 +366,9 @@ async function readPage(
     });
   }
   const text = pieces.map((piece) => piece.text).join("");
-  if (await needsRecognition(page, text, [...fontNames])) {
+  // Bangla from programs that give its joined letters no letters in the PDF is read instead.
+  const broken = hasBrokenBangla(pieces.map((piece) => piece.text).join(" "), { inOrder: false });
+  if (broken || (await needsRecognition(page, text, [...fontNames]))) {
     const recognized = await recognizedContent(page);
     if (recognized.pieces.length > 0 || pieces.length === 0) return recognized;
   }

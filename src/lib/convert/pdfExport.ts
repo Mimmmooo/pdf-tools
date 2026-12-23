@@ -8,6 +8,7 @@ import { encodeBmp, encodeGif, encodeTiff, looksPhotographic } from "./imageEnco
 import { imageKind } from "./imagesToPdf";
 import type { PdfImage } from "./imagesToPdf";
 import { needsRecognition, recognizePage } from "../ocr/ocr";
+import { hasBrokenBangla } from "../ocr/ocrLines";
 import type { OcrLine } from "../ocr/ocrLines";
 import { levelled } from "../ocr/turns";
 import { joinBanglaPieces, drawnText } from "./banglaPieces";
@@ -64,7 +65,9 @@ async function pageTextLines(
     });
   }
   const text = pieces.map((piece) => piece.text).join("");
-  if (await needsRecognition(page, text, [...fontNames])) {
+  // Bangla from programs that give its joined letters no letters in the PDF is read instead.
+  const broken = hasBrokenBangla(pieces.map((piece) => piece.text).join(" "), { inOrder: false });
+  if (broken || (await needsRecognition(page, text, [...fontNames]))) {
     const { lines } = await recognizePage(page);
     if (lines.length > 0) {
       const { lines: main, others } = levelled(lines, view);

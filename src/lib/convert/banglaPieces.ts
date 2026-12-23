@@ -207,10 +207,17 @@ export function joinBanglaPieces<P extends Placed>(
     if (!BENGALI.test(piece.text)) continue;
     piece.text = banglaInTypingOrder(piece.text);
     const right = piece.x + piece.width;
+    // Never over the next piece of the line, such as an English word in another font.
+    const next = Math.min(
+      ...joined
+        .filter((other) => Math.abs(other.y - piece.y) < 1 && other.x >= right - 1)
+        .map((other) => other.x),
+    );
     for (const [from, to, y] of runs) {
       // The end as drawn, but only a little further: the next word may be a piece of its own.
       if (Math.abs(y - piece.y) < 1 && from >= piece.x - 1 && from <= right && to > right) {
-        piece.width = Math.max(piece.width, Math.min(to, right + piece.size * 2) - piece.x);
+        const end = Math.min(to, right + piece.size * 2, Math.max(next, right));
+        piece.width = Math.max(piece.width, end - piece.x);
       }
     }
   }

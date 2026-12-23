@@ -10,7 +10,7 @@ import { joinLinePieces } from "../../lib/linePieces";
 import { measureInk } from "../../lib/measureText";
 import { offLevel } from "../../lib/ocr/frames";
 import { needsRecognition, recognizePage } from "../../lib/ocr/ocr";
-import { LEGACY_BANGLA_FONT, withFittedSizes } from "../../lib/ocr/ocrLines";
+import { LEGACY_BANGLA_FONT, hasBrokenBangla, withFittedSizes } from "../../lib/ocr/ocrLines";
 import type { OcrLine } from "../../lib/ocr/ocrLines";
 import { readPictureText } from "../../lib/ocr/pictureText";
 import { findPageObjects, noteObject, slantedObject } from "../../lib/pageObjects";
@@ -213,7 +213,13 @@ export async function loadTextRuns(
     ? joinBanglaPieces(
         runs.map((run) => ({ ...run, y: run.baseline, size: run.fontSize })),
         drawn,
-        (one, other) => one.fontName === other.fontName,
+        (one, other) =>
+          one.fontName === other.fontName ||
+          // English words and digits in a Bangla line are mostly in another font.
+          (BENGALI.test(one.text) !== BENGALI.test(other.text) &&
+            one.bold === other.bold &&
+            one.italic === other.italic &&
+            (!one.color || !other.color || one.color === other.color)),
         {
           lines: borders,
           merge: (into, added) => {
@@ -225,12 +231,24 @@ export async function loadTextRuns(
     : runs;
   // So does a line with ligatures.
   const joined: TextRun[] = joinLinePieces(bangla, drawn, borders);
-  const text = joined.map((run) => run.text).join("");
-  if (!(await needsRecognition(page, text, [...fontNames]))) return joined;
+  const text = joined.map((run) => run.text).join(" ");
+  const broken = hasBrokenBangla(text);
+  if (!broken && !(await needsRecognition(page, text, [...fontNames]))) return joined;
   await beforeRecognizing?.();
   const read = await recognizedRuns(page);
   // Text whose letters are unknown gives way to what was read; real text stays as it is.
   const legacy = [...fontNames].some((name) => LEGACY_BANGLA_FONT.test(name));
+  if (broken && read.length > 0) {
+    // Broken Bangla is read from the page instead; other text stays as it is, with its fonts.
+    const bangla = read.filter((line) => BENGALI.test(line.text));
+    const others = joined.filter(
+      (run) => !BENGALI.test(run.text) && !bangla.some((line) => overlaps(line.box, run.box)),
+    );
+    const rest = read.filter(
+      (line) => !BENGALI.test(line.text) && !others.some((run) => overlaps(line.box, run.box)),
+    );
+    return [...bangla, ...rest, ...others];
+  }
   const real = legacy || /[\ue000-\uf8ff\ufffd]/.test(text) ? [] : joined;
   return [...read.filter((run) => !real.some((other) => overlaps(run.box, other.box))), ...real];
 }

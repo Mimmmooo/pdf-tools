@@ -10,6 +10,7 @@ import type { Pixels } from "../pageColors";
 export interface TextLook {
   font: FontFamily;
   bold: boolean;
+  italic: boolean;
 }
 
 /** Letters as darkness from 0 to 1, cut to their ink. */
@@ -94,6 +95,69 @@ export function inkDifference(one: Ink, other: Ink): number {
   return apart / Math.max(1, total) + stretched;
 }
 
+/** Darker than this is part of a stroke. */
+const STROKE = 0.15;
+
+/**
+ * How thick the upright strokes of letters are, for their height: the middle width of the
+ * strokes that each row of pixels crosses.
+ */
+function strokeOf({ data, width, height }: Ink): number {
+  const widths: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    let run = 0;
+    for (let x = 0; x <= width; x += 1) {
+      const dark = x < width ? data[y * width + x] : 0;
+      if (dark > STROKE) {
+        run += dark;
+      } else if (run > 0) {
+        widths.push(run);
+        run = 0;
+      }
+    }
+  }
+  if (widths.length === 0) return 0;
+  widths.sort((a, b) => a - b);
+  return widths[widths.length >> 1] / height;
+}
+
+/** Slants tried, as how far a stroke leans per pixel up. */
+const SLANTS = Array.from({ length: 31 }, (_, at) => -0.15 + at * 0.02);
+
+/**
+ * How far the letters lean: the slant that, taken back, stands their strokes most upright, so
+ * that the ink piles up in the fewest columns.
+ */
+function slantOf({ data, width, height }: Ink): number {
+  let best = 0;
+  let most = -Infinity;
+  const columns = new Float64Array(width + height);
+  for (const slant of SLANTS) {
+    columns.fill(0);
+    for (let y = 0; y < height; y += 1) {
+      const shift = slant * (height - 1 - y) - Math.min(0, slant) * height;
+      for (let x = 0; x < width; x += 1) {
+        const dark = data[y * width + x];
+        if (dark === 0) continue;
+        const at = x - shift + height * Math.max(0, slant);
+        const left = Math.floor(at);
+        const part = at - left;
+        if (left >= 0 && left < columns.length) columns[left] += dark * (1 - part);
+        if (left + 1 >= 0 && left + 1 < columns.length) columns[left + 1] += dark * part;
+      }
+    }
+    const piled = columns.reduce((sum, value) => sum + value * value, 0);
+    if (piled > most) {
+      most = piled;
+      best = slant;
+    }
+  }
+  return best;
+}
+
+/** How much a difference in stroke width and in slant counts against a kind of font. */
+const WEIGHT = { stroke: 1.2, slant: 4 };
+
 /** The kind of font that fits letters in a picture best; null when they cannot be told. */
 export function lookOfText(text: string, pixels: Pixels): TextLook | null {
   const letters = inkOf(pixels);
@@ -101,24 +165,32 @@ export function lookOfText(text: string, pixels: Pixels): TextLook | null {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
+  const [stroke, slant] = [strokeOf(letters), slantOf(letters)];
   let best: TextLook | null = null;
   let least = Infinity;
   for (const font of ["sans", "serif", "mono"] as const) {
     for (const bold of [false, true]) {
-      const style = `${bold ? "bold " : ""}40px ${cssFontStack({ font })}`;
-      context.font = style;
-      canvas.width = Math.min(4000, Math.ceil(context.measureText(text).width) + 40);
-      canvas.height = 100;
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.fillStyle = "#000000";
-      context.font = style;
-      context.fillText(text, 20, 65);
-      const drawn = inkOf(context.getImageData(0, 0, canvas.width, canvas.height));
-      const difference = drawn ? inkDifference(letters, drawn) : Infinity;
-      if (difference >= least) continue;
-      least = difference;
-      best = { font, bold };
+      for (const italic of [false, true]) {
+        const style = `${italic ? "italic " : ""}${bold ? "bold " : ""}40px ${cssFontStack({ font })}`;
+        context.font = style;
+        canvas.width = Math.min(4000, Math.ceil(context.measureText(text).width) + 40);
+        canvas.height = 100;
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.fillStyle = "#000000";
+        context.font = style;
+        context.fillText(text, 20, 65);
+        const drawn = inkOf(context.getImageData(0, 0, canvas.width, canvas.height));
+        if (!drawn) continue;
+        const thick = strokeOf(drawn);
+        const difference =
+          inkDifference(letters, drawn) +
+          WEIGHT.stroke * Math.abs(Math.log(Math.max(stroke, 1e-3) / Math.max(thick, 1e-3))) +
+          WEIGHT.slant * Math.abs(slant - slantOf(drawn));
+        if (difference >= least) continue;
+        least = difference;
+        best = { font, bold, italic };
+      }
     }
   }
   canvas.width = 0;

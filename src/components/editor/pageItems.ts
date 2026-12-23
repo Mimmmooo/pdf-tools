@@ -66,7 +66,7 @@ export function editOfRun(
     fontFace: run.face ?? matchInstalledFamily(cachedSystemFonts(), run.fontName),
     fallbackFace: run.face ? matchInstalledFamily(cachedSystemFonts(), run.fontName) : null,
     bold: look?.bold ?? run.bold,
-    italic: run.italic,
+    italic: look?.italic ?? run.italic,
     text: run.text,
   };
 }
