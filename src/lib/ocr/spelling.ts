@@ -56,6 +56,50 @@ const NEVER_RIGHT: Array<[read: RegExp, meant: string]> = [
   [/^[ঢট]েঁ?কি(?=$|র|তে|শ)/, "ঢেঁকি"],
 ];
 
+/**
+ * Latin letters that look alike to the recognition engines, above all where a line struck through
+ * the text was taken away with the middle of its letters: what they write, and what may be there.
+ */
+const LATIN_LOOKALIKES: Array<[read: string, meant: string]> = [
+  ["c", "e"],
+  ["e", "c"],
+  ["o", "e"],
+  ["n", "h"],
+  ["rn", "m"],
+  ["cl", "d"],
+  ["li", "h"],
+  ["ii", "u"],
+  ["vv", "w"],
+];
+
+/** Misreadings that the dictionary lists as short forms, such as THC, but never are in text. */
+const NEVER_RIGHT_LATIN: Array<[read: RegExp, meant: string]> = [
+  [/^(t|T)(?:hc|ne|be|lie)$/, "$1he"],
+];
+
+/** A Latin word of small letters, maybe with a capital first: not a name in capitals or a code. */
+const LATIN_PARTS = /^([^\p{L}\p{N}]*)(\p{Lu}?\p{Ll}{2,})([^\p{L}\p{N}]*)$/u;
+
+/** Words looked up for the Latin words of one picture: names and rare words can be many. */
+const MOST_LOOKED_UP = 400;
+
+/**
+ * What a misread Latin word may have been: one kind of letter put right, everywhere in it first
+ * ("agrood" is "agreed", not "agroed"), then in one place.
+ */
+export function likelyLatinWords(word: string): string[] {
+  const found: string[] = [];
+  for (const [read, meant] of LATIN_LOOKALIKES) {
+    if (word.includes(read)) found.push(word.replaceAll(read, meant));
+  }
+  for (const [read, meant] of LATIN_LOOKALIKES) {
+    for (let at = word.indexOf(read); at >= 0; at = word.indexOf(read, at + 1)) {
+      found.push(word.slice(0, at) + meant + word.slice(at + read.length));
+    }
+  }
+  return [...new Set(found)].filter((other) => other !== word);
+}
+
 /** Words shorter than this are one letter away from too many others. */
 const SHORTEST = 3;
 
@@ -78,7 +122,7 @@ export function likelyWords(word: string): string[] {
 const PARTS = /^([^\u0980-\u09ff]*)([\u0980-\u09e3]+)([^\u0980-\u09e3]*)$/;
 
 /**
- * Bangla words that no dictionary has, but that are one lookalike letter away from one it has.
+ * Words that no dictionary has, but that are one lookalike letter away from one it has.
  * `isKnown` tells whether a word is in the dictionary. Names and rare words stay as they are.
  */
 async function corrected(
@@ -86,7 +130,27 @@ async function corrected(
   isKnown: (word: string) => Promise<boolean>,
 ): Promise<OcrLine[]> {
   const meant = new Map<string, string>();
+  let lookedUp = 0;
   for (const word of new Set(lines.flatMap((line) => line.words.map(({ text }) => text)))) {
+    const latin = LATIN_PARTS.exec(word);
+    if (latin) {
+      const wrong = NEVER_RIGHT_LATIN.find(([read]) => read.test(latin[2]));
+      if (wrong) {
+        meant.set(word, latin[1] + latin[2].replace(wrong[0], wrong[1]) + latin[3]);
+        continue;
+      }
+      if (lookedUp >= MOST_LOOKED_UP) continue;
+      lookedUp += 1;
+      if (await isKnown(latin[2])) continue;
+      for (const other of likelyLatinWords(latin[2])) {
+        if (lookedUp >= MOST_LOOKED_UP) break;
+        lookedUp += 1;
+        if (!(await isKnown(other))) continue;
+        meant.set(word, latin[1] + other + latin[3]);
+        break;
+      }
+      continue;
+    }
     const parts = PARTS.exec(word.normalize("NFC"));
     if (!parts || [...parts[2]].length < SHORTEST) continue;
     const wrong = NEVER_RIGHT.find(([read]) => read.test(parts[2]));
@@ -109,6 +173,6 @@ async function corrected(
   });
 }
 
-/** Lines with their misread Bangla words put right; as they were when there is no dictionary. */
+/** Lines with their misread words put right; as they were when there is no dictionary. */
 export const correctSpelling = (lines: OcrLine[], isKnown: (word: string) => Promise<boolean>) =>
   corrected(lines, isKnown).catch(() => lines);

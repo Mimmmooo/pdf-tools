@@ -4,6 +4,30 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.26.0 (2026-12-23)
+
+- **Edit existing text keeps words and lines whole.** In justified paragraphs, spaced-out headings
+  ("S U M M A R Y"), lines with wide gaps between words, small capitals and text in the Mac's own
+  font, every word, and sometimes every letter, came as a piece of its own. Now a whole line is one
+  piece again, as in PDFs from Word, Google Docs, browsers, LaTeX and Pages; table cells and
+  columns still stay apart.
+- **Bangla from Mac programs can be edited.** Pages, TextEdit and Preview save Bangla in a way
+  whose joined letters cannot be taken back out of the PDF, so editing showed "দ=াল" for
+  "দ্যাল". Such Bangla is now read from the page, also when you export text or convert to Word.
+- **Italic and bold are kept when you edit text in pictures and scans.** Italic text stayed
+  upright after editing, and plain text in some fonts turned bold. Both are now told far more
+  surely.
+- **Bangla lines with English words stay one line** when you edit them, also after you export
+  and open the PDF again: English words and digits in another font made the line come apart.
+- **Struck-through and underlined text in pictures is read.** Lines with a line through them were
+  left out, large text with a thick line through it as well, and letters such as "p" and "g" that
+  touch an underline were lost. Letters cut by the line are put right too ("thc" is "the").
+- **Photos of a page are read better and sooner:** a white sheet on a dark desk no longer turns
+  dark, the dark corners of a photo are no longer read as letters, and the sides of the sheet do
+  not run into the text.
+- **No more lost or doubled words** where the two reading engines saw a word a little apart:
+  "$48" for "$48,300", or "A A" for "A".
+
 ## 0.25.0 (2026-12-23)
 
 - **Grey and pale text is read.** Light grey text, as in many apps and websites, was taken for a

@@ -60,6 +60,38 @@ export interface RecognizedBlock {
 /** Fonts that draw Bangla with the codes of Latin letters (Bijoy), so their text reads as noise. */
 export const LEGACY_BANGLA_FONT = /sutonny|bijoy|[a-z]{4,}mj\b|boishakhi|lekhoni|proshika/i;
 
+/** A vowel sign or mark that can only follow a letter, starting a word. */
+const MARK_FIRST = /^[\u0981-\u0983\u09bc\u09be-\u09cd\u09d7]/u;
+/**
+ * A Bangla letter right beside a sign that never stands in a word, Latin letters inside a Bangla
+ * word, or a vowel sign after a Latin letter. Before or after a Bangla word they can be right:
+ * "PDFটি".
+ */
+const GLUED = new RegExp(
+  [
+    "[\\u0980-\\u09ff][=<>@&#*+^_|~\\\\{}[\\]]",
+    "[=<>@&#*+^_|~\\\\{}[\\]][\\u0980-\\u09ff]",
+    "[\\u0980-\\u09ff][A-Za-z]+[\\u0980-\\u09ff]",
+    "[A-Za-z][\\u0981-\\u0983\\u09bc\\u09be-\\u09cd\\u09d7]",
+  ].join("|"),
+  "u",
+);
+
+/**
+ * Whether Bangla text taken from a page is broken: some programs (the Mac's among them) give the
+ * joined letters of Bangla no letters in the PDF, which then come out as other signs ("দ=াল").
+ * `inOrder`: the text has its vowel signs in typing order already.
+ */
+export function hasBrokenBangla(text: string, { inOrder = true } = {}): boolean {
+  // Pieces of one letter or sign tell little, and broken text has many.
+  const words = text.split(/\s+/).filter((word) => BENGALI.test(word) && [...word].length > 1);
+  // Before vowel signs are put in typing order, one may stand first in a word that is right.
+  const broken = words.filter(
+    (word) => (inOrder && MARK_FIRST.test(word)) || GLUED.test(word),
+  ).length;
+  return broken >= 2 && broken >= words.length * 0.08;
+}
+
 /** How much a page draws that is not text. */
 export interface PageDrawing {
   /** Curved pieces of shapes; every outlined letter has several. */
@@ -312,6 +344,11 @@ const hasLetters = ({ text }: { text: string }) => /[\p{L}\p{N}]/u.test(text);
 const samePlace = (a: Box, b: Box) =>
   sameRow(a, b) && overlap(a, b, 0) > Math.min(a[2] - a[0], b[2] - b[0]) * 0.5;
 
+/** The same word in two readings, also when one has it a little aside of the other. */
+const isSameWord = (one: OcrWord, other: OcrWord) =>
+  samePlace(one.box, other.box) ||
+  (one.text === other.text && sameRow(one.box, other.box) && overlap(one.box, other.box, 0) >= 0);
+
 const LATIN = /[A-Za-z]/;
 
 /** Surer by this much, the word of another reading is taken. */
@@ -349,6 +386,13 @@ function givesWay(
   // Numbers of the same length: the engine that reads digits better decides when it is sure.
   if (numbers && isNumber(word.text) && isNumber(other.text)) {
     if (digits(word.text).length === digits(other.text).length) {
+      return other.confidence >= SURE_NUMBER;
+    }
+  }
+  // The same number, longer: the other reading lost its end ("$48" for "$48,300").
+  if (numbers && isNumber(word.text) && isNumber(other.text)) {
+    const [own, others] = [digits(word.text), digits(other.text)];
+    if (others.length > own.length && others.startsWith(own)) {
       return other.confidence >= SURE_NUMBER;
     }
   }
@@ -538,7 +582,13 @@ export function mergeReadings(
       // Words the second reading did not tell apart, or only a part of the word.
       const [wide, own] = [box[2] - box[0], word.box[2] - word.box[0]];
       const isPart = word.text.includes(textOf(over).replace(/\s/g, "").slice(0, 3));
-      if (wide > own * 1.5 || (wide < own * 0.6 && isPart)) return [word];
+      // Wider only where this reading has other words; else this reading lost the rest of it:
+      // "$48" for "$48,300".
+      const joinsOthers = line.words.some(
+        (other) =>
+          other !== word && overlap(other.box, box, 0) > (other.box[2] - other.box[0]) * 0.3,
+      );
+      if ((wide > own * 1.5 && joinsOthers) || (wide < own * 0.6 && isPart)) return [word];
       const other: OcrWord = {
         text: textOf(over),
         box,
@@ -564,7 +614,7 @@ export function mergeReadings(
         (!hasLetters(word) || isAlikeTall(line.box, word.box)) &&
         word.box[0] < line.box[2] + height * 1.2 &&
         word.box[2] > line.box[0] - height * 1.2 &&
-        !words.some((other) => samePlace(other.box, word.box))
+        !words.some((other) => isSameWord(other, word))
       );
     });
     if (!home) continue;
@@ -582,7 +632,12 @@ export function mergeReadings(
 
   // Whole lines it missed go after the line above them.
   for (const line of second) {
-    const words = line.words.filter((word) => spare.has(word) && word.confidence >= SURE_ENOUGH);
+    const words = line.words.filter(
+      (word) =>
+        spare.has(word) &&
+        word.confidence >= SURE_ENOUGH &&
+        !lines.some((other) => other.words.some((own) => isSameWord(own, word))),
+    );
     if (words.length === 0) continue;
     const added = withWords(line, words);
     let above = -1;
