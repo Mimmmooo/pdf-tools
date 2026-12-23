@@ -9,7 +9,9 @@ import type { PDFDocumentProxy, PDFPageProxy } from "../../lib/pdfjs";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import { startDragSelection } from "./dragSelection";
 import PageLinks from "./PageLinks";
+import { moveLayerText } from "./movedText";
 import { layPictureText } from "./pictureLayer";
+import type { MovedPicture } from "../../lib/movedPictures";
 
 export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
 
@@ -40,7 +42,11 @@ interface PageViewProps {
   highlights?: { boxes: Box[]; active: Box[] } | null;
   /** Makes the links of the page work, and goes to the place in the PDF that one leads to. */
   onGoTo?: (target: PdfTarget) => void;
+  /** Pictures of this page moved or removed and not written into it yet: their text goes along. */
+  moved?: readonly MovedPicture[];
 }
+
+const NOTHING_MOVED: readonly MovedPicture[] = [];
 
 /**
  * One page of the continuous view. The canvas and selectable text layer exist
@@ -59,6 +65,7 @@ export default function PageView({
   renderOverlay,
   highlights = null,
   onGoTo,
+  moved = NOTHING_MOVED,
 }: PageViewProps) {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
@@ -69,6 +76,17 @@ export default function PageView({
   const readsPictures = usePreferencesStore((state) => state.preferences.readPictures);
   /** Reading the text in this page's pictures takes long enough to say so. */
   const [reading, setReading] = useState(false);
+  /** Puts the text of moved pictures where they are now, each time the text layer changes. */
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
+  const follow = (container: HTMLElement, shown: PDFPageProxy) =>
+    moveLayerText(container, shown, rotationRef.current, movedRef.current);
+  useEffect(() => {
+    const container = textLayerRef.current;
+    if (container && page) moveLayerText(container, page, rotation, moved);
+  }, [moved, page, rotation]);
 
   // A new document (after an edit) has new page objects.
   useEffect(() => setPage(null), [pdf]);
@@ -92,7 +110,10 @@ export default function PageView({
       timers.push(window.setTimeout(() => setReading(true), 700));
       try {
         const read = await readPictureText(page, wanted.signal);
-        if (read && !cancelled) layPictureText(container, page, read);
+        if (read && !cancelled) {
+          layPictureText(container, page, read);
+          follow(container, page);
+        }
       } catch (error) {
         // The page itself is shown; only its pictures stay without text.
         if (!cancelled) logError(`Reading the pictures of page ${pageNumber} failed:`, error);
@@ -146,15 +167,21 @@ export default function PageView({
           textLayer = layer;
           await layer.render();
           if (cancelled) return;
+          follow(container, page);
           if (readsPictures) {
             // A picture read later on its own, when asked for.
             stopListening = onPictureTextChange((changed) => {
               const read = changed === page && !cancelled && pictureTextOf(page);
-              if (read) layPictureText(container, page, read);
+              if (read) {
+                layPictureText(container, page, read);
+                follow(container, page);
+              }
             });
             const known = pictureTextOf(page);
-            if (known) layPictureText(container, page, known);
-            else {
+            if (known) {
+              layPictureText(container, page, known);
+              follow(container, page);
+            } else {
               // Pages that are only scrolled past are not read.
               timers.push(window.setTimeout(() => void readPictures(page, container), 250));
             }

@@ -978,6 +978,12 @@ footer {
   fill: rgb(var(--iris-rgb) / 0.08);
 }
 
+/* Words chosen by dragging over them, to be replaced as one text. */
+.ann-text-choice {
+  fill: rgb(var(--iris-rgb) / 0.28);
+  mix-blend-mode: multiply;
+}
+
 .ann-marquee {
   fill: rgb(var(--iris-rgb) / 0.1);
   stroke: var(--iris);

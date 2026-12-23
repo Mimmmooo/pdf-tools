@@ -15,6 +15,7 @@ import { hitsObject, liesIn } from "../../lib/pageObjects";
 import type { PageObject } from "../../lib/pageObjects";
 import type { PDFPageProxy } from "../../lib/pdfjs";
 import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
+import type { RunWord } from "./textParts";
 import type { TextRun } from "./textRuns";
 
 /**
@@ -195,6 +196,7 @@ export async function liftItems(
     result.items.push({
       ...(item.standIn as ImageAnnotation),
       ...picture,
+      from: picture.box,
       lifted: cover,
       ...(item.object!.note && { note: { id: item.object!.note, from: picture.box } }),
       ...(on && { on }),
@@ -221,17 +223,30 @@ export function isReplaced(item: PageItem, annotations: readonly Annotation[]): 
   return item.run !== undefined && isRunReplaced(item.run, annotations);
 }
 
-export function isRunReplaced(run: TextRun, annotations: readonly Annotation[]): boolean {
-  const x = run.x + run.width / 2;
+export function isRunReplaced(
+  run: TextRun,
+  annotations: readonly Annotation[],
+  /** Its words, when known: then it is replaced only when all of them are. */
+  words: readonly RunWord[] | null = run.words ?? null,
+): boolean {
   const y = run.baseline + run.fontSize * 0.2;
-  return annotations.some((item) => {
-    // Text inside a picture goes with the picture.
-    const cover =
-      item.kind === "textEdit"
-        ? item.cover
-        : item.kind === "image" && run.read
-          ? item.lifted?.box
-          : undefined;
-    return cover && x >= cover[0] && x <= cover[2] && y >= cover[1] && y <= cover[3];
+  const coverOf = (item: Annotation) =>
+    item.kind === "textEdit"
+      ? item.cover
+      : // Text inside a picture goes with the picture.
+        item.kind === "image" && run.read
+        ? item.lifted?.box
+        : undefined;
+  const covered = (x: number) =>
+    annotations.filter((item) => {
+      const cover = coverOf(item);
+      return cover && x >= cover[0] && x <= cover[2] && y >= cover[1] && y <= cover[3];
+    });
+  if (words?.length) return words.every((word) => covered((word.x + word.end) / 2).length > 0);
+  return covered(run.x + run.width / 2).some((item) => {
+    if (item.kind !== "textEdit") return true;
+    // Words replaced in the middle of a line leave the rest of it as it is.
+    const across = Math.min(item.cover[2], run.x + run.width) - Math.max(item.cover[0], run.x);
+    return across >= run.width * 0.6;
   });
 }

@@ -130,7 +130,7 @@ Everything you can add to a page is under the **Insert** button at the left end 
 | Tool                        | How to use it                                                                                                                                                                                                                                                                                                                                       |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Select and move** (arrow) | Click anything on the page to select it: what you added, and the text, pictures, drawings and notes the PDF had already. Drag to move it, drag a handle to resize it, and click the red **×** (or press Delete) to remove it. Double-click text, a note or an equation to change it. See [Moving what is on the page](#moving-what-is-on-the-page). |
-| **Edit existing text**      | Click a line of text in the PDF, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, bold and italic, and the PDF's own font where possible. Text in pictures and scans keeps whether it was bold or italic too.                                                             |
+| **Edit existing text**      | Click a word in the PDF, or drag over several words or lines, type the new wording, and press Enter. The new text keeps the original's look: the page colour behind it, the text colour, bold and italic, and the PDF's own font where possible. Text in pictures and scans keeps whether it was bold or italic too.                                |
 | **Highlight**               | Select text on the page with the mouse. It's highlighted as soon as you let go.                                                                                                                                                                                                                                                                     |
 | **Underline**               | Select text to underline it.                                                                                                                                                                                                                                                                                                                        |
 | **Strikethrough**           | Select text to strike it out.                                                                                                                                                                                                                                                                                                                       |
@@ -163,7 +163,9 @@ With a **Text box** or **Edit existing text**, or when a text item is selected, 
 
 Replaced text uses the PDF's own font, shown as **(original)** in the font list. Letters that this font lacks, and fonts that cannot be used again, get the closest other font. It keeps the original's place on the line: a stand-in font is gently stretched or narrowed to the original's width. Only the letters change: pictures, table lines, coloured cells and other lines of text behind or next to them stay as they are. In a scan, where the letters are part of the picture, they are painted out with the paper around them.
 
-**Scans and pictures.** When letters are only part of a picture or drawn shapes, as in scans, screenshots and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. The new text gets the closest of the standard fonts, bold if the old text was. This takes a few seconds per page and happens on your computer. Then click a line as usual, and check its wording: a letter may have been read wrong.
+**Scans and pictures.** When letters are only part of a picture or drawn shapes, as in scans, screenshots and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. The new text gets the closest of the standard fonts, bold if the old text was. This takes a few seconds per page and happens on your computer. Then click a word or drag over the text as usual, and check its wording: a letter may have been read wrong.
+
+**Words and passages.** A click on a word changes just that word. The rest of its line stays as the page draws it: a longer or shorter word moves it along instead of running into it. Drag over several words, or across two or more lines, to change them together as one text. A passage wraps to the width of the old one and brings the rest of its paragraph along, so the lines flow again as you type. Justified, centred and right-aligned text, a first-line indent and hanging lists keep their shape; text whose lines start in no regular way keeps its line breaks. In a passage, Enter starts a new paragraph and a click elsewhere finishes. If the new text is longer, the passage grows downward. Move or resize the finished text with **Select and move**.
 
 Changes apply straight away to the text you are typing or the selected text item.
 
@@ -176,7 +178,7 @@ Changes apply straight away to the text you are typing or the selected text item
 - Text that stands on a picture, a coloured box or in a frame moves along with it.
 - Text is taken line by line. A drawing is moved as a picture, and so is text that runs at an angle.
 - A picture that fills the whole page, such as a scan, is the page's background and stays in place. The lines of text in it can be moved and removed.
-- To edit the words in a picture you have moved, change them before you move it, or export the PDF and open it again.
+- The text read in a picture moves with it, so it is found only where the picture is now, also by search and text selection while you are still moving it. A removed picture's text is no longer found. To edit the words in a picture you have moved, change them before you move it, or export the PDF and open it again.
 
 > **Removed is covered, not erased.** The old text or picture is hidden under the page's own background, but its data stays in the PDF file. Do not rely on this to hide secrets.
 
@@ -392,7 +394,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 | Arrow keys          | Move the selected items; with Shift in larger steps (Edit mode)             |
 | Delete or Backspace | Delete the selected items (Edit mode)                                       |
 | Esc                 | Cancel typing, or deselect                                                  |
-| Enter               | Finish replacing text (Edit existing text)                                  |
+| Enter               | Finish replacing text (Edit existing text); a new paragraph in a passage    |
 | ⌘ Enter             | Finish a text box or sticky note                                            |
 
 ---

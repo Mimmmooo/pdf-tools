@@ -36,6 +36,8 @@ import { shapeText, shapedOperators } from "./shapedText";
 import type { Shaped } from "./shapedText";
 import {
   arrowHead,
+  editLayout,
+  editLines,
   fitScale,
   fontFileKey,
   hexToRgb,
@@ -66,6 +68,7 @@ import type {
   TextFormat,
 } from "../annotations";
 import { COVER_MARK } from "./coverMark";
+import { removeInvisibleText } from "./hiddenText";
 import { loadSource } from "./pdfOperations";
 import {
   BENGALI,
@@ -800,19 +803,29 @@ function drawEquation(page: PDFPage, annotation: EquationAnnotation) {
 
 async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts: FontCache) {
   const format = textFormat(annotation);
-  const text = textLines(annotation.text).join(" ");
-  if (!text) return;
-  const original = annotation.originalText ?? text;
-  const textFonts = await fonts.forText(format, text + original);
+  // A passage has a line of text for each of its lines; other text is one line.
+  const passage = annotation.lineGap
+    ? annotation
+    : { ...annotation, text: textLines(annotation.text).join(" ") };
+  const text = editLines(passage).join(" ");
+  const { tail } = annotation;
+  if (!text && !tail) return;
+  const original = annotation.originalText ?? passage.text;
+  const originalLines = textLines(original);
+  const textFonts = await fonts.forText(format, text + originalLines.join(" "));
   const [r, g, b] = hexToRgb(annotation.color);
   const size = annotation.fontSize;
   const spacing = format.letterSpacing;
-  const parts = splitByFont(text, textFonts);
   // The new text takes the same room as the PDF's own font did.
   const stretch = fitScale(
     annotation.fitWidth,
-    partsWidth(splitByFont(original, textFonts), size, spacing),
+    Math.max(
+      0,
+      ...originalLines.map((line) => partsWidth(splitByFont(line, textFonts), size, spacing)),
+    ),
   );
+  const widthOf = (line: string) =>
+    partsWidth(splitByFont(line, textFonts), size, spacing) * stretch;
   page.pushOperators(pushGraphicsState());
   if (spacing) page.pushOperators(setCharacterSpacing(spacing));
   if (stretch !== 1) {
@@ -822,9 +835,8 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
       ]),
     );
   }
-  let x = annotation.x;
-  for (const part of parts) {
-    if (!part.text) continue;
+  const drawn: Array<{ x: number; baseline: number; width: number }> = [];
+  const drawPart = (part: ReturnType<typeof splitByFont>[number], x: number, baseline: number) => {
     if (part.shaped) {
       // Shaped letters are drawn in another order than they are read: the real text goes along.
       page.pushOperators(
@@ -842,37 +854,59 @@ async function drawTextEdit(page: PDFPage, annotation: TextEditAnnotation, fonts
         beginText(),
         setFillingRgbColor(r, g, b),
         setFontAndSize(key, size),
-        setTextMatrix(1, 0, 0, 1, x, annotation.baseline),
+        setTextMatrix(1, 0, 0, 1, x, baseline),
         ...shapedPageOperators(shaped),
         endText(),
       );
     } else {
-      page.drawText(part.text, {
-        x,
-        y: annotation.baseline,
-        size,
-        font: part.font,
+      page.drawText(part.text, { x, y: baseline, size, font: part.font, color: rgb(r, g, b) });
+    }
+    if (part.shaped) page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent));
+  };
+  for (const { text: line, x: start, baseline, spread } of editLayout(passage, widthOf)) {
+    // A filled line goes word by word, with more room at each space.
+    const pieces = spread > 0 ? line.split(/(?<= )/) : [line];
+    let x = start;
+    for (const piece of pieces) {
+      for (const part of splitByFont(piece, textFonts)) {
+        if (!part.text) continue;
+        drawPart(part, x, baseline);
+        x += partsWidth([part], size, spacing) * stretch;
+      }
+      if (piece.endsWith(" ")) x += spread;
+    }
+    drawn.push({ x: start, baseline, width: x - start });
+  }
+  page.pushOperators(popGraphicsState());
+  for (const line of drawn) {
+    if (!line.width) continue;
+    for (const [lx1, lx2, y, thickness] of decorationLines(
+      format,
+      line.x,
+      line.baseline,
+      line.width,
+      annotation.fontSize,
+    )) {
+      page.drawLine({
+        start: { x: lx1, y },
+        end: { x: lx2, y },
+        thickness,
         color: rgb(r, g, b),
       });
     }
-    if (part.shaped) page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent));
-    x += partsWidth([part], size, spacing) * stretch;
   }
-  page.pushOperators(popGraphicsState());
-  const width = partsWidth(parts, size, spacing) * stretch;
-  for (const [lx1, lx2, y, thickness] of decorationLines(
-    format,
-    annotation.x,
-    annotation.baseline,
-    width,
-    annotation.fontSize,
-  )) {
-    page.drawLine({
-      start: { x: lx1, y },
-      end: { x: lx2, y },
-      thickness,
-      color: rgb(r, g, b),
-    });
+  if (tail) {
+    // The rest of the line as it looked, after the new text.
+    const picture = await embedCover(page, tail.src);
+    const [line] = drawn;
+    if (picture && line) {
+      page.drawImage(picture, {
+        x: line.x + line.width + (line.width ? tail.gap : 0),
+        y: line.baseline - tail.below,
+        width: tail.width,
+        height: tail.below + tail.above,
+      });
+    }
   }
 }
 
@@ -903,7 +937,17 @@ export async function applyAnnotations(
       annotation.kind === "equation",
   );
   for (const number of new Set(drawn.map((annotation) => annotation.page))) {
-    if (pages[number - 1]) isolateContent(doc, pages[number - 1]);
+    const page = pages[number - 1];
+    if (!page) continue;
+    // The text read from a picture that moves or from words that are replaced goes with them.
+    removeInvisibleText(
+      page,
+      drawn.flatMap((annotation) => {
+        const cover = annotation.page === number && pageCover(annotation, true);
+        return cover ? [cover.box] : [];
+      }),
+    );
+    isolateContent(doc, page);
   }
   for (const annotation of drawn) {
     const page = pages[annotation.page - 1];

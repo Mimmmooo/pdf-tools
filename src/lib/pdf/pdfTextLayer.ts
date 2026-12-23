@@ -1,10 +1,8 @@
 import {
   beginText,
   endText,
-  PDFDict,
   PDFDocument,
   PDFHexString,
-  PDFName,
   popGraphicsState,
   pushGraphicsState,
   setCharacterSqueeze,
@@ -145,20 +143,10 @@ function writeWords(page: PDFPage, font: PDFRef, words: PlacedWord[]) {
   page.pushOperators(...operators, endText(), popGraphicsState());
 }
 
-/** Whether a page already has invisible text of this kind, so it is not written twice. */
-function hasBlankFont(page: PDFPage): boolean {
-  const fonts = page.node.Resources()?.lookupMaybe(PDFName.of("Font"), PDFDict);
-  return (fonts?.values() ?? []).some((value) => {
-    const font = page.doc.context.lookup(value);
-    return (
-      font instanceof PDFDict && font.get(PDFName.of("BaseFont"))?.toString().includes("GlyphLess")
-    );
-  });
-}
-
 /**
  * Put the words read from pictures over them as invisible text, so any PDF program can select,
- * search and copy them. `pages` holds the words of each page, in order.
+ * search and copy them. `pages` holds the words of each page, in order: only words that the page
+ * does not hold yet, such as those of a picture that was moved or added since it was read.
  */
 export async function writePictureText(
   bytes: Uint8Array,
@@ -169,7 +157,7 @@ export async function writePictureText(
   let font: PDFRef | undefined;
   pdf.getPages().forEach((page, index) => {
     const words = pages[index] ?? [];
-    if (words.length === 0 || hasBlankFont(page)) return;
+    if (words.length === 0) return;
     font ??= embedBlankFont(pdf);
     isolateContent(pdf, page);
     writeWords(page, font, words);

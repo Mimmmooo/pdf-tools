@@ -58,12 +58,16 @@ export interface PageCover extends Backdrop {
   partlyHidden: boolean;
   /** The same without the PDF's own highlights and comments, which are drawn over saved pages. */
   saved?: Backdrop;
+  /** The letters of `HideRequest.lift` on their own, as a PNG data URL, and where they stand. */
+  lifted?: { src: string; box: Box } | null;
 }
 
 /** The parts of a pdf.js glyph used here. */
 export interface PageGlyph {
   width: number;
   isSpace?: boolean;
+  /** What the glyph reads as. */
+  unicode?: string;
 }
 
 /** The parts of pdf.js's drawing state that place letters. */
@@ -83,7 +87,7 @@ export interface TextState {
 export function withoutGlyphs<G extends PageGlyph>(
   glyphs: ReadonlyArray<G | number>,
   state: TextState,
-  erased: (along: number) => boolean,
+  erased: (along: number, glyph: G, advance: number) => boolean,
 ): Array<G | number> {
   const { fontSize, fontMatrix, charSpacing, wordSpacing, fontDirection } = state;
   const scale = state.textHScale * fontDirection;
@@ -98,7 +102,7 @@ export function withoutGlyphs<G extends PageGlyph>(
       glyph.width * fontSize * fontMatrix[0] +
       ((glyph.isSpace ? wordSpacing : 0) + charSpacing) * fontDirection;
     x += advance;
-    return erased(start * scale) ? (-advance * 1000) / fontSize : glyph;
+    return erased(start * scale, glyph, advance * scale) ? (-advance * 1000) / fontSize : glyph;
   });
 }
 
@@ -303,10 +307,17 @@ interface Drawing {
   endPath: () => void;
 }
 
+/** A letter of the page: where it ends along its line, and what it reads. */
+interface LetterInfo {
+  end: Point;
+  text: string;
+  space: boolean;
+}
+
 /** What to leave out of a drawing of the page. */
 interface Filter {
   /** Letters that start at this point of the page. */
-  letter: (point: Point) => boolean;
+  letter: (point: Point, letter?: LetterInfo) => boolean;
   /** The picture drawn in this box of the page. */
   picture: (box: Box) => boolean;
   /** One of the page's painting steps, counted from 0. */
@@ -383,15 +394,21 @@ function leaveOut(drawing: Drawing, skip: Filter, toPage: (x: number, y: number)
     const matrix = this.ctx.getTransform().multiplySelf(new DOMMatrix(current.textMatrix));
     const [left, top] = corners[corners.length - 1];
     const y = current.y + current.textRise;
-    const kept = withoutGlyphs(glyphs, current, (along) => {
+    const at = (x: number) =>
+      toPage(
+        matrix.a * x + matrix.c * y + matrix.e + left,
+        matrix.b * x + matrix.d * y + matrix.f + top,
+      );
+    const kept = withoutGlyphs(glyphs, current, (along, glyph, advance) => {
       const x = current.x + along;
       return leaves(() =>
-        skip.letter(
-          toPage(
-            matrix.a * x + matrix.c * y + matrix.e + left,
-            matrix.b * x + matrix.d * y + matrix.f + top,
-          ),
-        ),
+        skip.letter(at(x), {
+          end: at(x + advance),
+          text: glyph.unicode ?? "",
+          // pdf.js calls every letter drawn with the code of a space a space, even one that reads
+          // as a letter, as joined Bangla letters can: those are letters.
+          space: Boolean(glyph.isSpace) && !(glyph.unicode ?? "").trim(),
+        }),
       );
     });
     showText.call(this, kept);
@@ -596,6 +613,50 @@ export interface HideRequest<L extends PageLine> {
   hidden: { lines: readonly L[]; objects: readonly PageObject[] };
   /** Pixels per point on screen. */
   zoom: number;
+  /** The lines are hidden as one text, such as a passage: one cover for all of them. */
+  together?: boolean;
+  /** One of the lines to hide whose letters are wanted on their own, to be put elsewhere. */
+  lift?: L;
+}
+
+const hexRgb = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) || 0);
+
+/**
+ * The letters that differ between two drawings of the same area, on their own: each pixel as
+ * opaque as the letters were there over what is behind them. Gives the area they take, in pixels.
+ */
+export function lettersApart(
+  before: Pixels,
+  after: Pixels,
+  colour: string,
+): { pixels: ImageData; box: Box } | null {
+  const { width, height } = before;
+  const out = new ImageData(width, height);
+  const text = hexRgb(colour);
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (let index = 0; index < width * height * 4; index += 4) {
+    let differs = 0;
+    let contrast = 0;
+    for (let c = 0; c < 3; c += 1) {
+      differs = Math.max(differs, Math.abs(before.data[index + c] - after.data[index + c]));
+      contrast = Math.max(contrast, Math.abs(text[c] - after.data[index + c]));
+    }
+    let alpha = contrast < 24 ? (differs > 24 ? 1 : 0) : Math.min(1, differs / contrast);
+    if (alpha < 0.04) alpha = 0;
+    if (!alpha) continue;
+    for (let c = 0; c < 3; c += 1) {
+      const value = (before.data[index + c] - (1 - alpha) * after.data[index + c]) / alpha;
+      out.data[index + c] = Math.max(0, Math.min(255, Math.round(value)));
+    }
+    out.data[index + 3] = Math.round(alpha * 255);
+    const x = (index / 4) % width;
+    const y = Math.floor(index / 4 / width);
+    [left, top] = [Math.min(left, x), Math.min(top, y)];
+    [right, bottom] = [Math.max(right, x + 1), Math.max(bottom, y + 1)];
+  }
+  if (right <= left || bottom <= top) return null;
+  const box: Box = [left, top, right, bottom];
+  return { pixels: cropped(out, box), box };
 }
 
 /** What hides a picture or drawing of the page. */
@@ -607,7 +668,7 @@ export type ObjectCover = PageCoverPart & { saved?: PageCoverPart };
  */
 export async function coversFor<L extends PageLine>(
   page: PDFPageProxy,
-  { hide, lines, hidden, zoom }: HideRequest<L>,
+  { hide, lines, hidden, zoom, together = false, lift }: HideRequest<L>,
 ): Promise<{ lines: PageCover[]; objects: Array<ObjectCover | null> }> {
   // Room for letters that reach out of the line, such as long swashes and Bangla vowel signs.
   const roomy = (line: L): Box => {
@@ -681,10 +742,16 @@ export async function coversFor<L extends PageLine>(
       withNotes,
       filterOf(gone, lines, [...hidden.objects, ...hide.objects]),
     );
+    // Whether letters are part of a picture is told from the page as it was: not from letters
+    // painted out beside them a moment ago.
+    const unpainted =
+      hide.lines.length > 1
+        ? new ImageData(new Uint8ClampedArray(after.data), after.width, after.height)
+        : after;
     const ofLines = hide.lines.map((line) => {
       const place = toPixels(roomy(line));
       const was = cropped(before, place);
-      const is = cropped(after, place);
+      const is = cropped(unpainted, place);
       const lineBox = shifted(toPixels(line.box), -place[0], -place[1]);
       let parts = changedParts(was, is, 2);
       const painted = parts.length === 0;
@@ -731,11 +798,57 @@ export async function coversFor<L extends PageLine>(
         ? [unionBoxes([toPixels(object.box), ...found])]
         : found;
     });
-    return { after, ofLines, ofObjects };
+    let lifted: PageCover["lifted"];
+    const lifting = lift && ofLines.find((item) => item.line === lift);
+    if (lifting) {
+      // Only what lies right of where the line starts: not the letters before it.
+      const room = toPixels(roomy(lifting.line));
+      const area: Box = [toPixels(lifting.line.box)[0], room[1], room[2], room[3]];
+      const apart = lettersApart(
+        cropped(before, area),
+        cropped(after, area),
+        sampleTextColors(lifting.letters).text,
+      );
+      lifted = apart && {
+        src: pictureOf(apart.pixels),
+        box: toPage(shifted(apart.box, area[0], area[1])),
+      };
+    }
+    return { after, ofLines, ofObjects, lifted };
   };
 
   const shown = await draw(true);
   const saved = (await hasNotesOver(page, area.box)) ? await draw(false) : null;
+  if (together && shown.ofLines.length > 0) {
+    // One cover over all the lines, drawn only where their letters stood.
+    const all = shown.ofLines;
+    const parts = all.flatMap((line) => line.parts);
+    const whole = unionBoxes(all.map((line) => around(line.parts, line.lineBox)));
+    const first = all.find((line) => line.painted) ?? all[0];
+    const cover: PageCover = {
+      ...backdrop(shown.after, whole, parts),
+      ...(lift && { lifted: shown.lifted ?? null }),
+      cover: toPage(whole),
+      text: sampleTextColors(all[0].letters).text,
+      painted: all.some((line) => line.painted),
+      ...(first.painted && { letters: first.letters }),
+      hidden: all.some(
+        ({ line, painted, parts: own }) =>
+          painted && (own.length === 0 || hasLineOver(line, lines)),
+      ),
+      partlyHidden: all.some(
+        ({ line, painted, seen }) => !painted && hasUnseenPiece(line, lines, seen.map(toPage)),
+      ),
+      ...(saved && {
+        saved: backdrop(
+          saved.after,
+          whole,
+          saved.ofLines.flatMap((line) => line.parts),
+        ),
+      }),
+    };
+    return { lines: [cover], objects: [] };
+  }
   return {
     lines: shown.ofLines.map(({ line, painted, letters, lineBox, seen, parts }, index) => {
       // The whole line and every letter of it, also those that reach out of its box.
@@ -768,6 +881,42 @@ export async function coversFor<L extends PageLine>(
 }
 
 /**
+ * The letters the page draws for each of `lines`, along them, in points: told apart from each
+ * other the same way as when a line is hidden (see `lineOfLetter`).
+ */
+export async function lettersOfLines<L extends PageLine>(
+  page: PDFPageProxy,
+  lines: readonly L[],
+): Promise<Map<L, Array<{ x: number; end: number; text: string; space: boolean }>>> {
+  const found = new Map<L, Array<{ x: number; end: number; text: string; space: boolean }>>();
+  if (lines.length === 0) return found;
+  const box = page.view as Box;
+  // Where the letters are does not depend on how sharp the drawing is.
+  const scale = Math.min(0.5, 1000 / Math.max(box[2] - box[0], box[3] - box[1]));
+  const area: Area = {
+    box,
+    scale,
+    width: Math.max(1, Math.ceil((box[2] - box[0]) * scale)),
+    height: Math.max(1, Math.ceil((box[3] - box[1]) * scale)),
+  };
+  await drawArea(page, area, false, {
+    letter: (point, letter) => {
+      const owner = letter && lineOfLetter(point, lines);
+      if (owner) {
+        let list = found.get(owner);
+        if (!list) found.set(owner, (list = []));
+        list.push({ x: point[0], end: letter.end[0], text: letter.text, space: letter.space });
+      }
+      return false;
+    },
+    picture: () => false,
+    paint: () => false,
+    note: () => false,
+  });
+  return found;
+}
+
+/**
  * How to hide a line of the page's text so that only its letters go. `lines` are all lines of the
  * page, and `hidden` what other edits have hidden already. `zoom` is the number of pixels per
  * point on screen.
@@ -784,6 +933,26 @@ export async function coverForLine<L extends PageLine>(
     return (await coversFor(page, { hide, lines, hidden, zoom })).lines[0];
   } catch (error) {
     logError("The page behind a line of text could not be drawn:", error);
+    return null;
+  }
+}
+
+/**
+ * How to hide several lines of the page's text, or pieces of them, as one text: one cover for
+ * all, that takes away only their letters.
+ */
+export async function coverForLines<L extends PageLine>(
+  page: PDFPageProxy,
+  chosen: readonly L[],
+  lines: readonly L[],
+  hidden: HideRequest<L>["hidden"],
+  zoom: number,
+): Promise<PageCover | null> {
+  try {
+    const hide = { lines: chosen, objects: [] };
+    return (await coversFor(page, { hide, lines, hidden, zoom, together: true })).lines[0] ?? null;
+  } catch (error) {
+    logError("The page behind the text could not be drawn:", error);
     return null;
   }
 }

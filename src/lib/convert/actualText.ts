@@ -21,21 +21,27 @@ import type { PDFObject, PDFPage } from "pdf-lib";
 // eslint-disable-next-line no-control-regex -- control characters are what this looks for
 export const needsActualText = (text: string) => /[\u0900-\u0DFF\u0000-\u0008]/.test(text);
 
-type Token =
+export type Token =
   | { kind: "operator"; value: string }
   | { kind: "name"; value: string }
   | { kind: "string"; value: Uint8Array }
+  | { kind: "number"; value: number }
   | { kind: "dict"; value: Map<string, Token> }
   | { kind: "other" };
 
 const WHITESPACE = new Set([0, 9, 10, 12, 13, 32]);
 const DELIMITERS = new Set([40, 41, 60, 62, 91, 93, 123, 125, 47, 37]);
 
-/** A small reader of content stream tokens: only what is needed to find marked content. */
-class ContentReader {
+/** A small reader of content stream tokens: what is needed to find marked content and text. */
+export class ContentReader {
   private position = 0;
 
   constructor(private readonly bytes: Uint8Array) {}
+
+  /** Where the next token is looked for, in bytes from the start. */
+  get offset(): number {
+    return this.position;
+  }
 
   private skipSpace() {
     const { bytes } = this;
@@ -160,7 +166,7 @@ class ContentReader {
       return { kind: "other" };
     }
     const word = this.regular();
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return { kind: "other" };
+    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return { kind: "number", value: Number(word) };
     if (word === "BI") this.skipInlineImage();
     return { kind: "operator", value: word };
   }
