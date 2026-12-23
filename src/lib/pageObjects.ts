@@ -85,8 +85,22 @@ interface Part {
   lines: PageObject["lines"];
 }
 
+/** A picture as the page paints it. */
+export interface PaintedPicture {
+  whole: Box;
+  /** What can be seen of it, inside what cuts it off. */
+  box: Box;
+  order: number;
+  /** Where its pixels go: the square from 0 to 1 is the whole picture. */
+  matrix: Matrix;
+  /** The name pdf.js gives its pixels, or the pixels themselves. */
+  image: unknown;
+  /** Painted see-through, blended with what lies under it, or only as a shape in one colour. */
+  clear: boolean;
+}
+
 interface Read {
-  pictures: Array<{ whole: Box; box: Box; order: number }>;
+  pictures: PaintedPicture[];
   parts: Part[];
   covers: Array<{ box: Box; order: number }>;
 }
@@ -102,8 +116,21 @@ function readPage(fnArray: number[], argsArray: unknown[][], page: Box): Read {
     clip: Box;
     fill: string | undefined;
     width: number;
+    /** How much of what is painted now covers what lies under it, and whether it is blended
+     * with it or cut out by a soft mask. */
+    alpha: number;
+    blend: boolean;
+    softMask: boolean;
   }
-  let state: State = { ctm: IDENTITY, clip: page, fill: "#000000", width: 1 };
+  let state: State = {
+    ctm: IDENTITY,
+    clip: page,
+    fill: "#000000",
+    width: 1,
+    alpha: 1,
+    blend: false,
+    softMask: false,
+  };
   const stack: State[] = [];
   const marks: boolean[] = [];
   const result: Read = { pictures: [], parts: [], covers: [] };
@@ -182,7 +209,7 @@ function readPage(fnArray: number[], argsArray: unknown[][], page: Box): Read {
   };
   const covering = () => marks.includes(true);
 
-  const addPicture = (matrix: Matrix, order: number) => {
+  const addPicture = (matrix: Matrix, order: number, image: unknown, shape: boolean) => {
     if (mask || note) return;
     const corners = [
       apply(matrix, 0, 0),
@@ -194,7 +221,14 @@ function readPage(fnArray: number[], argsArray: unknown[][], page: Box): Read {
     const box = common(whole, state.clip);
     if (covering()) result.covers.push({ box, order });
     else if (box[2] - box[0] >= 3 && box[3] - box[1] >= 3) {
-      result.pictures.push({ whole, box, order });
+      result.pictures.push({
+        whole,
+        box,
+        order,
+        matrix,
+        image,
+        clear: state.alpha < 0.98 || state.blend || state.softMask || shape,
+      });
     }
   };
   const addPart = (fn: number, order: number) => {
@@ -302,10 +336,17 @@ function readPage(fnArray: number[], argsArray: unknown[][], page: Box): Read {
       case OPS.endMarkedContent:
         marks.pop();
         break;
+      case OPS.setGState:
+        for (const [key, value] of (args[0] ?? []) as Array<[string, unknown]>) {
+          if (key === "ca" && typeof value === "number") state = { ...state, alpha: value };
+          else if (key === "BM") state = { ...state, blend: value !== "source-over" };
+          else if (key === "SMask") state = { ...state, softMask: Boolean(value) };
+        }
+        break;
       case OPS.paintImageXObject:
       case OPS.paintInlineImageXObject:
       case OPS.paintImageMaskXObject:
-        addPicture(state.ctm, index);
+        addPicture(state.ctm, index, args[0], fn === OPS.paintImageMaskXObject);
         break;
       default:
         break;
@@ -427,6 +468,13 @@ export function findPageObjects(
     return { id: count ? `${name}-${count}` : name, ...object };
   });
 }
+
+/** The pictures a page paints, not counting those of earlier edits, in the order it paints them. */
+export const paintedPictures = (
+  fnArray: number[],
+  argsArray: unknown[][],
+  view: Box,
+): PaintedPicture[] => readPage(fnArray, argsArray, view).pictures;
 
 /** Where earlier edits that were saved have covered the page. */
 export const coverBoxes = (fnArray: number[], argsArray: unknown[][], view: Box): Box[] =>

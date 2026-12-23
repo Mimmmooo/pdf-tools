@@ -4,6 +4,17 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.27.1 (2026-12-23)
+
+- **A picture put over text works like any other.** Its words were not read when it covered text
+  of the page, and dragging it took that hidden text along, or took hold of the text instead of
+  the picture. Now the text under it stays where it is, hidden, and the picture's own words are
+  read. Text drawn on top of a picture still moves with it, and text under a see-through stamp
+  can still be changed.
+- **Choosing lines right after changing a word.** While a word was open, dragging over other lines
+  only closed it. Now it finishes the word and chooses those lines at once; a click on another
+  word opens that word straight away.
+
 ## 0.27.0 (2026-12-23)
 
 - **Moved pictures no longer show their text twice.** When you moved a picture whose text had been
