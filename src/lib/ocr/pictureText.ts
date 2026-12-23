@@ -122,22 +122,34 @@ function hiddenLetters(fnArray: number[], argsArray: unknown[][]): number {
   return count;
 }
 
-/** The lines without the words that the PDF holds as text anyway. */
-export function withoutRealText(lines: OcrLine[], real: Box[]): OcrLine[] {
+/**
+ * The lines without the words that the PDF holds as text anyway. Text that `hiddenAt` says lies
+ * hidden under the picture in a place does not count there: the picture's words are its own.
+ */
+export function withoutRealText(
+  lines: OcrLine[],
+  real: Box[],
+  hiddenAt: (box: Box) => boolean = () => false,
+): OcrLine[] {
   if (real.length === 0) return lines;
   return lines.flatMap((line) => {
     const isOwn = ({ box }: { box: Box }) => {
-      const covered = real.reduce(
-        (sum, other) =>
-          sum +
-          areaOf([
-            Math.max(box[0], other[0]),
-            Math.max(box[1], other[1]),
-            Math.min(box[2], other[2]),
-            Math.min(box[3], other[3]),
-          ]),
-        0,
-      );
+      const covered = real.reduce((sum, other) => {
+        const over = areaOf([
+          Math.max(box[0], other[0]),
+          Math.max(box[1], other[1]),
+          Math.min(box[2], other[2]),
+          Math.min(box[3], other[3]),
+        ]);
+        if (over === 0) return sum;
+        const below: Box = [
+          Math.max(box[0], other[0]),
+          other[1],
+          Math.min(box[2], other[2]),
+          other[3],
+        ];
+        return hiddenAt(below) ? sum : sum + over;
+      }, 0);
       return covered < areaOf(box) * 0.35;
     };
     const words = line.words.filter(isOwn);
@@ -169,7 +181,19 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
 
   const content = await page.getTextContent();
   // Text under a picture put over it is not the picture's text: the picture's own is read.
-  const hidden = hiddenText(page, operators.fnArray, argsArray, page.view as Box);
+  const hidden = await hiddenText(page, operators.fnArray, argsArray, page.view as Box);
+  /** Whether the page's text in a place, as the reading sees the page, is under a picture. */
+  const hiddenAt = (box: Box) => {
+    const [a, b, c, d, e, f] = base;
+    const det = a * d - b * c;
+    if (Math.abs(det) < 1e-9) return false;
+    const corners = [
+      [box[0], box[1]],
+      [box[2], box[3]],
+    ].map(([x, y]) => [(d * (x - e) - c * (y - f)) / det, (-b * (x - e) + a * (y - f)) / det]);
+    const [[x1, y1], [x2, y2]] = corners;
+    return hidden([Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]);
+  };
   const fontNames = new Set<string>();
   const real: Box[] = [];
   /** Where the text is, with how many letters, to tell the pictures that were read before. */
@@ -214,7 +238,7 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
     const unknown = /[\ue000-\uf8ff\ufffd]/.test(text);
     const replacesText =
       lines.length > 0 && (unknown || names.some((name) => LEGACY_BANGLA_FONT.test(name)));
-    return { lines: replacesText ? lines : withoutRealText(lines, real), replacesText };
+    return { lines: replacesText ? lines : withoutRealText(lines, real, hiddenAt), replacesText };
   }
   const unread = readBefore ? regions.filter(isNew) : regions;
   if (unread.length === 0) return NOTHING;
@@ -223,7 +247,7 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
   for (const region of [...unread].sort((a, b) => b.box[3] - a.box[3])) {
     found.push(...(await recognizeArea(page, region)).lines);
   }
-  return { lines: withoutRealText(found, real), replacesText: false };
+  return { lines: withoutRealText(found, real, hiddenAt), replacesText: false };
 }
 
 const finished = new WeakMap<PDFPageProxy, PictureText>();

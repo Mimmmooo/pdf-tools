@@ -4,6 +4,25 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.27.2 (2026-12-24)
+
+- **Reading a picture no longer ties the text behind it to it.** After **Read text** on a picture
+  that covers part of the page, the text under it could still be taken along when the picture
+  moved, and the picture's own words were sometimes missed where they met lines of the page. Now
+  the app waits until the picture is fully loaded before it decides what is hidden, also for lines
+  the picture covers only in part, and the picture's words can be clicked and changed even where
+  they lie over text of the page.
+- **Choosing several lines is surer.** A drag may now start in the margin or between two lines,
+  and a quick drag is no longer lost: the lines under it are chosen and change together as one
+  text.
+- **A click chooses one word, also on text changed before.** Clicking a word you changed earlier
+  opened all of the changed text with everything chosen. Now just the clicked word is chosen, in a
+  single line, a passage or the rest of the line that moved along. The same is true on lines whose
+  words the app could not tell apart at first.
+- **Pictures are read again after an update.** What was read from pictures is kept so that they
+  open at once, but it was kept across updates too, so a better way of reading never showed on
+  pictures read before. Now each update reads them again, once, with everything it reads better.
+
 ## 0.27.1 (2026-12-23)
 
 - **A picture put over text works like any other.** Its words were not read when it covered text

@@ -22,7 +22,7 @@ import type { PDFPageProxy } from "../../lib/pdfjs";
 import { BENGALI, NEEDS_SHAPING } from "../../lib/scripts";
 import { ensureWebFontsFor } from "../../lib/systemFonts";
 import { TextColors, textColorOps } from "../../lib/textColors";
-import { NOTHING_HIDDEN, hiddenText } from "../../lib/underPictures";
+import { NOTHING_HIDDEN, hiddenText, layersOf } from "../../lib/underPictures";
 
 /** A line of the page's original text that "Edit text" can replace. */
 export interface TextRun {
@@ -112,7 +112,21 @@ export async function loadPictureRuns(page: PDFPageProxy, runs: TextRun[]): Prom
   const lines = (await readPictureText(page))?.lines ?? [];
   if (lines.length === 0) return [];
   const read = await runsOfLines(page, lines);
-  return read.filter((run) => !runs.some((other) => overlaps(run.box, other.box)));
+  // Text of the page that the picture hides where they meet does not stand in its way.
+  const { hidden } = await layersOf(page);
+  return read.filter(
+    (run) =>
+      !runs.some(
+        (other) =>
+          overlaps(run.box, other.box) &&
+          !hidden([
+            Math.max(run.box[0], other.box[0]),
+            other.box[1],
+            Math.min(run.box[2], other.box[2]),
+            other.box[3],
+          ]),
+      ),
+  );
 }
 
 /**
@@ -186,7 +200,7 @@ export async function loadTextRuns(
   const drawn = drawnText(fnArray, argsArray);
   // Text under a picture painted over it cannot be seen: it is not there to take hold of.
   const hidden = operators
-    ? hiddenText(page, fnArray, argsArray, page.view as Box, drawn)
+    ? await hiddenText(page, fnArray, argsArray, page.view as Box, drawn)
     : NOTHING_HIDDEN;
   const runs: TextRun[] = [];
   const fontNames = new Set<string>();

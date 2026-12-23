@@ -53,6 +53,7 @@ import type {
   Annotation,
   Box,
   NoteAnnotation,
+  PlacedLine,
   Point,
   ResizeHandle,
   TextAnnotation,
@@ -176,6 +177,64 @@ function fieldOf(annotation: TextEditAnnotation): string {
   return tail ? [text, tail.text].filter(Boolean).join(" ") : text;
 }
 
+/**
+ * The word of replaced text at `point`, as where it stands in the field: so clicking a word of
+ * text changed before chooses that word again, not all of it. Null when no word is there.
+ */
+function wordInField(annotation: TextEditAnnotation, point: Point): [number, number] | null {
+  const field = fieldOf(annotation);
+  const format = textFormat(annotation);
+  const stretch = editStretch(annotation);
+  const widthOf = (text: string) => measureText(text, annotation.fontSize, format) * stretch;
+  const lines = measuredLayout(annotation);
+  if (!lines.length) return null;
+  // The line nearest the point, by its baseline a little below the middle of its letters.
+  const middle = (line: PlacedLine) => line.baseline + annotation.fontSize * 0.3;
+  const index = lines.reduce(
+    (best, line, at) =>
+      Math.abs(middle(line) - point[1]) < Math.abs(middle(lines[best]) - point[1]) ? at : best,
+    0,
+  );
+  // Where each line is in the field: they come in order.
+  let from = 0;
+  let lineAt = -1;
+  for (const [at, line] of lines.entries()) {
+    const found = field.indexOf(line.text, from);
+    if (found < 0) return null;
+    if (at === index) lineAt = found;
+    from = found + line.text.length;
+  }
+  const line = lines[index];
+  const words = [...line.text.matchAll(/\S+/g)];
+  // The words with where each ends, spaces counting as wide as the line spreads them.
+  let chosen = words.at(-1);
+  for (const word of words) {
+    const end = line.x + widthOf(line.text.slice(0, word.index + word[0].length));
+    const spread = line.spread * (line.text.slice(0, word.index).split(" ").length - 1);
+    if (point[0] <= end + spread + widthOf(" ") / 2) {
+      chosen = word;
+      break;
+    }
+  }
+  const tail = annotation.tail;
+  if (tail && annotation.flow === undefined && !annotation.lineGap) {
+    // The rest of the line after the new text: its words share its width by their letters.
+    const drawn = widthOf(annotation.text);
+    const tailX = annotation.x + drawn + (drawn ? tail.gap : 0);
+    if (point[0] >= tailX - tail.gap / 2 && tail.text.trim()) {
+      const tailAt = field.length - tail.text.length;
+      const share = (point[0] - tailX) / Math.max(tail.width, 1);
+      const reach = Math.min(Math.max(share, 0), 1) * tail.text.length;
+      const tailWords = [...tail.text.matchAll(/\S+/g)];
+      const word =
+        tailWords.find((each) => reach <= each.index + each[0].length) ?? tailWords.at(-1)!;
+      return [tailAt + word.index, tailAt + word.index + word[0].length];
+    }
+  }
+  if (!chosen || lineAt < 0) return null;
+  return [lineAt + chosen.index, lineAt + chosen.index + chosen[0].length];
+}
+
 /** What hides the old text of replaced text. */
 const coverOf = (edit: TextEditAnnotation) => ({
   cover: edit.cover,
@@ -287,6 +346,8 @@ type Drag =
       focus: Spot;
       moved: boolean;
       base: { id: string; page: number };
+      /** Pressed beside the line rather than on it: only a drag chooses words then. */
+      beside: boolean;
     };
 
 /** The last item matching `test` (topmost when drawn in order). */
@@ -460,13 +521,22 @@ export default function AnnotationLayer({
 
   // Pictures and drawings, and what earlier edits have covered.
   const selects = !readOnly && tool === "select";
+  const layered = selects || (!readOnly && tool === "editText");
+  useEffect(() => {
+    if (!layered) return;
+    let cancelled = false;
+    void layersOf(page).then((found) => !cancelled && setLayers(found));
+    return () => {
+      cancelled = true;
+    };
+  }, [layered, page]);
   useEffect(() => {
     if (!selects) return;
     let cancelled = false;
     loadPageObjects(page)
       .then((found) => !cancelled && setObjects(found))
       .catch((error: unknown) => logError("The pictures of a page could not be found:", error));
-    void layersOf(page).then((found) => !cancelled && setLayers(found));
+
     return () => {
       cancelled = true;
     };
@@ -742,6 +812,9 @@ export default function AnnotationLayer({
           runs,
           (run) =>
             insideBox(point, run.box) &&
+            // Not where a picture painted over the line hides it; what was read from the picture
+            // is the picture's own.
+            (run.read || !layers.hidden([point[0] - 1, run.box[1], point[0] + 1, run.box[3]])) &&
             !hiddenRuns.current.has(run) &&
             !isReplaced(run) &&
             !annotations.some((item) => item.kind === "textEdit" && insideBox(point, item.cover)),
@@ -771,6 +844,24 @@ export default function AnnotationLayer({
   const [, setWordsFound] = useState(0);
   const wordsOf = (run: TextRun): RunWord[] | null =>
     run.words ?? runWords.current.get(run) ?? null;
+  /** Which word of a line is at `x`, by the widths of its words, when the page cannot tell. */
+  const guessWordAt = (run: TextRun, x: number): number => {
+    const words = run.text.trim().split(/\s+/);
+    if (words.length < 2) return 0;
+    const edit = editOfRun(run, null, { id: "", page: pageNumber });
+    const measure = (text: string) => measureText(text, run.fontSize, textFormat(edit));
+    const space = measure(" ");
+    const widths = words.map(measure);
+    const natural = widths.reduce((sum, width) => sum + width, 0) + space * (words.length - 1);
+    const along = ((x - run.x) / Math.max(1e-6, run.width)) * natural;
+    let end = 0;
+    for (const [index, width] of widths.entries()) {
+      end += width + space / 2;
+      if (along < end) return index;
+      end += space / 2;
+    }
+    return words.length - 1;
+  };
   useEffect(() => {
     if (tool !== "editText" || !editableRuns) return;
     const runs = editableRuns;
@@ -824,6 +915,10 @@ export default function AnnotationLayer({
     return best;
   };
 
+  /** The words between where a drag started and where it is now. */
+  const chosenBetween = ({ anchor, focus }: { anchor: Spot; focus: Spot }) =>
+    partsBetween(anchor, focus, choosable, (line) => wordsOf(line)?.length ?? 0);
+
   /** Chosen words being opened; a newer choice takes their place. */
   const openingWords = useRef<object | null>(null);
 
@@ -841,8 +936,17 @@ export default function AnnotationLayer({
       if (!run.words && !run.read && !runWords.current.has(run)) await findingWords.current;
       if (openingWords.current !== token) return;
       const words = wordsOf(run);
-      const word = words ? wordAt(words, start[0]) : 0;
-      chosen = [{ run, from: word, to: words ? word : 0 }];
+      if (!words) {
+        // Its words cannot be told apart on the page: the line opens as a whole, with the word
+        // that was clicked chosen in it.
+        openingWords.current = null;
+        return openRun(run, base, start, editableRuns, {
+          first: guessWordAt(run, start[0]),
+          count: 1,
+        });
+      }
+      const word = wordAt(words, start[0]);
+      chosen = [{ run, from: word, to: word }];
     }
     await openParts(chosen, base, start, token);
   };
@@ -1021,7 +1125,13 @@ export default function AnnotationLayer({
       // A whole line opens as it always did.
       openingWords.current = null;
       const count = lastChosen.to - lastChosen.from + 1;
-      return openRun(parts[0].run, base, point, runs, known ? count : undefined);
+      return openRun(
+        parts[0].run,
+        base,
+        point,
+        runs,
+        known ? { first: lastChosen.from, count } : undefined,
+      );
     }
     const all = runs.flatMap((run) => cuts.get(run)?.pieces ?? [run]);
     const chosenOf = (run: TextRun) => cuts.get(run)?.chosen ?? run;
@@ -1070,8 +1180,20 @@ export default function AnnotationLayer({
     if (openingWords.current !== token) return;
     openingWords.current = null;
     if (!behind || behind.hidden || behind.partlyHidden) {
-      // What lies behind the words cannot be told apart: the whole line opens, as it always did.
-      return openRun(parts[0].run, base, point, runs);
+      // What lies behind the words cannot be told apart: the whole line opens, as it always did,
+      // with the chosen words of it chosen in the field.
+      const [first] = chosenParts;
+      const count =
+        chosenParts.length === 1
+          ? first.to - first.from + 1
+          : (wordsOf(first.run)?.length ?? 0) - first.from;
+      return openRun(
+        parts[0].run,
+        base,
+        point,
+        runs,
+        known ? { first: first.from, count } : undefined,
+      );
     }
     const usable = narrow && !narrow.hidden && !narrow.partlyHidden ? narrow : null;
     const items = parts.map((part, index) => ({
@@ -1234,8 +1356,8 @@ export default function AnnotationLayer({
     base: { id: string; page: number },
     point: Point,
     runs = editableRuns,
-    /** How many of its words to choose in the field, when not all of them were meant. */
-    chosenWords?: number,
+    /** Which of its words to choose in the field, when not all of them were meant. */
+    chosenWords?: { first: number; count: number },
   ): Promise<void> => {
     if (!runs || opening.current === run) return;
     opening.current = run;
@@ -1267,9 +1389,12 @@ export default function AnnotationLayer({
       return;
     }
     if (chosenWords) {
-      const lead = run.text.match(/^\s*/)?.[0].length ?? 0;
-      const words = run.text.slice(lead).match(new RegExp(`^(?:\\S+\\s+){${chosenWords - 1}}\\S+`));
-      if (words) chooseOnFocus.current = [lead, lead + words[0].length];
+      const places = [...run.text.matchAll(/\S+/g)];
+      const first = places[chosenWords.first];
+      const last = places[chosenWords.first + chosenWords.count - 1];
+      if (first?.index !== undefined && last?.index !== undefined) {
+        chooseOnFocus.current = [first.index, last.index + last[0].length];
+      }
     }
     startEditing(editOfRun(run, behind, base), true);
   };
@@ -1591,12 +1716,29 @@ export default function AnnotationLayer({
         );
         if (existing?.kind === "textEdit") {
           startEditing(existing, false);
+          // The word clicked is chosen, as on text not changed yet.
+          const word = wordInField(existing, point);
+          if (word) chooseOnFocus.current = word;
           break;
         }
-        // A click opens the word under it; a drag chooses words, lines or a passage.
-        const run = runAt(point);
+        // A click opens the word under it; a drag chooses words, lines or a passage. A drag may
+        // start a little beside the text too, as in the margin or between two lines.
+        const on = runAt(point);
+        const near = on ?? lineNear(point);
+        const reach = near && Math.max(4, near.fontSize);
+        const besideIt =
+          near &&
+          !on &&
+          point[0] > near.box[0] - reach! * 3 &&
+          point[0] < near.box[2] + reach! * 3 &&
+          point[1] > near.box[1] - reach! &&
+          point[1] < near.box[3] + reach!;
+        const run = on ?? (besideIt ? near : undefined);
         if (run) {
-          const spot = spotAt(run, point);
+          const spot = spotAt(run, [
+            Math.min(Math.max(point[0], run.x), run.x + run.width),
+            point[1],
+          ]);
           drag.current = {
             mode: "words",
             start: point,
@@ -1604,6 +1746,7 @@ export default function AnnotationLayer({
             focus: spot,
             moved: false,
             base: { id: base.id, page: base.page },
+            beside: !on,
           };
           event.currentTarget.setPointerCapture(event.pointerId);
         }
@@ -1646,14 +1789,16 @@ export default function AnnotationLayer({
       current.moved = true;
       const run = runAt(point) ?? lineNear(point);
       if (run) current.focus = spotAt(run, point);
-      setChoice(
-        partsBetween(
-          current.anchor,
-          current.focus,
-          choosable,
-          (line) => wordsOf(line)?.length ?? 0,
-        ),
-      );
+      // The words of the first line were still being found when the drag began.
+      if (current.anchor.word < 0 && wordsOf(current.anchor.run)) {
+        const { run: first } = current.anchor;
+        const start: Point = [
+          Math.min(Math.max(current.start[0], first.x), first.x + first.width),
+          current.start[1],
+        ];
+        current.anchor = spotAt(first, start);
+      }
+      setChoice(chosenBetween(current));
       return;
     }
     if (current.mode === "erase") {
@@ -1721,9 +1866,11 @@ export default function AnnotationLayer({
     const current = drag.current;
     drag.current = null;
     if (current?.mode === "words") {
-      const parts = current.moved ? choice : null;
+      // Worked out now: what is shown may not have caught up with the last move yet.
+      const parts = current.moved ? chosenBetween(current) : null;
       setChoice(null);
-      void openChosen(current, parts);
+      // A click beside the text chooses nothing.
+      if (current.moved || !current.beside) void openChosen(current, parts);
       return;
     }
     if (current?.mode === "erase") {
