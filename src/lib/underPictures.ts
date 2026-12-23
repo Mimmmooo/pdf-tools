@@ -66,6 +66,28 @@ function pixelsOf(image: unknown, page: { objs: Objects; commonObjs: Objects }):
   }
 }
 
+/** How long to wait for pdf.js to send the pixels of a picture, which come after its drawing. */
+const PIXELS_WAIT = 8000;
+
+/** Resolves once pdf.js has the pixels of a picture, or has waited long enough for them. */
+function pixelsReady(image: unknown, page: { objs: Objects; commonObjs: Objects }) {
+  if (typeof image !== "string") return Promise.resolve();
+  const objects = image.startsWith("g_") ? page.commonObjs : page.objs;
+  if (objects.has(image)) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, PIXELS_WAIT);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    try {
+      objects.get(image, done);
+    } catch {
+      done();
+    }
+  });
+}
+
 /** Where a place of the page lies in a picture's pixels, from its left and top. */
 function inPixels(place: Box, matrix: Matrix, width: number, height: number): Box | null {
   const [a, b, c, d, e, f] = matrix;
@@ -141,15 +163,29 @@ function solidOver(
  * of nor taken for the picture's own text. Text drawn invisibly, as read text often is, is never
  * hidden this way, and neither is text under see-through pictures such as watermarks.
  */
-export function hiddenText(
+export async function hiddenText(
   page: { objs: Objects; commonObjs: Objects },
   fnArray: number[],
   argsArray: unknown[][],
   view: Box,
   drawn: Pick<DrawnText, "shown"> = drawnText(fnArray, argsArray),
-): HiddenText {
-  const pictures = paintedPictures(fnArray, argsArray, view).filter((picture) => !picture.clear);
-  if (pictures.length === 0 || drawn.shown.length === 0) return NOTHING_HIDDEN;
+): Promise<HiddenText> {
+  // The pictures painted over text that can be seen: only they can hide some.
+  const pictures = paintedPictures(fnArray, argsArray, view).filter(
+    (picture) =>
+      !picture.clear &&
+      drawn.shown.some(
+        (piece) =>
+          piece.seen &&
+          piece.order < picture.order &&
+          piece.y >= picture.box[1] &&
+          piece.y <= picture.box[3] &&
+          Math.min(piece.to, picture.box[2]) > Math.max(piece.from, picture.box[0]),
+      ),
+  );
+  if (pictures.length === 0) return NOTHING_HIDDEN;
+  // Their pixels tell where they are solid.
+  await Promise.all(pictures.map((picture) => pixelsReady(picture.image, page)));
   const solid = new Map<string, boolean>();
   return (box) => {
     // The pieces of text drawn in that place: the one drawn last decides.
@@ -175,11 +211,11 @@ export function layersOf(page: PDFPageProxy): Promise<Layers> {
   if (!found) {
     found = page
       .getOperatorList()
-      .then(({ fnArray, argsArray }): Layers => {
+      .then(async ({ fnArray, argsArray }): Promise<Layers> => {
         const args = argsArray as unknown[][];
         const drawn = drawnText(fnArray, args);
         return {
-          hidden: hiddenText(page, fnArray, args, page.view as Box, drawn),
+          hidden: await hiddenText(page, fnArray, args, page.view as Box, drawn),
           drawnAt: (box) => {
             const pieces = piecesIn(drawn.shown, box).filter((piece) => piece.seen);
             return pieces.length ? Math.max(...pieces.map((piece) => piece.order)) : null;

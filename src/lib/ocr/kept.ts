@@ -3,11 +3,14 @@ import type { RecognizedPage } from "./ocr";
 /**
  * What was read from pictures, kept on this computer in the app's own database, so that a scan
  * opened again is searched and selected at once. Kept by what was on the picture, so a changed
- * page is read again; and by how it was read, so a better way of reading reads it again too.
+ * page is read again; and by the version of the app, so pictures are read again after an update,
+ * with whatever it reads better.
  */
 
 /** Change when reading gives different results. */
 const VERSION = 2;
+/** What the keys of this version of the app start with. */
+const PREFIX = `${VERSION}:${__APP_VERSION__}:`;
 const NAME = "pdf-studio.reading";
 const STORE = "pages";
 /** Pages kept; the ones read longest ago go first. */
@@ -31,14 +34,32 @@ function database(): Promise<IDBDatabase | null> {
     request.onupgradeneeded = () => {
       request.result.createObjectStore(STORE, { keyPath: "key" }).createIndex("at", "at");
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      forgetOlder(request.result);
+      resolve(request.result);
+    };
     // Without it, pages are read each time.
     request.onerror = () => resolve(null);
   });
   return opening;
 }
 
-const keyOf = (picture: string) => `${VERSION}:${picture}`;
+const keyOf = (picture: string) => `${PREFIX}${picture}`;
+
+/** Drop what versions of the app before this one read: it is read again, as this one reads. */
+function forgetOlder(db: IDBDatabase) {
+  try {
+    const store = db.transaction(STORE, "readwrite").objectStore(STORE);
+    const keys = store.getAllKeys();
+    keys.onsuccess = () => {
+      for (const key of keys.result) {
+        if (typeof key !== "string" || !key.startsWith(PREFIX)) store.delete(key);
+      }
+    };
+  } catch {
+    // Kept pages of older versions only take room; the oldest still go when there are too many.
+  }
+}
 
 /** What was read before from the picture whose key is `picture`, if anything. */
 export async function keptReading(picture: string): Promise<RecognizedPage | undefined> {
