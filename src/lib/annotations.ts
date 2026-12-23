@@ -118,6 +118,8 @@ export interface ImageAnnotation extends AnnotationBase {
   on?: string;
   /** The page's own rotation, so the picture stands upright on pages saved sideways. */
   turn?: number;
+  /** For a picture that was on the page already: where it stood there. */
+  from?: Box;
 }
 
 /** A formula, drawn as outlines so it looks the same everywhere. */
@@ -166,6 +168,37 @@ export interface TextEditAnnotation extends AnnotationBase, TextFormatting {
   /** Width of the original text in points, and the original text, so new text can be fitted. */
   fitWidth?: number;
   originalText?: string;
+  /**
+   * Text of several lines, such as a passage, has a line in its text for each: this far apart from
+   * baseline to baseline, in points. Left out: one line.
+   */
+  lineGap?: number;
+  /** The first line starts this far right of `x`, in points, as a passage can start mid-line. */
+  indent?: number;
+  /** The lines after the first start this far right of `x`, in points, as in a hanging indent. */
+  hang?: number;
+  /**
+   * A passage that flows: the text as typed, with a line break only where a paragraph ends. Its
+   * lines, in `text`, are filled up to `wrap` points right of `x`.
+   */
+  flow?: string;
+  wrap?: number;
+  /** How the lines of a flowing passage stand between `x` and `x + wrap`. Left out: on the left. */
+  flowAlign?: "center" | "right" | "justify";
+  /** The first lines of later paragraphs start this far right of `x`. Left out: as `hang`. */
+  paraIndent?: number;
+  /** Room between paragraphs beyond `lineGap`, in points. */
+  paraGap?: number;
+  /** The last line goes on in the page below, so it is filled like the lines before it. */
+  continues?: boolean;
+  /** Where each line starts right of `x`, for a passage whose lines stand each in its own place. */
+  starts?: number[];
+  /**
+   * The rest of the line after the new text, as a picture of the page's own letters, `gap` points
+   * after the new text: it moves along when the new text is longer or shorter, and looks as it
+   * did. `below` and `above` are how far it reaches from the baseline.
+   */
+  tail?: { text: string; src: string; gap: number; width: number; below: number; above: number };
 }
 
 export type Annotation =
@@ -357,6 +390,192 @@ export function textLines(text: string): string[] {
   return text.replace(/\r\n?/g, "\n").split("\n");
 }
 
+/** The lines of replaced text: one, unless it is a passage of several. */
+export const editLines = (annotation: TextEditAnnotation): string[] =>
+  annotation.lineGap ? textLines(annotation.text) : [annotation.text];
+
+/**
+ * Which lines of replaced text end a paragraph: in a flowing passage those after which its text
+ * has a line break, and the last line unless it goes on in the page. Each line of other text.
+ */
+export function paragraphEnds(annotation: TextEditAnnotation): boolean[] {
+  const lines = editLines(annotation);
+  if (annotation.flow === undefined) return lines.map(() => true);
+  const ends = lines.map(() => false);
+  let line = 0;
+  for (const paragraph of textLines(annotation.flow)) {
+    if (line >= lines.length) break;
+    let rest = paragraph;
+    // Each paragraph takes one line or more; a line ends where the next one starts in the text.
+    do {
+      const text = lines[line];
+      rest = rest.startsWith(text) ? rest.slice(text.length).replace(/^ /, "") : "";
+      line += 1;
+    } while (rest && line < lines.length);
+    ends[line - 1] = true;
+  }
+  ends[lines.length - 1] = !annotation.continues;
+  return ends;
+}
+
+/** Where each line of replaced text starts on the left, at its baseline. */
+export function editLinePlaces(annotation: TextEditAnnotation): Point[] {
+  const { x, starts, flow } = annotation;
+  const ends = paragraphEnds(annotation);
+  let baseline = annotation.baseline;
+  return editLines(annotation).map((_, index) => {
+    const opensParagraph = index > 0 && flow !== undefined && ends[index - 1];
+    if (index > 0) {
+      baseline -= (annotation.lineGap ?? 0) + (opensParagraph ? (annotation.paraGap ?? 0) : 0);
+    }
+    const offset = starts?.length
+      ? starts[Math.min(index, starts.length - 1)]
+      : index === 0
+        ? (annotation.indent ?? 0)
+        : opensParagraph
+          ? (annotation.paraIndent ?? annotation.hang ?? 0)
+          : (annotation.hang ?? 0);
+    return [x + offset, baseline];
+  });
+}
+
+/** Where line `index` of replaced text starts: its left end at its baseline. */
+export function editLineStart(annotation: TextEditAnnotation, index: number): Point {
+  return editLinePlaces(annotation)[index] ?? [annotation.x, annotation.baseline];
+}
+
+/** A line of replaced text in its place: `spread` is the room added at each space, in points. */
+export interface PlacedLine {
+  text: string;
+  x: number;
+  baseline: number;
+  spread: number;
+}
+
+/**
+ * The lines of replaced text in their places. `widthOf` gives how wide a line is drawn, in
+ * points, so that lines of a flowing passage can be centred, put on the right or filled.
+ */
+export function editLayout(
+  annotation: TextEditAnnotation,
+  widthOf: (line: string) => number,
+): PlacedLine[] {
+  const places = editLinePlaces(annotation);
+  const ends = paragraphEnds(annotation);
+  const { wrap, flowAlign: align } = annotation;
+  return editLines(annotation).map((text, index) => {
+    const [start, baseline] = places[index];
+    if (wrap === undefined || !align) return { text, x: start, baseline, spread: 0 };
+    const width = widthOf(text);
+    if (align === "center") {
+      return { text, x: annotation.x + (wrap - width) / 2, baseline, spread: 0 };
+    }
+    if (align === "right") return { text, x: annotation.x + wrap - width, baseline, spread: 0 };
+    const spaces = text.trimEnd().split(" ").length - 1;
+    const room = annotation.x + wrap - start - width;
+    const spread = !ends[index] && spaces > 0 && room > 0 ? room / spaces : 0;
+    // A line with a long word after it is not pulled apart word by word.
+    return {
+      text,
+      x: start,
+      baseline,
+      spread: spread <= annotation.fontSize * 3 ? spread : 0,
+    };
+  });
+}
+
+/** How far right of `x` line `index` of a flowing passage starts. */
+function flowOffset(annotation: TextEditAnnotation, index: number, opensParagraph: boolean) {
+  if (annotation.flowAlign === "center" || annotation.flowAlign === "right") return 0;
+  if (index === 0) return annotation.indent ?? 0;
+  return opensParagraph ? (annotation.paraIndent ?? annotation.hang ?? 0) : (annotation.hang ?? 0);
+}
+
+/**
+ * The lines of a flowing passage with its text changed to `flow`: each paragraph filled up to
+ * the passage's width, measured with `widthOf`. The lines before the change, and those after it
+ * that start with the same text as before, stay as they were.
+ */
+export function reflowPassage(
+  annotation: TextEditAnnotation,
+  flow: string,
+  widthOf: (line: string) => number,
+): string[] {
+  const wrap = annotation.wrap ?? Infinity;
+  const before = annotation.flow ?? "";
+  const oldLines = annotation.flow === undefined ? [] : editLines(annotation);
+  const oldEnds = paragraphEnds(annotation);
+  // Where each old line starts in the old text, and whether it opens a paragraph.
+  const oldStarts: number[] = [];
+  let at = 0;
+  for (const [index, line] of oldLines.entries()) {
+    oldStarts.push(at);
+    at += line.length;
+    if (before[at] === "\n" || (before[at] === " " && !oldEnds[index])) at += 1;
+  }
+  const consistent = at === before.length;
+  let same = 0;
+  while (same < flow.length && same < before.length && flow[same] === before[same]) same += 1;
+  if (consistent && same === flow.length && same === before.length) return oldLines;
+
+  // The old lines that end before the first change.
+  const lines: string[] = [];
+  let next = 0;
+  let opens = true;
+  if (consistent) {
+    for (const [index, line] of oldLines.entries()) {
+      const end = oldStarts[index] + line.length;
+      if (end >= same) break;
+      lines.push(line);
+      next = oldStarts[index + 1] ?? before.length;
+      opens = oldEnds[index];
+    }
+  }
+  const shift = flow.length - before.length;
+  while (next <= flow.length) {
+    const index = lines.length;
+    // From here on the text is as it was, and so are its lines.
+    const old = consistent ? oldStarts.findIndex((start) => start === next - shift) : -1;
+    if (
+      old > 0 &&
+      index > 0 &&
+      next > same &&
+      oldEnds[old - 1] === opens &&
+      flow.slice(next) === before.slice(oldStarts[old])
+    ) {
+      return [...lines, ...oldLines.slice(old)];
+    }
+    const room = wrap - flowOffset(annotation, index, index > 0 && opens);
+    const breakAt = flow.indexOf("\n", next);
+    const stop = breakAt < 0 ? flow.length : breakAt;
+    // Fill the line: it may end before a space, after a hyphen between letters, or where the
+    // paragraph ends. A word too long for a line has one of its own.
+    let end = -1;
+    for (let place = next + 1; place <= stop; place += 1) {
+      const breaks =
+        place === stop ||
+        (flow[place] === " " && flow[place - 1] !== " ") ||
+        (flow[place - 1] === "-" &&
+          /\p{L}/u.test(flow[place - 2] ?? "") &&
+          /\p{L}/u.test(flow[place]));
+      if (!breaks) continue;
+      if (end >= 0 && widthOf(flow.slice(next, place)) > room + 0.01) break;
+      end = place;
+    }
+    if (end < 0) end = stop;
+    lines.push(flow.slice(next, end));
+    if (end === stop) {
+      if (stop === flow.length) break;
+      next = stop + 1;
+      opens = true;
+    } else {
+      next = flow[end] === " " ? end + 1 : end;
+      opens = false;
+    }
+  }
+  return lines;
+}
+
 /** Baseline of line `index` of added text whose top edge is `top`. */
 export function lineBaseline(
   top: number,
@@ -444,11 +663,18 @@ export function annotationBounds(annotation: Annotation): Box {
 
 /** Where replaced text stands now; the place of the original when its text was deleted. */
 function textEditBounds(annotation: TextEditAnnotation): Box {
-  const { cover, text, x, baseline, fontSize } = annotation;
-  if (!text.trim()) return cover;
+  const { cover, text, x, baseline, fontSize, tail } = annotation;
+  if (!text.trim() && !tail) return cover;
   const [below, above] = BENGALI.test(text) ? [0.35, 1.12] : [0.28, 0.95];
   const width = annotation.width ?? annotation.fitWidth ?? cover[2] - cover[0] - 2;
-  return [x - 1, baseline - fontSize * below, x + width + 1, baseline + fontSize * above];
+  const places = editLinePlaces(annotation);
+  const last = places[places.length - 1][1];
+  return [
+    x - 1,
+    last - Math.max(fontSize * below, tail?.below ?? 0),
+    x + width + 1,
+    baseline + Math.max(fontSize * above, tail?.above ?? 0),
+  ];
 }
 
 const shiftBox = (box: Box, dx: number, dy: number): Box => [
@@ -608,6 +834,22 @@ export function resizeAnnotation<T extends Annotation>(
         letterSpacing: (a.letterSpacing ?? 0) * sx,
         fitWidth: a.fitWidth && a.fitWidth * sx,
         width: a.width && a.width * sx,
+        ...(a.lineGap && { lineGap: a.lineGap * sx }),
+        ...(a.indent && { indent: a.indent * sx }),
+        ...(a.hang && { hang: a.hang * sx }),
+        ...(a.wrap !== undefined && { wrap: a.wrap * sx }),
+        ...(a.paraIndent !== undefined && { paraIndent: a.paraIndent * sx }),
+        ...(a.paraGap && { paraGap: a.paraGap * sx }),
+        ...(a.starts && { starts: a.starts.map((start) => start * sx) }),
+        ...(a.tail && {
+          tail: {
+            ...a.tail,
+            gap: a.tail.gap * sx,
+            width: a.tail.width * sx,
+            below: a.tail.below * sx,
+            above: a.tail.above * sx,
+          },
+        }),
       } as T;
     default:
       return annotation;

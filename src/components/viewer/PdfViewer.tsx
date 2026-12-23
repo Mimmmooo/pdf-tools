@@ -88,6 +88,8 @@ import {
   readDocumentPath,
 } from "../../lib/platform";
 import { useDocumentStore } from "../../store/documentStore";
+import { movedPictures, movedPlace } from "../../lib/movedPictures";
+import type { MovedPicture } from "../../lib/movedPictures";
 import { writePictureIn } from "../../lib/pictureInPage";
 import { readAllPictures } from "../../lib/ocr/readAll";
 import { ActualTextReader } from "../../lib/convert/actualText";
@@ -1113,6 +1115,15 @@ function LoadedViewer({
 
   const pageNumbers = Array.from({ length: pdf.numPages }, (_, index) => index + 1);
 
+  /** Pictures moved or removed and not written into their page yet, by page. */
+  const movedByPage = useMemo(() => {
+    const byPage = new Map<number, MovedPicture[]>();
+    for (const picture of movedPictures(doc.annotations)) {
+      byPage.set(picture.page, [...(byPage.get(picture.page) ?? []), picture]);
+    }
+    return byPage;
+  }, [doc.annotations]);
+
   const highlightsByPage = useMemo(() => {
     const byPage = new Map<number, { boxes: Box[]; active: Box[] }>();
     searchHits.forEach((hit, index) => {
@@ -1121,11 +1132,17 @@ function LoadedViewer({
         entry = { boxes: [], active: [] };
         byPage.set(hit.page, entry);
       }
-      if (index === activeHit) entry.active.push(...hit.boxes);
-      else entry.boxes.push(...hit.boxes);
+      // Text in a moved picture is found where the picture is now.
+      const moved = movedByPage.get(hit.page) ?? [];
+      const boxes = hit.boxes.flatMap((box) => {
+        const place = movedPlace(box, moved);
+        return place ? [place] : [];
+      });
+      if (index === activeHit) entry.active.push(...boxes);
+      else entry.boxes.push(...boxes);
     });
     return byPage;
-  }, [activeHit, searchHits]);
+  }, [activeHit, movedByPage, searchHits]);
 
   // Bring the chosen match into view, about a third of the way down the window.
   const active = activeHit >= 0 ? searchHits[activeHit] : undefined;
@@ -1390,6 +1407,7 @@ function LoadedViewer({
                   renderOverlay={renderOverlay}
                   highlights={highlightsByPage.get(pageNumber) ?? null}
                   onGoTo={editing ? undefined : goToTarget}
+                  moved={movedByPage.get(pageNumber)}
                 />
               ))}
             </div>

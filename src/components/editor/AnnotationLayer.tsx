@@ -3,6 +3,15 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "reac
 import { loadPageObjects, loadPictureRuns, loadTextRuns, untilVisible } from "./textRuns";
 import type { TextRun } from "./textRuns";
 import {
+  cutRun,
+  linesOfParts,
+  partsBetween,
+  passageLayout,
+  wordAt,
+  wordsOfLetters,
+} from "./textParts";
+import type { Cut, LinePart, RunWord } from "./textParts";
+import {
   boxOfItem,
   editOfRun,
   isReplaced as isItemReplaced,
@@ -17,6 +26,7 @@ import {
   arrowHead,
   createAnnotationId,
   cssTextStyle,
+  editLines,
   fitScale,
   hitTest,
   hitsAnnotation,
@@ -52,10 +62,18 @@ import { canWriteIn, isAddedPicture } from "../../lib/pictureInPage";
 import { onPictureTextChange, readPictureAt } from "../../lib/ocr/pictureText";
 import { usePreferencesStore } from "../../store/preferencesStore";
 import { viewerCovered } from "../../lib/viewerCovered";
-import { baselineDepth, measureText, textWidth, withTextWidth } from "../../lib/measureText";
+import {
+  baselineDepth,
+  editStretch,
+  measureText,
+  measuredLayout,
+  reflowMeasured,
+  textWidth,
+  withTextWidth,
+} from "../../lib/measureText";
 import { eraseInk } from "../../lib/eraser";
 import { onFinishTyping } from "../../lib/pendingTyping";
-import { coverForLine } from "../../lib/pageBackground";
+import { coverForLine, coverForLines, coversFor, lettersOfLines } from "../../lib/pageBackground";
 import { coverBoxes } from "../../lib/pageObjects";
 import type { PageObject } from "../../lib/pageObjects";
 import { isPickingColor } from "../../lib/pickColor";
@@ -119,6 +137,139 @@ interface Editing {
   annotation: TextAnnotation | TextEditAnnotation | NoteAnnotation;
   isNew: boolean;
   value: string;
+  /** Replaced text that this text takes in, and that goes when it is saved. */
+  folded?: string[];
+  /** What was in the field when it opened. */
+  start: string;
+  /** How to keep what comes after the chosen words as the page has it, when it need not move. */
+  narrower?: Narrower;
+}
+
+/**
+ * The rest of a line, or of a paragraph, that came along with chosen words, as it was in the
+ * field. `alone` replaces only the chosen words: it is used when the rest can stay where it is.
+ */
+type Narrower =
+  | {
+      kind: "line";
+      rest: string;
+      alone: TextEditAnnotation | null;
+      /** How wide the new words may be drawn, in points, for the rest to stay where it is. */
+      room: [number, number];
+      /** The rest as a picture of its letters, to move with the new words. */
+      tail: TextEditAnnotation["tail"] | null;
+    }
+  | {
+      kind: "passage";
+      rest: string;
+      /** How many lines the rest takes. */
+      lines: number;
+      alone: TextEditAnnotation;
+    };
+
+/** What the field shows for replaced text: a flowing passage as typed, and the rest it moves. */
+function fieldOf(annotation: TextEditAnnotation): string {
+  const { flow, tail, text } = annotation;
+  if (flow !== undefined) return flow;
+  return tail ? [text, tail.text].filter(Boolean).join(" ") : text;
+}
+
+/** What hides the old text of replaced text. */
+const coverOf = (edit: TextEditAnnotation) => ({
+  cover: edit.cover,
+  background: edit.background,
+  pageColor: edit.pageColor,
+  coverImage: edit.coverImage,
+  coverParts: edit.coverParts,
+  savedCover: edit.savedCover,
+  inPicture: edit.inPicture,
+});
+
+/** The look the user gave replaced text, on other replaced text. */
+function withLookOf(target: TextEditAnnotation, from: TextEditAnnotation): TextEditAnnotation {
+  const filled = from.background !== undefined && from.background !== from.pageColor;
+  return {
+    ...target,
+    color: from.color,
+    fontSize: from.fontSize,
+    font: from.font,
+    fontFace: from.fontFace,
+    fallbackFace: from.fallbackFace,
+    bold: from.bold,
+    italic: from.italic,
+    underline: from.underline,
+    strike: from.strike,
+    letterSpacing: from.letterSpacing,
+    ...(filled && { background: from.background }),
+  };
+}
+
+/**
+ * Replaced text once typing ends with `value` in the field: a flowing passage fills its lines
+ * again, and what came along unchanged after the chosen words stays as the page has it when it
+ * can. Otherwise it moves with them as a picture of its letters, or is typed over like the rest.
+ */
+function finishTextEdit(
+  annotation: TextEditAnnotation,
+  value: string,
+  narrower: Narrower | undefined,
+): TextEditAnnotation {
+  if (annotation.flow !== undefined) {
+    // Paragraphs as typed, without spaces at their ends.
+    const flow = textLines(value)
+      .map((line) => line.replace(/[ \t]+$/, ""))
+      .join("\n")
+      .replace(/\t/g, " ");
+    const lines = reflowMeasured(annotation, flow);
+    if (narrower?.kind === "passage" && flow.endsWith(narrower.rest)) {
+      const before = editLines(annotation);
+      const count = narrower.lines;
+      // The rest of the paragraph stays where it is when the chosen lines took as many lines.
+      if (
+        lines.length === before.length &&
+        lines.slice(-count).join("\n") === before.slice(-count).join("\n")
+      ) {
+        const head = flow.slice(0, flow.length - narrower.rest.length).replace(/ $/, "");
+        return withTextWidth({
+          ...withLookOf(narrower.alone, annotation),
+          flow: head,
+          text: lines.slice(0, -count).join("\n"),
+        });
+      }
+    }
+    return withTextWidth({ ...annotation, flow, text: lines.join("\n") });
+  }
+  if (annotation.lineGap) {
+    // A passage whose lines stand each in their own place keeps its lines.
+    return withTextWidth({ ...annotation, text: textLines(value).join("\n") });
+  }
+  const text = value.replace(/\s*\n\s*/g, " ");
+  const rest = narrower?.kind === "line" ? narrower.rest : (annotation.tail?.text ?? "");
+  const restAt = text.length - rest.length;
+  if (rest && text.endsWith(rest) && (restAt === 0 || /\s$/.test(text.slice(0, restAt)))) {
+    const chosen = text.slice(0, restAt).trim();
+    const line = narrower?.kind === "line" ? narrower : null;
+    const alone = line?.alone && withLookOf(line.alone, annotation);
+    if (alone && line && chosen) {
+      const width = measureText(chosen, alone.fontSize, textFormat(alone)) * editStretch(alone);
+      // Hardly wider or narrower than the old words: the rest of the line stays as it is.
+      if (width >= line.room[0] && width <= line.room[1]) {
+        return withTextWidth({ ...alone, text: chosen });
+      }
+    }
+    const tail = line ? line.tail : annotation.tail;
+    if (tail) {
+      // The rest of the line moves along, as it looks: right after the new words.
+      return withTextWidth({ ...annotation, text: chosen, tail });
+    }
+  }
+  return withTextWidth({ ...annotation, text, tail: undefined });
+}
+
+/** A word of a line of the page; -1 when its words are not known. */
+interface Spot {
+  run: TextRun;
+  word: number;
 }
 
 type Drag =
@@ -126,7 +277,15 @@ type Drag =
   | { mode: "resize"; handle: ResizeHandle; moved: boolean }
   | { mode: "marquee"; start: Point; keep: string[] }
   | { mode: "draw" }
-  | { mode: "erase"; last: Point };
+  | { mode: "erase"; last: Point }
+  | {
+      mode: "words";
+      start: Point;
+      anchor: Spot;
+      focus: Spot;
+      moved: boolean;
+      base: { id: string; page: number };
+    };
 
 /** The last item matching `test` (topmost when drawn in order). */
 function lastWhere<T>(items: readonly T[], test: (item: T) => boolean): T | undefined {
@@ -203,6 +362,10 @@ export default function AnnotationLayer({
   const [lifted, setLifted] = useState<Lifted>(NOTHING_LIFTED);
   const [reading, setReading] = useState<"reading" | "failed" | null>(null);
   const [hoverRun, setHoverRun] = useState<TextRun | null>(null);
+  /** The word under the mouse, when the words of its line are known. */
+  const [hoverWord, setHoverWord] = useState<Box | null>(null);
+  /** Words being chosen by dragging over them. */
+  const [choice, setChoice] = useState<LinePart[] | null>(null);
   /** Pen drawings as the eraser leaves them, until the mouse button is released. */
   const [erased, setErased] = useState<ReadonlyMap<string, Annotation | null>>(NOTHING_ERASED);
   const [eraserAt, setEraserAt] = useState<Point | null>(null);
@@ -360,7 +523,11 @@ export default function AnnotationLayer({
       void ensureWebFontsFor(text, textFormat(item));
     }
   }, [annotations, editing]);
-  useEffect(() => setHoverRun(null), [tool]);
+  useEffect(() => {
+    setHoverRun(null);
+    setHoverWord(null);
+    setChoice(null);
+  }, [tool]);
 
   const toPdf = (event: { clientX: number; clientY: number }): Point => {
     const rect = layerRef.current!.getBoundingClientRect();
@@ -380,10 +547,29 @@ export default function AnnotationLayer({
 
   const tolerance = 4 / scale;
 
-  const startEditing = (annotation: Editing["annotation"], isNew: boolean) => {
+  const startEditing = (
+    annotation: Editing["annotation"],
+    isNew: boolean,
+    folded?: string[],
+    narrower?: Narrower,
+  ) => {
     onSelect(isNew ? [] : [annotation.id]);
-    setEditing({ annotation, isNew, value: annotation.text });
+    const value = annotation.kind === "textEdit" ? fieldOf(annotation) : annotation.text;
+    if (!isNew && annotation.kind === "textEdit" && annotation.tail && annotation.text) {
+      // The words typed before are chosen; the rest of the line after them stays as it is.
+      chooseOnFocus.current = [0, annotation.text.length];
+    }
+    setEditing({
+      annotation,
+      isNew,
+      value,
+      start: value,
+      ...(folded?.length && { folded }),
+      ...(narrower && { narrower }),
+    });
   };
+  /** What the next field that opens has chosen, so typing replaces it. */
+  const chooseOnFocus = useRef<[number, number] | null>(null);
 
   // The latest editing state, so a commit runs once even if several events end the edit.
   const editingRef = useRef<Editing | null>(null);
@@ -430,18 +616,21 @@ export default function AnnotationLayer({
         onChange({ ...annotation, text: value });
       }
     } else {
-      const text = value.replace(/\s*\n\s*/g, " ");
       const original = current.annotation as TextEditAnnotation;
       const restyled =
         JSON.stringify(textFormat(annotation)) !== JSON.stringify(textFormat(original)) ||
         annotation.color !== original.color ||
         annotation.fontSize !== original.fontSize;
-      if (isNew && text === annotation.text && !restyled) return;
-      const next = withTextWidth({ ...annotation, text });
+      const same = (a: string, b: string) =>
+        a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+      if (isNew && same(value, current.start) && !restyled) return;
+      const next = finishTextEdit(annotation as TextEditAnnotation, value, current.narrower);
       if (isNew) {
-        onAdd(next);
-        onSelect(text.trim() ? [next.id] : []);
-      } else if (text !== annotation.text) onChange(next);
+        // Replaced words it takes in go in the same step.
+        if (current.folded) onCommit([next], current.folded);
+        else onAdd(next);
+        onSelect(next.text.trim() || next.tail ? [next.id] : []);
+      } else if (fieldOf(next) !== fieldOf(annotation as TextEditAnnotation)) onChange(next);
     }
   };
 
@@ -518,14 +707,18 @@ export default function AnnotationLayer({
     () => textRuns && [...textRuns, ...(tool === "editText" ? pictureRuns : [])],
     [pictureRuns, textRuns, tool],
   );
-  const isReplaced = (run: TextRun) => isRunReplaced(run, annotations);
+  const isReplaced = (run: TextRun) => isRunReplaced(run, annotations, wordsOf(run));
 
-  /** The original line of text at a point, unless it has been replaced already. */
+  /** The original line of text at a point, unless it has been replaced already there. */
   const runAt = (point: Point, runs = editableRuns) =>
     runs
       ? lastWhere(
           runs,
-          (run) => insideBox(point, run.box) && !hiddenRuns.current.has(run) && !isReplaced(run),
+          (run) =>
+            insideBox(point, run.box) &&
+            !hiddenRuns.current.has(run) &&
+            !isReplaced(run) &&
+            !annotations.some((item) => item.kind === "textEdit" && insideBox(point, item.cover)),
         )
       : undefined;
 
@@ -546,12 +739,477 @@ export default function AnnotationLayer({
     [page, tool],
   );
 
+  /** The words of the lines and where they stand, once the page's letters were looked at. */
+  const runWords = useRef(new WeakMap<TextRun, RunWord[] | null>());
+  const findingWords = useRef<Promise<void> | null>(null);
+  const [, setWordsFound] = useState(0);
+  const wordsOf = (run: TextRun): RunWord[] | null =>
+    run.words ?? runWords.current.get(run) ?? null;
+  useEffect(() => {
+    if (tool !== "editText" || !editableRuns) return;
+    const runs = editableRuns;
+    const missing = runs.filter((run) => !run.words && !run.read && !runWords.current.has(run));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    findingWords.current = lettersOfLines(page, runs)
+      .then((letters) => {
+        for (const run of missing) {
+          runWords.current.set(run, wordsOfLetters(run.text, letters.get(run) ?? [], run.fontSize));
+        }
+      })
+      .catch((error: unknown) => {
+        // Without them, a click takes the whole line, as it always did.
+        for (const run of missing) runWords.current.set(run, null);
+        logError("The words of the page could not be placed:", error);
+      })
+      .finally(() => !cancelled && setWordsFound((count) => count + 1));
+    return () => {
+      cancelled = true;
+    };
+  }, [editableRuns, page, tool]);
+
+  /** Lines whose words can be chosen. */
+  const choosable = (editableRuns ?? []).filter(
+    (run) => !hiddenRuns.current.has(run) && !isReplaced(run),
+  );
+  const spotAt = (run: TextRun, point: Point): Spot => {
+    const words = wordsOf(run);
+    return { run, word: words ? wordAt(words, point[0]) : -1 };
+  };
+  /** Where chosen words of a line stand. */
+  const boxOfPart = ({ run, from, to }: LinePart): Box => {
+    const words = wordsOf(run);
+    if (!words || !words[from] || !words[to]) return run.box;
+    const pad = Math.max(1, run.x - run.box[0]);
+    return [words[from].x - pad, run.box[1], words[to].end + pad, run.box[3]];
+  };
+  /** The line nearest to a point, for a drag that passes between lines. */
+  const lineNear = ([x, y]: Point): TextRun | undefined => {
+    let best: TextRun | undefined;
+    let distance = Infinity;
+    for (const run of choosable) {
+      const [x1, y1, x2, y2] = run.box;
+      const away = Math.hypot(Math.max(x1 - x, 0, x - x2), Math.max(y1 - y, 0, y - y2));
+      if (away < distance) {
+        best = run;
+        distance = away;
+      }
+    }
+    return best;
+  };
+
+  /** Chosen words being opened; a newer choice takes their place. */
+  const openingWords = useRef<object | null>(null);
+
+  /** Open the word clicked, or the words chosen by dragging over them. */
+  const openChosen = async (
+    { anchor, start, base }: { anchor: Spot; start: Point; base: { id: string; page: number } },
+    parts: LinePart[] | null,
+  ) => {
+    const token = {};
+    openingWords.current = token;
+    let chosen = parts;
+    if (!chosen) {
+      // A click: the word under it, once the words of its line are known.
+      const { run } = anchor;
+      if (!run.words && !run.read && !runWords.current.has(run)) await findingWords.current;
+      if (openingWords.current !== token) return;
+      const words = wordsOf(run);
+      const word = words ? wordAt(words, start[0]) : 0;
+      chosen = [{ run, from: word, to: words ? word : 0 }];
+    }
+    await openParts(chosen, base, start, token);
+  };
+
+  /** The lines after chosen lines in their paragraph and column, from the top down. */
+  const paragraphAfter = (chosen: readonly LinePart[]): LinePart[] => {
+    const lines = linesOfParts(chosen);
+    if (lines.length < 2) return [];
+    const runsOf = (line: readonly LinePart[]) => line.map(({ run }) => run);
+    const endOf = (runs: readonly TextRun[]) => Math.max(...runs.map((run) => run.x + run.width));
+    const gap =
+      (lines[0][0].run.baseline - lines[lines.length - 1][0].run.baseline) / (lines.length - 1);
+    const size = lines[lines.length - 1][0].run.fontSize;
+    const left = Math.min(...lines.slice(1).map((line) => line[0].run.x));
+    const right = Math.max(...lines.map((line) => endOf(runsOf(line))));
+    const taken = new Set(chosen.map(({ run }) => run));
+    const found: LinePart[] = [];
+    let current = runsOf(lines[lines.length - 1]);
+    while (found.length < 200) {
+      const { baseline } = current[0];
+      const below = choosable.filter(
+        (run) =>
+          !taken.has(run) &&
+          run.box[2] > left &&
+          run.box[0] < right &&
+          run.baseline < baseline - size * 0.5 &&
+          run.baseline > baseline - gap * 1.25,
+      );
+      if (below.length === 0) break;
+      const top = Math.max(...below.map((run) => run.baseline));
+      const next = below
+        .filter((run) => Math.abs(run.baseline - top) < size * 0.3)
+        .sort((a, b) => a.x - b.x);
+      if (Math.abs(baseline - top - gap) > gap * 0.2) break;
+      if (next.some((run) => Math.abs(run.fontSize - size) > size * 0.15)) break;
+      if (next[0].x < left - size || next[0].x > left + size * 3) break;
+      // The line before ends its paragraph when the first word of this one would have fit there.
+      const words = wordsOf(next[0]);
+      const firstWord = words
+        ? words[0].end - words[0].x
+        : (next[0].text.trim().split(/\s+/)[0]?.length ?? 0) * size * 0.5;
+      if (endOf(current) + size * 0.25 + firstWord < right - Math.max(1, size * 0.15)) break;
+      for (const run of next) {
+        taken.add(run);
+        found.push({ run, from: 0, to: Math.max(0, (wordsOf(run)?.length ?? 1) - 1) });
+      }
+      current = next;
+    }
+    return found;
+  };
+
+  /**
+   * Type in place of chosen words of the page: a word, part of a line, or a passage of several
+   * lines, as one text. The rest of the last line comes along, and with a passage the rest of
+   * its paragraph, so that longer or shorter text moves it instead of running over it; only the
+   * chosen words are chosen in the field. When the rest turns out not to move, it stays as the
+   * page has it.
+   */
+  const openParts = async (
+    picked: LinePart[],
+    base: { id: string; page: number },
+    point: Point,
+    token: object,
+  ): Promise<void> => {
+    const runs = editableRuns;
+    if (!runs || picked.length === 0) return;
+    // Centred lines, and lines on the right, flow as a whole: the words before the chosen ones
+    // in the first line come along too.
+    let chosenParts = picked;
+    let leading: LinePart | null = null;
+    const pickedLines = linesOfParts(picked);
+    if (pickedLines.length > 1 && picked[0].from > 0) {
+      const { flowAlign } = passageLayout(
+        pickedLines.map((line) => ({
+          start: line[0].run.x,
+          end: Math.max(...line.map(({ run }) => run.x + run.width)),
+          baseline: line[0].run.baseline,
+          fontSize: line[0].run.fontSize,
+          text: "",
+          firstWord: 0,
+          gaps: [],
+        })),
+      ).place;
+      if (flowAlign === "center" || flowAlign === "right") {
+        leading = { ...picked[0], from: 0, to: picked[0].from - 1 };
+        chosenParts = [{ ...picked[0], from: 0 }, ...picked.slice(1)];
+      }
+    }
+    const lastChosen = chosenParts[chosenParts.length - 1];
+    const lastWords = wordsOf(lastChosen.run);
+    const rest: LinePart | null =
+      lastWords && lastChosen.to < lastWords.length - 1
+        ? { run: lastChosen.run, from: lastChosen.to + 1, to: lastWords.length - 1 }
+        : null;
+    const chosenLines = linesOfParts(chosenParts).length;
+    const whole = (run: TextRun): LinePart => ({
+      run,
+      from: 0,
+      to: Math.max(0, (wordsOf(run)?.length ?? 1) - 1),
+    });
+    // In a passage, the rest of the last line is also in the pieces after it in the column.
+    const lastRun = lastChosen.run;
+    const columnEnd = Math.max(...chosenParts.map(({ run }) => run.x + run.width));
+    const besides =
+      chosenLines > 1
+        ? choosable
+            .filter(
+              (run) =>
+                !chosenParts.some((part) => part.run === run) &&
+                Math.abs(run.baseline - lastRun.baseline) < lastRun.fontSize * 0.3 &&
+                run.x > lastRun.x &&
+                run.box[0] < columnEnd,
+            )
+            .sort((a, b) => a.x - b.x)
+            .map(whole)
+        : [];
+    const following = paragraphAfter([...chosenParts, ...besides]);
+    const parts = [
+      ...(rest ? [...chosenParts.slice(0, -1), { ...lastChosen, to: rest.to }] : chosenParts),
+      ...besides,
+      ...following,
+    ];
+
+    // Words replaced before come along with their new text, and that edit goes.
+    const folded: string[] = [];
+    const edits = annotations.filter(
+      (item): item is TextEditAnnotation => item.kind === "textEdit",
+    );
+    const textOf = ({ run, from, to }: LinePart) => {
+      const words = wordsOf(run);
+      if (!words) return run.text;
+      const kept: string[] = [];
+      for (const word of words.slice(from, to + 1)) {
+        const middle: Point = [(word.x + word.end) / 2, run.baseline + run.fontSize * 0.2];
+        const edit = lastWhere(edits, (item) => insideBox(middle, item.cover));
+        if (!edit) kept.push(word.text);
+        // A deleted word stays deleted; one moved away stays where it is now.
+        else if (
+          (edit.flow ?? edit.text).trim() &&
+          !folded.includes(edit.id) &&
+          touches(annotationBounds(edit), edit.cover)
+        ) {
+          folded.push(edit.id);
+          kept.push(fieldOf(edit));
+        }
+      }
+      return kept.join(" ");
+    };
+    const originalOf = ({ run, from, to }: LinePart) => {
+      const words = wordsOf(run);
+      return words
+        ? words
+            .slice(from, to + 1)
+            .map((word) => word.text)
+            .join(" ")
+        : run.text;
+    };
+    const join = (texts: string[]) => texts.filter(Boolean).join(" ");
+    const texts = chosenParts.map(textOf);
+    const foldedChosen = folded.length;
+    const restOfRun = rest ? textOf(rest) : "";
+    if (rest) texts[texts.length - 1] = join([texts[texts.length - 1], restOfRun]);
+    const besideTexts = besides.map(textOf);
+    const restText = join([restOfRun, ...besideTexts]);
+    texts.push(...besideTexts, ...following.map(textOf));
+    /** The rest is as the page has it: no word of it was replaced before. */
+    const restAsIs = folded.length === foldedChosen;
+    const known = parts.every(({ run }) => wordsOf(run));
+
+    const cuts = new Map<TextRun, Cut>();
+    for (const { run, from, to } of parts) {
+      const words = wordsOf(run);
+      if (words && (from > 0 || to < words.length - 1)) cuts.set(run, cutRun(run, words, from, to));
+    }
+    if (parts.length === 1 && cuts.size === 0 && folded.length === 0 && !rest) {
+      // A whole line opens as it always did.
+      openingWords.current = null;
+      const count = lastChosen.to - lastChosen.from + 1;
+      return openRun(parts[0].run, base, point, runs, known ? count : undefined);
+    }
+    const all = runs.flatMap((run) => cuts.get(run)?.pieces ?? [run]);
+    const chosenOf = (run: TextRun) => cuts.get(run)?.chosen ?? run;
+    const zoom = scale * (window.devicePixelRatio || 1);
+    // Words of one line before the rest of it: the rest is hidden on its own too, and its letters
+    // taken off the page, so that it can stay or move as it looks.
+    const alone =
+      chosenParts.length === 1 && rest && restAsIs && lastWords
+        ? cutRun(lastChosen.run, lastWords, lastChosen.from, lastChosen.to)
+        : null;
+    const aloneAll =
+      alone && runs.flatMap((run) => (run === lastChosen.run ? alone.pieces : [run]));
+    const tailPiece = alone?.pieces[alone.pieces.length - 1];
+    const head =
+      following.length > 0 && restAsIs
+        ? parts.slice(0, chosenParts.length + besides.length).map(({ run }) => chosenOf(run))
+        : null;
+    const [behind, narrow] = await Promise.all([
+      alone && aloneAll && tailPiece
+        ? coversFor(page, {
+            hide: { lines: [alone.chosen, tailPiece], objects: [] },
+            lines: aloneAll,
+            hidden: alreadyHidden(aloneAll),
+            zoom,
+            together: true,
+            lift: tailPiece,
+          })
+            .then(({ lines }) => lines[0] ?? null)
+            .catch((error: unknown) => {
+              logError("The page behind the text could not be drawn:", error);
+              return null;
+            })
+        : coverForLines(
+            page,
+            parts.map(({ run }) => chosenOf(run)),
+            all,
+            alreadyHidden(all),
+            zoom,
+          ),
+      alone && aloneAll
+        ? coverForLines(page, [alone.chosen], aloneAll, alreadyHidden(aloneAll), zoom)
+        : head
+          ? coverForLines(page, head, all, alreadyHidden(all), zoom)
+          : Promise.resolve(null),
+    ]);
+    if (openingWords.current !== token) return;
+    openingWords.current = null;
+    if (!behind || behind.hidden || behind.partlyHidden) {
+      // What lies behind the words cannot be told apart: the whole line opens, as it always did.
+      return openRun(parts[0].run, base, point, runs);
+    }
+    const usable = narrow && !narrow.hidden && !narrow.partlyHidden ? narrow : null;
+    const items = parts.map((part, index) => ({
+      part,
+      run: part.run,
+      text: texts[index],
+      original: originalOf(part),
+      chosen: chosenOf(part.run),
+      shown: cuts.get(part.run)?.shown ?? {
+        x: part.run.x,
+        width: part.run.width,
+        box: part.run.box,
+      },
+    }));
+    const lines = linesOfParts(items);
+    const starts = lines.map((line) => line[0].shown.x);
+    const ends = lines.map((line) => {
+      const { shown } = line[line.length - 1];
+      return shown.x + shown.width;
+    });
+    const [lead] = lines[0];
+    const edit = editOfRun(
+      { ...lead.chosen, ...lead.shown, text: join(lines[0].map((item) => item.original)) },
+      behind,
+      base,
+    );
+    const format = textFormat(edit);
+    const measure = (text: string) => measureText(text, edit.fontSize, format);
+    const lineTexts = lines.map((line) => join(line.map((item) => item.text)));
+    const originals = lines.map((line) => join(line.map((item) => item.original)));
+    // As wide as the page's own letters: their words, without the room between them.
+    const wordsIn = (line: typeof items) =>
+      line.flatMap(({ part }) => wordsOf(part.run)?.slice(part.from, part.to + 1) ?? []);
+    const fitOf = (count: number) => {
+      const some = lines.slice(0, count);
+      const placed = some.map(wordsIn);
+      const widest = Math.max(...originals.slice(0, count).map(measure));
+      const drawn = placed.flat().reduce((sum, word) => sum + word.end - word.x, 0);
+      const natural = placed.flat().reduce((sum, word) => sum + measure(word.text), 0);
+      if (count > 1 && known && drawn > 0 && natural > 0) return (drawn / natural) * widest;
+      return Math.max(...ends.slice(0, count).map((end, index) => end - starts[index]));
+    };
+
+    if (lines.length === 1) {
+      const text = lineTexts[0];
+      const annotation: TextEditAnnotation = {
+        ...edit,
+        x: starts[0],
+        text,
+        originalText: originals[0],
+        fitWidth: fitOf(1),
+      };
+      let narrower: Narrower | undefined;
+      if (alone && restText) {
+        const chosenText = texts[0].slice(0, texts[0].length - restText.length).trimEnd();
+        const lifted = behind.lifted;
+        const words = lastWords!;
+        const room = words[lastChosen.to + 1].x - words[lastChosen.to].end;
+        const width = alone.shown.width;
+        narrower = {
+          kind: "line",
+          rest: restText,
+          alone: usable && {
+            ...annotation,
+            ...coverOf(editOfRun({ ...alone.chosen, ...alone.shown }, usable, base)),
+            x: alone.shown.x,
+            text: chosenText,
+            originalText: originalOf(lastChosen),
+            fitWidth: width,
+          },
+          // A little narrower or wider than the old words, the gap after them hardly changes.
+          room: [
+            width - edit.fontSize * 0.1,
+            width + Math.max(edit.fontSize * 0.05, room - edit.fontSize * 0.22),
+          ],
+          tail: lifted
+            ? {
+                text: restText,
+                src: lifted.src,
+                // As far after the new words as it was after the old ones on the page.
+                gap: lifted.box[0] - words[lastChosen.to].end,
+                width: lifted.box[2] - lifted.box[0],
+                below: annotation.baseline - lifted.box[1],
+                above: lifted.box[3] - annotation.baseline,
+              }
+            : null,
+        };
+      }
+      if (known) chooseOnFocus.current = [0, text.length - (restText ? restText.length + 1 : 0)];
+      startEditing(withTextWidth(annotation), true, folded, narrower);
+      return;
+    }
+
+    // A passage: its lines stand as on the page, and flow when they can.
+    const layout = passageLayout(
+      lines.map((line, index) => {
+        const words = wordsIn(line);
+        // Where its letters start and end, as the page draws them, when its words are known.
+        return {
+          start: words[0]?.x ?? starts[index],
+          end: words[words.length - 1]?.end ?? ends[index],
+          baseline: line[0].run.baseline,
+          fontSize: line[0].run.fontSize,
+          text: lineTexts[index],
+          firstWord: words[0] ? words[0].end - words[0].x : measure(lineTexts[index].split(" ")[0]),
+          gaps: words.slice(1).map((word, at) => word.x - words[at].end),
+        };
+      }),
+    );
+    const { joins, place } = layout;
+    const flowOf = (count: number) =>
+      lineTexts
+        .slice(0, count)
+        .map((text, index) => text + (index < count - 1 ? joins[index] : ""))
+        .join("");
+    const flowing = place.wrap !== undefined;
+    const passage = (count: number): TextEditAnnotation => ({
+      ...edit,
+      ...place,
+      text: lineTexts.slice(0, count).join("\n"),
+      originalText: originals.slice(0, count).join("\n"),
+      fitWidth: fitOf(count),
+      ...(flowing && { flow: flowOf(count) }),
+    });
+    const annotation = passage(lines.length);
+    const field = fieldOf(annotation);
+    // The chosen words in the field: not the rest of the last chosen line, nor the lines after.
+    const chosenEnd = flowOf(chosenLines).length - (restText ? restText.length + 1 : 0);
+    let narrower: Narrower | undefined;
+    if (flowing && usable && head && chosenLines < lines.length) {
+      const restFlow = flowOf(lines.length).slice(
+        flowOf(chosenLines).length + joins[chosenLines - 1].length,
+      );
+      narrower = {
+        kind: "passage",
+        rest: restFlow,
+        lines: lines.length - chosenLines,
+        alone: {
+          ...passage(chosenLines),
+          ...coverOf(
+            editOfRun({ ...lead.chosen, ...lead.shown, text: originals[0] }, usable, base),
+          ),
+          continues: true,
+        },
+      };
+    }
+    const chosenStart = leading ? join([originalOf(leading)]).length + 1 : 0;
+    if (known) {
+      chooseOnFocus.current = [
+        Math.min(chosenStart, field.length),
+        Math.max(0, Math.min(field.length, chosenEnd)),
+      ];
+    }
+    startEditing(withTextWidth(annotation), true, folded, narrower);
+  };
+
   /** Type in place of a line of the page: the same spot, font, size and colour. */
   const openRun = async (
     run: TextRun,
     base: { id: string; page: number },
     point: Point,
     runs = editableRuns,
+    /** How many of its words to choose in the field, when not all of them were meant. */
+    chosenWords?: number,
   ): Promise<void> => {
     if (!runs || opening.current === run) return;
     opening.current = run;
@@ -581,6 +1239,11 @@ export default function AnnotationLayer({
       const piece = runAt(point, apart);
       if (piece) await openRun(piece, base, point, apart);
       return;
+    }
+    if (chosenWords) {
+      const lead = run.text.match(/^\s*/)?.[0].length ?? 0;
+      const words = run.text.slice(lead).match(new RegExp(`^(?:\\S+\\s+){${chosenWords - 1}}\\S+`));
+      if (words) chooseOnFocus.current = [lead, lead + words[0].length];
     }
     startEditing(editOfRun(run, behind, base), true);
   };
@@ -804,8 +1467,8 @@ export default function AnnotationLayer({
     if (event.button !== 0 || editing || readOnly) return;
     endNudge();
     if (settling.current) return;
-    const wasOpening = opening.current;
     opening.current = null;
+    openingWords.current = null;
     const point = toPdf(event);
 
     const grip = (event.target as Element).closest<SVGElement>("[data-handle]");
@@ -902,10 +1565,19 @@ export default function AnnotationLayer({
           startEditing(existing, false);
           break;
         }
+        // A click opens the word under it; a drag chooses words, lines or a passage.
         const run = runAt(point);
         if (run) {
-          if (run === wasOpening) opening.current = run;
-          else void openRun(run, { id: base.id, page: base.page }, point);
+          const spot = spotAt(run, point);
+          drag.current = {
+            mode: "words",
+            start: point,
+            anchor: spot,
+            focus: spot,
+            moved: false,
+            base: { id: base.id, page: base.page },
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
         }
         break;
       }
@@ -919,8 +1591,17 @@ export default function AnnotationLayer({
     if (tool === "eraser") setEraserAt(toPdf(event));
     if (!current) {
       if (tool === "editText" && textRuns) {
-        const run = runAt(toPdf(event)) ?? null;
+        const over = toPdf(event);
+        // Over replaced text, that text opens.
+        const edited = annotations.some(
+          (item) => item.kind === "textEdit" && insideBox(over, annotationBounds(item)),
+        );
+        const run = (!edited && runAt(over)) || null;
         if (run !== hoverRun) setHoverRun(run);
+        const words = run && wordsOf(run);
+        const word = words ? wordAt(words, over[0]) : -1;
+        const box = run && words ? boxOfPart({ run, from: word, to: word }) : null;
+        if (box?.join() !== hoverWord?.join()) setHoverWord(box);
       } else if (selects && !change) {
         const over = toPdf(event);
         const hit =
@@ -930,6 +1611,22 @@ export default function AnnotationLayer({
       return;
     }
     const point = toPdf(event);
+    if (current.mode === "words") {
+      const away = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]);
+      if (!current.moved && away * scale < 3) return;
+      current.moved = true;
+      const run = runAt(point) ?? lineNear(point);
+      if (run) current.focus = spotAt(run, point);
+      setChoice(
+        partsBetween(
+          current.anchor,
+          current.focus,
+          choosable,
+          (line) => wordsOf(line)?.length ?? 0,
+        ),
+      );
+      return;
+    }
     if (current.mode === "erase") {
       erase(current.last, point);
       current.last = point;
@@ -994,6 +1691,12 @@ export default function AnnotationLayer({
   const onPointerUp = () => {
     const current = drag.current;
     drag.current = null;
+    if (current?.mode === "words") {
+      const parts = current.moved ? choice : null;
+      setChoice(null);
+      void openChosen(current, parts);
+      return;
+    }
     if (current?.mode === "erase") {
       if (erased.size > 0) onErase(erased);
       setErased(NOTHING_ERASED);
@@ -1051,7 +1754,7 @@ export default function AnnotationLayer({
     const list = current.flatMap((annotation) => {
       // The cover over old text stays while its new text is typed, wherever that stands.
       if (annotation.id === editedId) {
-        return annotation.kind === "textEdit" ? [{ ...annotation, text: "" }] : [];
+        return annotation.kind === "textEdit" ? [{ ...annotation, text: "", tail: undefined }] : [];
       }
       const left = erased.has(annotation.id) ? erased.get(annotation.id) : annotation;
       return left ? [left] : [];
@@ -1302,16 +2005,11 @@ export default function AnnotationLayer({
     if (annotation.kind !== "text" && annotation.kind !== "textEdit") return null;
     const format = textFormat(annotation);
     const css = cssTextStyle(format);
-    const lines = annotation.kind === "text" ? textLines(annotation.text) : [annotation.text];
+    const lines = annotation.kind === "text" ? textLines(annotation.text) : editLines(annotation);
     const boxWidth =
       annotation.kind === "text" ? textWidth(annotation.text, annotation.fontSize, format) : 0;
-    const stretch =
-      annotation.kind === "textEdit"
-        ? fitScale(
-            annotation.fitWidth,
-            measureText(annotation.originalText ?? annotation.text, annotation.fontSize, format),
-          )
-        : 1;
+    const stretch = annotation.kind === "textEdit" ? editStretch(annotation) : 1;
+    const placed = annotation.kind === "textEdit" ? measuredLayout(annotation) : null;
     return (
       <g
         key={annotation.id}
@@ -1323,18 +2021,45 @@ export default function AnnotationLayer({
         letterSpacing={format.letterSpacing ? format.letterSpacing * scale : undefined}
       >
         {lines.map((line, index) => {
-          const baseline =
-            annotation.kind === "text"
-              ? lineBaseline(annotation.y, annotation.fontSize, index, format.lineHeight)
-              : annotation.baseline;
+          const spot = placed?.[index];
+          const [start, baseline] = spot
+            ? [spot.x, spot.baseline]
+            : [
+                annotation.x,
+                lineBaseline(
+                  (annotation as TextAnnotation).y,
+                  annotation.fontSize,
+                  index,
+                  format.lineHeight,
+                ),
+              ];
           const lineWidth = measureText(line, annotation.fontSize, format);
           const offset =
-            format.align === "center"
-              ? (boxWidth - lineWidth) / 2
-              : format.align === "right"
-                ? boxWidth - lineWidth
-                : 0;
-          const [x, y] = toView([annotation.x + offset, baseline]);
+            annotation.kind === "textEdit"
+              ? 0
+              : format.align === "center"
+                ? (boxWidth - lineWidth) / 2
+                : format.align === "right"
+                  ? boxWidth - lineWidth
+                  : 0;
+          const [x, y] = toView([start + offset, baseline]);
+          // A filled line: each word where it goes, with more room at each space. The line is
+          // drawn narrower around its start, so the words are put that much further apart.
+          const spread = spot?.spread ?? 0;
+          let before = "";
+          const content = spread
+            ? line.split(/(?<= )/).map((piece, at) => {
+                const along =
+                  measureText(before, annotation.fontSize, format) * stretch +
+                  (before.split(" ").length - 1) * spread;
+                before += piece;
+                return (
+                  <tspan key={at} x={x + (along * scale) / stretch}>
+                    {piece}
+                  </tspan>
+                );
+              })
+            : line;
           return (
             <text
               key={index}
@@ -1353,11 +2078,34 @@ export default function AnnotationLayer({
                   .join(" ") || undefined
               }
             >
-              {line}
+              {content}
             </text>
           );
         })}
       </g>
+    );
+  };
+
+  /** The rest of a line that moved with replaced text, as its letters looked. */
+  const renderTail = (annotation: Annotation): ReactNode => {
+    if (annotation.kind !== "textEdit" || !annotation.tail) return null;
+    const { tail, text } = annotation;
+    const drawn =
+      measureText(text, annotation.fontSize, textFormat(annotation)) * editStretch(annotation);
+    const left = annotation.x + drawn + (drawn ? tail.gap : 0);
+    const top = annotation.baseline + tail.above;
+    return (
+      <image
+        key={`${annotation.id}-tail`}
+        href={tail.src}
+        x={left}
+        y={top}
+        width={tail.width}
+        height={tail.below + tail.above}
+        preserveAspectRatio="none"
+        // Pictures are drawn downwards from their top, the page upwards from its bottom.
+        transform={`translate(0 ${2 * top}) scale(1 -1)`}
+      />
     );
   };
 
@@ -1381,15 +2129,39 @@ export default function AnnotationLayer({
     const [x, y] = toView([annotation.x, annotation.baseline]);
     const stretch = fitScale(
       annotation.fitWidth,
-      measureText(annotation.originalText ?? annotation.text, annotation.fontSize, format),
+      textWidth(annotation.originalText ?? annotation.text, annotation.fontSize, format),
     );
     const edge = 1;
     const padding = 3;
+    // A passage: its lines as far apart as on the page, the first starting further right.
+    const lineHeight = annotation.lineGap ? annotation.lineGap / annotation.fontSize : undefined;
     return {
       left: x - (edge + padding) * stretch,
-      top: y - edge - baselineDepth(annotation.fontSize, format) * scale,
+      top:
+        y -
+        edge -
+        baselineDepth(annotation.fontSize, {
+          ...format,
+          lineHeight: lineHeight ?? format.lineHeight,
+        }) *
+          scale,
       transform: stretch !== 1 ? `scaleX(${stretch})` : undefined,
       transformOrigin: "0 0",
+      ...(lineHeight && { lineHeight }),
+      ...(annotation.indent && { textIndent: (annotation.indent * scale) / stretch }),
+      ...(annotation.flow !== undefined &&
+        annotation.wrap !== undefined && {
+          // A flowing passage wraps in the field where it will on the page.
+          whiteSpace: "pre-wrap",
+          overflowWrap: "break-word",
+          textAlign: annotation.flowAlign ?? "left",
+          width:
+            ((annotation.wrap - (annotation.hang ?? 0)) * scale) / stretch +
+            (edge + padding) * 2 +
+            1,
+          paddingLeft: padding + ((annotation.hang ?? 0) * scale) / stretch,
+          textIndent: (((annotation.indent ?? 0) - (annotation.hang ?? 0)) * scale) / stretch,
+        }),
     };
   };
 
@@ -1400,7 +2172,9 @@ export default function AnnotationLayer({
     if (annotation.kind === "note") return undefined;
     const format = textFormat(annotation);
     const css = cssTextStyle(format);
-    const widthInPoints = textWidth(value || " ", annotation.fontSize, format);
+    const widthInPoints =
+      textWidth(value || " ", annotation.fontSize, format) +
+      (annotation.kind === "textEdit" ? (annotation.indent ?? 0) : 0);
     const box =
       annotation.kind === "text"
         ? boxToView(annotationBounds({ ...annotation, text: value || " ", width: widthInPoints }))
@@ -1444,7 +2218,8 @@ export default function AnnotationLayer({
       event.key === "Enter" &&
       (event.metaKey ||
         event.ctrlKey ||
-        (!event.shiftKey && editing?.annotation.kind === "textEdit"))
+        // In a passage Enter starts a new line, as it does in added text.
+        (!event.shiftKey && editing?.annotation.kind === "textEdit" && !editing.annotation.lineGap))
     ) {
       event.preventDefault();
       commitEditing();
@@ -1497,11 +2272,15 @@ export default function AnnotationLayer({
         <g transform={`matrix(${viewport.transform.join(" ")})`}>
           {shown.covers.map(renderCover)}
           {shown.items.map(renderShape)}
+          {shown.items.map(renderTail)}
         </g>
         {shown.items.map(renderText)}
         {hovered && outline(boxOfItem(hovered), "ann-hover")}
         {marquee && outline(marquee, "ann-marquee")}
-        {hoverRun && !editing && outline(hoverRun.box, "ann-hover")}
+        {hoverRun && !editing && !choice && outline(hoverWord ?? hoverRun.box, "ann-hover")}
+        {choice?.map((part, index) =>
+          outline(boxOfPart(part), "ann-text-choice", `choice-${index}`),
+        )}
         {tool === "eraser" && !readOnly && eraserAt && (
           <circle
             className="ann-eraser"
@@ -1661,7 +2440,11 @@ export default function AnnotationLayer({
           style={editorStyle()}
           autoFocus
           value={editing.value}
-          rows={Math.max(1, textLines(editing.value).length)}
+          rows={
+            liveEditing?.kind === "textEdit" && liveEditing.flow !== undefined
+              ? reflowMeasured(liveEditing, editing.value).length + 1
+              : Math.max(1, textLines(editing.value).length)
+          }
           placeholder="Type here"
           aria-label={editing.annotation.kind === "text" ? "New text" : "Replacement text"}
           onPointerDown={(event) => event.stopPropagation()}
@@ -1670,6 +2453,13 @@ export default function AnnotationLayer({
             setEditing((previous) => previous && { ...previous, value: event.target.value })
           }
           onFocus={(event) => {
+            // Words just chosen are chosen in the field too: typing replaces them.
+            const chosen = chooseOnFocus.current;
+            if (chosen) {
+              chooseOnFocus.current = null;
+              event.currentTarget.setSelectionRange(...chosen);
+              return;
+            }
             // Reopened text continues where it ends.
             const end = event.currentTarget.value.length;
             event.currentTarget.setSelectionRange(end, end);

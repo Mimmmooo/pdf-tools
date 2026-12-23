@@ -4,6 +4,23 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.27.0 (2026-12-23)
+
+- **Moved pictures no longer show their text twice.** When you moved a picture whose text had been
+  read, its words were found both at the old place and at the new one, one over the other. Now
+  they are only where the picture is, also in the exported PDF.
+- **Edit one word, or a whole passage.** With **Edit existing text**, a click on a word changes
+  just that word. The rest of the line stays as the page draws it: when the new word is longer or
+  shorter, it moves along, looking just as before. Drag over several words or lines to change them
+  together as one text.
+- **Passages flow again.** A changed passage wraps to the width of the old one, and the rest of
+  the paragraph comes along. Justified, centred and right-aligned text, first-line indents and
+  hanging lists keep their shape. Enter starts a new paragraph.
+- **Moved pictures take their text along at once.** Search and text selection find the words of a
+  moved picture at its new place straight away, and none of a removed one.
+- **Bangla words can be clicked one by one,** also in PDFs that draw some joined letters like
+  spaces.
+
 ## 0.26.0 (2026-12-23)
 
 - **Edit existing text keeps words and lines whole.** In justified paragraphs, spaced-out headings

@@ -217,7 +217,7 @@ export const TOOL_HINTS: Record<EditTool, string> = {
   select:
     "Click anything on the page: text, pictures, drawings or notes. Drag to move, Delete to remove. Drag over empty space to select several.",
   editText:
-    "Click existing text to replace it. It keeps the original style; change font, size or colour above.",
+    "Click a word to replace it, or drag over several words or lines to change them together. It keeps the original style; change font, size or colour above.",
   text: "Click where the new text should start, then type. Format it with the controls above.",
   highlight: "Select text on the page to highlight it.",
   underline: "Select text on the page to underline it.",

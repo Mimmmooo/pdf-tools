@@ -1,5 +1,12 @@
-import { cssFontStack, fitScale, textFormat, textLines } from "./annotations";
-import type { TextAnnotation, TextEditAnnotation, TextFormat } from "./annotations";
+import {
+  cssFontStack,
+  editLayout,
+  fitScale,
+  reflowPassage,
+  textFormat,
+  textLines,
+} from "./annotations";
+import type { PlacedLine, TextAnnotation, TextEditAnnotation, TextFormat } from "./annotations";
 
 export type Measurable = Pick<TextFormat, "font" | "bold" | "italic"> &
   Partial<Pick<TextFormat, "letterSpacing" | "fontFace">>;
@@ -50,15 +57,57 @@ export function measureInk(
   return { width, height: (ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent) / size };
 }
 
+/** How much wider replaced text is drawn than its font has it: as wide as the original was. */
+export function editStretch(annotation: TextEditAnnotation): number {
+  const format = textFormat(annotation);
+  const original = textWidth(
+    annotation.originalText ?? annotation.text,
+    annotation.fontSize,
+    format,
+  );
+  return fitScale(annotation.fitWidth, original);
+}
+
+/** The lines of replaced text in their places, measured as the app draws them. */
+export function measuredLayout(annotation: TextEditAnnotation): PlacedLine[] {
+  const format = textFormat(annotation);
+  const stretch = editStretch(annotation);
+  return editLayout(annotation, (line) => measureText(line, annotation.fontSize, format) * stretch);
+}
+
+/** The lines of a flowing passage once its text is `flow`, measured as the app draws them. */
+export function reflowMeasured(annotation: TextEditAnnotation, flow: string): string[] {
+  const format = textFormat(annotation);
+  const stretch = editStretch(annotation);
+  return reflowPassage(
+    annotation,
+    flow,
+    (line) => measureText(line, annotation.fontSize, format) * stretch,
+  );
+}
+
 /** The item with the width of its text measured again. */
 export function withTextWidth<T extends TextAnnotation | TextEditAnnotation>(annotation: T): T {
   const format = textFormat(annotation);
   const natural = textWidth(annotation.text, annotation.fontSize, format);
   if (annotation.kind === "text") return { ...annotation, width: natural };
-  const original = measureText(
-    annotation.originalText ?? annotation.text,
-    annotation.fontSize,
-    format,
+  const stretch = editStretch(annotation);
+  if (!annotation.lineGap) {
+    const { tail } = annotation;
+    const drawn = natural * stretch;
+    // The rest of the line after the new text, right where the text ends when there is none.
+    return { ...annotation, width: tail ? drawn + (drawn ? tail.gap : 0) + tail.width : drawn };
+  }
+  // A passage: as wide as its widest line, the first one starting further right.
+  const width = Math.max(
+    0,
+    ...measuredLayout(annotation).map(
+      ({ text, x, spread }) =>
+        x -
+        annotation.x +
+        measureText(text, annotation.fontSize, format) * stretch +
+        spread * (text.trimEnd().split(" ").length - 1),
+    ),
   );
-  return { ...annotation, width: natural * fitScale(annotation.fitWidth, original) };
+  return { ...annotation, width };
 }

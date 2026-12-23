@@ -15,6 +15,7 @@ import type { OcrLine } from "../../lib/ocr/ocrLines";
 import { readPictureText } from "../../lib/ocr/pictureText";
 import { findPageObjects, noteObject, slantedObject } from "../../lib/pageObjects";
 import type { PageObject } from "../../lib/pageObjects";
+import type { RunWord } from "./textParts";
 import { READ_TEXT_FONT } from "../../lib/pdf/blankFont";
 import { pdfjsLib } from "../../lib/pdfjs";
 import type { PDFPageProxy } from "../../lib/pdfjs";
@@ -44,6 +45,8 @@ export interface TextRun {
   pieces?: TextRun[];
   /** Read from a picture: the kind of font is only known once its letters are looked at. */
   read?: boolean;
+  /** Its words and where they stand, when that is known. */
+  words?: RunWord[];
 }
 
 /** Lines read from the page's picture, for pages whose letters are only shapes. */
@@ -78,6 +81,27 @@ async function runsOfLines(page: PDFPageProxy, all: OcrLine[]): Promise<TextRun[
     italic: false,
     color: line.color,
     read: true,
+    words: wordsOfLine(line, originX),
+  }));
+}
+
+/** The words of a line read from a picture, where they stand on the page. */
+function wordsOfLine(line: OcrLine, originX: number): RunWord[] | undefined {
+  const words = line.words.filter((word) => word.text.trim());
+  const ordered = words.every(
+    (word, index) => index === 0 || word.box[0] >= words[index - 1].box[0],
+  );
+  // Only when they make up the line's text, in its order.
+  if (
+    !ordered ||
+    words.map((word) => word.text.trim()).join(" ") !== line.text.trim().split(/\s+/).join(" ")
+  ) {
+    return undefined;
+  }
+  return words.map((word) => ({
+    text: word.text.trim(),
+    x: word.box[0] + originX,
+    end: word.box[2] + originX,
   }));
 }
 
