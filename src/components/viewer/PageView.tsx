@@ -12,6 +12,8 @@ import PageLinks from "./PageLinks";
 import { moveLayerText } from "./movedText";
 import { layPictureText } from "./pictureLayer";
 import type { MovedPicture } from "../../lib/movedPictures";
+import { NOTHING_HIDDEN, hiddenTextOf } from "../../lib/underPictures";
+import type { HiddenText } from "../../lib/underPictures";
 
 export type PageViewport = ReturnType<PDFPageProxy["getViewport"]>;
 
@@ -81,11 +83,18 @@ export default function PageView({
   movedRef.current = moved;
   const rotationRef = useRef(rotation);
   rotationRef.current = rotation;
-  const follow = (container: HTMLElement, shown: PDFPageProxy) =>
-    moveLayerText(container, shown, rotationRef.current, movedRef.current);
+  /** The page's text hidden under pictures painted over it, once that is known. */
+  const hiddenRef = useRef<{ page: PDFPageProxy; hidden: HiddenText } | null>(null);
+  const follow = (container: HTMLElement, shown: PDFPageProxy) => {
+    const known = hiddenRef.current;
+    const hidden = known?.page === shown ? known.hidden : NOTHING_HIDDEN;
+    moveLayerText(container, shown, rotationRef.current, movedRef.current, hidden);
+  };
   useEffect(() => {
     const container = textLayerRef.current;
-    if (container && page) moveLayerText(container, page, rotation, moved);
+    const known = hiddenRef.current;
+    const hidden = known?.page === page ? known.hidden : NOTHING_HIDDEN;
+    if (container && page) moveLayerText(container, page, rotation, moved, hidden);
   }, [moved, page, rotation]);
 
   // A new document (after an edit) has new page objects.
@@ -168,6 +177,12 @@ export default function PageView({
           await layer.render();
           if (cancelled) return;
           follow(container, page);
+          if (hiddenRef.current?.page !== page) {
+            const hidden = await hiddenTextOf(page);
+            if (cancelled) return;
+            hiddenRef.current = { page, hidden };
+            if (hidden !== NOTHING_HIDDEN) follow(container, page);
+          }
           if (readsPictures) {
             // A picture read later on its own, when asked for.
             stopListening = onPictureTextChange((changed) => {

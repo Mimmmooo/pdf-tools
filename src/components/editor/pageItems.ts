@@ -14,6 +14,8 @@ import type { PageCover } from "../../lib/pageBackground";
 import { hitsObject, liesIn } from "../../lib/pageObjects";
 import type { PageObject } from "../../lib/pageObjects";
 import type { PDFPageProxy } from "../../lib/pdfjs";
+import { NO_LAYERS } from "../../lib/underPictures";
+import type { Layers } from "../../lib/underPictures";
 import { cachedSystemFonts, matchInstalledFamily } from "../../lib/systemFonts";
 import type { RunWord } from "./textParts";
 import type { TextRun } from "./textRuns";
@@ -94,26 +96,35 @@ export function pageItems(page: number, runs: TextRun[], objects: PageObject[]):
 
 export const boxOfItem = (item: PageItem): Box => item.run?.box ?? item.object!.box;
 
-/** The topmost item at a point: text before the pictures and drawings it stands on. */
+/**
+ * The topmost item at a point: text before the pictures and drawings it stands on, unless a
+ * picture painted over the text hides it there.
+ */
 export function itemAt(
   items: readonly PageItem[],
   point: Point,
   tolerance: number,
+  layers: Layers = NO_LAYERS,
 ): PageItem | undefined {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const { run, object } = items[index];
     if (run) {
       const [x1, y1, x2, y2] = run.box;
-      if (point[0] >= x1 && point[0] <= x2 && point[1] >= y1 && point[1] <= y2) return items[index];
+      const inside = point[0] >= x1 && point[0] <= x2 && point[1] >= y1 && point[1] <= y2;
+      if (inside && !layers.hidden([point[0] - 1, y1, point[0] + 1, y2])) return items[index];
     } else if (object && hitsObject(object, point, tolerance)) return items[index];
   }
   return undefined;
 }
 
-/** The items that stand on one of the others, and what each stands on. */
+/**
+ * The items that stand on one of the others, and what each stands on: those inside it that the
+ * page paints after it. Text painted before a picture lies under it.
+ */
 export function standingOn(
   chosen: readonly PageItem[],
   all: readonly PageItem[],
+  layers: Layers = NO_LAYERS,
 ): Map<PageItem, string> {
   const carriers = chosen.filter(({ object }) => object && !object.letters && !object.note);
   const found = new Map<PageItem, string>();
@@ -122,7 +133,9 @@ export function standingOn(
     const under = carriers
       .filter(
         (carrier) =>
-          (!item.object || item.object.order > carrier.object!.order) &&
+          (item.object
+            ? item.object.order > carrier.object!.order
+            : (layers.drawnAt(item.run!.box) ?? Infinity) > carrier.object!.order) &&
           liesIn(boxOfItem(item), carrier.object!.box),
       )
       .sort((a, b) => b.object!.order - a.object!.order)[0];
@@ -149,10 +162,11 @@ export async function liftItems(
   all: readonly PageItem[],
   annotations: readonly Annotation[],
   zoom: number,
+  layers: Layers = NO_LAYERS,
 ): Promise<Lifted> {
   const replaced = all.filter((item) => isReplaced(item, annotations));
   const left = all.filter((item) => !replaced.includes(item));
-  const carried = standingOn(chosen, left);
+  const carried = standingOn(chosen, left, layers);
   const items = [...chosen, ...carried.keys()];
   const lines = items.filter((item) => item.run);
   const objects = items.filter((item) => item.object);

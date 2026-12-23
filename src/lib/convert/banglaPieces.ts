@@ -14,6 +14,9 @@ export interface DrawnText {
   spaces: Array<[x: number, y: number, end: number]>;
   /** Start, end and baseline of each piece of text. */
   runs: Array<[from: number, to: number, y: number]>;
+  /** Each piece of text where it is drawn: its place among the drawing steps, its size, and
+   * whether it can be seen (not drawn invisibly, as read text over a scan is). */
+  shown: Array<{ from: number; to: number; y: number; size: number; order: number; seen: boolean }>;
 }
 
 export function drawnText(
@@ -29,13 +32,23 @@ export function drawnText(
     wordSpacing: number;
     scale: number;
     leading: number;
+    mode: number;
   }
-  let state: State = { ctm: base, size: 1, charSpacing: 0, wordSpacing: 0, scale: 1, leading: 0 };
+  let state: State = {
+    ctm: base,
+    size: 1,
+    charSpacing: 0,
+    wordSpacing: 0,
+    scale: 1,
+    leading: 0,
+    mode: 0,
+  };
   const stack: State[] = [];
   let line: Matrix = IDENTITY;
   let text: Matrix = IDENTITY;
   const spaces: DrawnText["spaces"] = [];
   const runs: DrawnText["runs"] = [];
+  const shown: DrawnText["shown"] = [];
   const move = (x: number, y: number) => {
     line = multiply(line, [1, 0, 0, 1, x, y]);
     text = line;
@@ -78,6 +91,9 @@ export function drawnText(
       case OPS.setLeading:
         state.leading = -first;
         break;
+      case OPS.setTextRenderingMode:
+        state.mode = first;
+        break;
       case OPS.setTextMatrix:
         line = text = (Array.isArray(args[0]) ? args[0] : args) as Matrix;
         break;
@@ -113,7 +129,11 @@ export function drawnText(
         }
         const matrix = multiply(state.ctm, text);
         const [from, y] = apply(matrix, 0, 0);
-        runs.push([from, apply(matrix, x, 0)[0], y]);
+        const to = apply(matrix, x, 0)[0];
+        runs.push([from, to, y]);
+        // Modes 3 and 7 draw nothing.
+        const size = Math.abs(state.size) * Math.hypot(matrix[2], matrix[3]);
+        shown.push({ from, to, y, size, order: index, seen: state.mode % 4 !== 3 });
         text = multiply(text, [1, 0, 0, 1, x, 0]);
         break;
       }
@@ -121,7 +141,7 @@ export function drawnText(
         break;
     }
   });
-  return { spaces, runs };
+  return { spaces, runs, shown };
 }
 
 interface Placed {
@@ -139,7 +159,7 @@ interface Placed {
  */
 export function joinBanglaPieces<P extends Placed>(
   pieces: P[],
-  { spaces, runs }: DrawnText,
+  { spaces, runs }: Pick<DrawnText, "spaces" | "runs">,
   sameStyle: (a: P, b: P) => boolean,
   { lines = [], merge }: { lines?: Segment[]; merge?: (into: P, added: P) => void } = {},
 ): P[] {

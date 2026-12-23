@@ -6,6 +6,7 @@ import type { PDFPageProxy } from "../pdfjs";
 import { READ_TEXT_FONT } from "../pdf/blankFont";
 import type { PlacedWord } from "../pdf/pdfTextLayer";
 import type { SearchTextItem } from "../textSearch";
+import { hiddenText } from "../underPictures";
 import { OCR_PAGES_AT_ONCE, needsRecognition, recognizeArea, recognizePage } from "./ocr";
 import { frameOf, goesOnAt, pointOn, roundAngle } from "./frames";
 import { LEGACY_BANGLA_FONT } from "./ocrLines";
@@ -167,6 +168,8 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
   const regions = pictureRegions(imageBoxes(operators.fnArray, argsArray, base, true), view);
 
   const content = await page.getTextContent();
+  // Text under a picture put over it is not the picture's text: the picture's own is read.
+  const hidden = hiddenText(page, operators.fnArray, argsArray, page.view as Box);
   const fontNames = new Set<string>();
   const real: Box[] = [];
   /** Where the text is, with how many letters, to tell the pictures that were read before. */
@@ -174,6 +177,9 @@ async function read(page: PDFPageProxy): Promise<PictureText> {
   let text = "";
   for (const item of content.items) {
     if (!("str" in item) || !item.str.trim()) continue;
+    const [a, b, c, d, e, f] = item.transform as Matrix;
+    const upright = Math.abs(b) < 0.01 && Math.abs(c) < 0.01 && a > 0 && d > 0;
+    if (upright && hidden([e, f - d * 0.28, e + item.width, f + d * 0.95])) continue;
     text += item.str;
     if (page.commonObjs.has(item.fontName)) {
       const { name } = page.commonObjs.get(item.fontName) as { name?: string };

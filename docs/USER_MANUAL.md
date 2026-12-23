@@ -165,7 +165,7 @@ Replaced text uses the PDF's own font, shown as **(original)** in the font list.
 
 **Scans and pictures.** When letters are only part of a picture or drawn shapes, as in scans, screenshots and many Bangla books, PDF Studio reads them in Bangla and English when you choose **Edit existing text**. The new text gets the closest of the standard fonts, bold if the old text was. This takes a few seconds per page and happens on your computer. Then click a word or drag over the text as usual, and check its wording: a letter may have been read wrong.
 
-**Words and passages.** A click on a word changes just that word. The rest of its line stays as the page draws it: a longer or shorter word moves it along instead of running into it. Drag over several words, or across two or more lines, to change them together as one text. A passage wraps to the width of the old one and brings the rest of its paragraph along, so the lines flow again as you type. Justified, centred and right-aligned text, a first-line indent and hanging lists keep their shape; text whose lines start in no regular way keeps its line breaks. In a passage, Enter starts a new paragraph and a click elsewhere finishes. If the new text is longer, the passage grows downward. Move or resize the finished text with **Select and move**.
+**Words and passages.** A click on a word changes just that word. The rest of its line stays as the page draws it: a longer or shorter word moves it along instead of running into it. Drag over several words, or across two or more lines, to change them together as one text. A passage wraps to the width of the old one and brings the rest of its paragraph along, so the lines flow again as you type. Justified, centred and right-aligned text, a first-line indent and hanging lists keep their shape; text whose lines start in no regular way keeps its line breaks. In a passage, Enter starts a new paragraph and a click elsewhere finishes. While you change a word or a passage, a click on another word or a drag over other lines finishes it and starts on those at once. If the new text is longer, the passage grows downward. Move or resize the finished text with **Select and move**.
 
 Changes apply straight away to the text you are typing or the selected text item.
 
@@ -178,6 +178,7 @@ Changes apply straight away to the text you are typing or the selected text item
 - Text that stands on a picture, a coloured box or in a frame moves along with it.
 - Text is taken line by line. A drawing is moved as a picture, and so is text that runs at an angle.
 - A picture that fills the whole page, such as a scan, is the page's background and stays in place. The lines of text in it can be moved and removed.
+- Text that a picture was put over stays where it is when you move the picture: it lay hidden under it.
 - The text read in a picture moves with it, so it is found only where the picture is now, also by search and text selection while you are still moving it. A removed picture's text is no longer found. To edit the words in a picture you have moved, change them before you move it, or export the PDF and open it again.
 
 > **Removed is covered, not erased.** The old text or picture is hidden under the page's own background, but its data stays in the PDF file. Do not rely on this to hide secrets.

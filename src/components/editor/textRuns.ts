@@ -22,6 +22,7 @@ import type { PDFPageProxy } from "../../lib/pdfjs";
 import { BENGALI, NEEDS_SHAPING } from "../../lib/scripts";
 import { ensureWebFontsFor } from "../../lib/systemFonts";
 import { TextColors, textColorOps } from "../../lib/textColors";
+import { NOTHING_HIDDEN, hiddenText } from "../../lib/underPictures";
 
 /** A line of the page's original text that "Edit text" can replace. */
 export interface TextRun {
@@ -180,6 +181,13 @@ export async function loadTextRuns(
   const content = actualTexts
     ? await readTextContent(page, page.pageNumber - 1, actualTexts)
     : await page.getTextContent();
+  const argsArray = (operators?.argsArray ?? []) as unknown[][];
+  const fnArray = operators?.fnArray ?? [];
+  const drawn = drawnText(fnArray, argsArray);
+  // Text under a picture painted over it cannot be seen: it is not there to take hold of.
+  const hidden = operators
+    ? hiddenText(page, fnArray, argsArray, page.view as Box, drawn)
+    : NOTHING_HIDDEN;
   const runs: TextRun[] = [];
   const fontNames = new Set<string>();
   for (const item of content.items) {
@@ -207,14 +215,16 @@ export async function loadTextRuns(
     // Bangla vowel signs and marks reach further above, below and past the ends of the line
     // than Latin letters.
     const [below, above, side] = BENGALI.test(item.str) ? [0.35, 1.12, 0.12] : [0.28, 0.95, 0];
+    const box: Box = [
+      e - 1 - fontSize * side,
+      f - fontSize * below,
+      e + item.width + 1 + fontSize * side,
+      f + fontSize * above,
+    ];
+    if (hidden(box)) continue;
     runs.push({
       text: item.str,
-      box: [
-        e - 1 - fontSize * side,
-        f - fontSize * below,
-        e + item.width + 1 + fontSize * side,
-        f + fontSize * above,
-      ],
+      box,
       x: e,
       width: item.width,
       fontName: fontObject?.name,
@@ -228,9 +238,6 @@ export async function loadTextRuns(
       color,
     });
   }
-  const argsArray = (operators?.argsArray ?? []) as unknown[][];
-  const fnArray = operators?.fnArray ?? [];
-  const drawn = drawnText(fnArray, argsArray);
   const borders = readShapes(fnArray, argsArray).segments;
   // One line of Bangla often comes in many pieces; it is replaced as a whole.
   const bangla: TextRun[] = runs.some((run) => BENGALI.test(run.text))

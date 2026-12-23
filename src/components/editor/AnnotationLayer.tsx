@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { loadPageObjects, loadPictureRuns, loadTextRuns, untilVisible } from "./textRuns";
 import type { TextRun } from "./textRuns";
+import { NO_LAYERS, layersOf } from "../../lib/underPictures";
+import type { Layers } from "../../lib/underPictures";
 import {
   cutRun,
   linesOfParts,
@@ -353,6 +355,8 @@ export default function AnnotationLayer({
   /** Lines of text in pictures, on pages with text of their own. */
   const [pictureRuns, setPictureRuns] = useState<TextRun[]>([]);
   const [objects, setObjects] = useState<PageObject[]>([]);
+  /** The order the page paints its text and pictures in. */
+  const [layers, setLayers] = useState<Layers>(NO_LAYERS);
   /** Items of the page that cannot be seen, so they cannot be selected. */
   const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -412,6 +416,7 @@ export default function AnnotationLayer({
     setTextRuns(null);
     setPictureRuns([]);
     setObjects([]);
+    setLayers(NO_LAYERS);
     setUnseen(new Set());
   }, [page]);
 
@@ -461,6 +466,7 @@ export default function AnnotationLayer({
     loadPageObjects(page)
       .then((found) => !cancelled && setObjects(found))
       .catch((error: unknown) => logError("The pictures of a page could not be found:", error));
+    void layersOf(page).then((found) => !cancelled && setLayers(found));
     return () => {
       cancelled = true;
     };
@@ -636,6 +642,23 @@ export default function AnnotationLayer({
 
   const commitRef = useRef(commitEditing);
   commitRef.current = commitEditing;
+  /**
+   * Whether a press on this page while replaced text is being typed both finishes that text and
+   * starts choosing other words: not over the text being typed or what it replaces.
+   */
+  const choosesAfter = useRef<(event: globalThis.PointerEvent) => boolean>(() => false);
+  choosesAfter.current = (event) => {
+    if (tool !== "editText" || editing?.annotation.kind !== "textEdit") return false;
+    const point = toPdf(event);
+    const near = ([x1, y1, x2, y2]: Box): Box => [x1 - 2, y1 - 2, x2 + 2, y2 + 2];
+    const { annotation } = editing;
+    return (
+      !insideBox(point, near(annotationBounds(annotation))) &&
+      !insideBox(point, near(annotation.cover))
+    );
+  };
+  /** The press that finished the text being typed goes on to choose words. */
+  const choosingAfter = useRef(false);
 
   // Picking another tool finishes the text being typed, and so do saving, closing and quitting.
   useEffect(() => {
@@ -654,8 +677,11 @@ export default function AnnotationLayer({
       if (target && editorRef.current?.contains(target)) return;
       // Formatting controls change the text being typed; they do not finish it.
       if (target?.closest(".edit-toolbar .text-format, .google-fonts, .color-dropper")) return;
+      const layer = target?.closest(".annotation-layer");
+      const goesOn = layer === layerRef.current && choosesAfter.current(event);
       commitRef.current();
-      if (target?.closest(".annotation-layer")) event.stopPropagation();
+      if (goesOn) choosingAfter.current = true;
+      else if (layer) event.stopPropagation();
     };
     document.addEventListener("pointerdown", onPointerDownOutside, true);
     return () => document.removeEventListener("pointerdown", onPointerDownOutside, true);
@@ -1284,7 +1310,7 @@ export default function AnnotationLayer({
     const usable = allItems.filter(
       (item) => items.includes(item) || isItemReplaced(item, annotations),
     );
-    return liftItems(page, chosen, usable, annotations, zoom);
+    return liftItems(page, chosen, usable, annotations, zoom, layers);
   };
 
   const beginChange = (next: Change) => {
@@ -1439,7 +1465,7 @@ export default function AnnotationLayer({
   const pointerDownOnItem = (event: PointerEvent<HTMLDivElement>, point: Point) => {
     const id =
       hitTest(annotations, pageNumber, point, tolerance)?.id ??
-      itemAt(items, point, tolerance)?.id ??
+      itemAt(items, point, tolerance, layers)?.id ??
       null;
     const adding = event.shiftKey || event.ctrlKey || event.metaKey;
     if (id && adding) {
@@ -1464,7 +1490,9 @@ export default function AnnotationLayer({
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || editing || readOnly) return;
+    const after = choosingAfter.current;
+    choosingAfter.current = false;
+    if (event.button !== 0 || (editing && !after) || readOnly) return;
     endNudge();
     if (settling.current) return;
     opening.current = null;
@@ -1605,7 +1633,8 @@ export default function AnnotationLayer({
       } else if (selects && !change) {
         const over = toPdf(event);
         const hit =
-          hitTest(annotations, pageNumber, over, tolerance) ?? itemAt(items, over, tolerance);
+          hitTest(annotations, pageNumber, over, tolerance) ??
+          itemAt(items, over, tolerance, layers);
         if ((hit?.id ?? null) !== hoverId) setHoverId(hit?.id ?? null);
       }
       return;
@@ -1726,7 +1755,7 @@ export default function AnnotationLayer({
     const point = toPdf(event);
     const hit = hitTest(annotations, pageNumber, point, tolerance);
     if (!hit && !settling.current) {
-      const item = itemAt(items, point, tolerance);
+      const item = itemAt(items, point, tolerance, layers);
       if (item?.run) void openRun(item.run, { id: item.id, page: pageNumber }, point);
       return;
     }
