@@ -540,6 +540,38 @@ function stackedLine(
   };
 }
 
+/** Lines looked at again because no reading found them; more are a drawing, not text. */
+const MOST_MISSED = 24;
+/** How sure such a line must be read to be kept. */
+const MISSED_SURE = 70;
+
+/**
+ * The pieces of a picture that look like a line of text and where no line was surely read: no
+ * sure line lies over them, nor they over one.
+ */
+function missedPieces(pieces: Piece[], lines: OcrLine[], scale: number, height: number): Piece[] {
+  const read = lines
+    .filter((line) => line.confidence >= MISSED_SURE)
+    .map(
+      ({ box: [x1, y1, x2, y2] }): Piece => ({
+        x0: x1 * scale,
+        y0: (height - y2) * scale,
+        x1: x2 * scale,
+        y1: (height - y1) * scale,
+      }),
+    );
+  return pieces.filter((piece) => {
+    const [wide, high] = [piece.x1 - piece.x0, piece.y1 - piece.y0];
+    if (high < 6 || wide < high * 1.2) return false;
+    return !read.some((line) => {
+      if (isInside(piece, line) || isInside(line, piece)) return true;
+      const across = Math.min(piece.x1, line.x1) - Math.max(piece.x0, line.x0);
+      const down = Math.min(piece.y1, line.y1) - Math.max(piece.y0, line.y0);
+      return across > 0 && down > 0 && across * down >= wide * high * 0.3;
+    });
+  });
+}
+
 /** A word on a photo, such as a sign, is at least this sure at first sight. */
 const SURE_ON_PHOTO = 75;
 
@@ -640,6 +672,27 @@ async function readWell(
       "scattered",
     );
     result.lines = await merge(result.lines, scattered.lines);
+  }
+  // Lines that no reading found, such as words on a coloured button or a bar: each is read once
+  // more on a sheet of its own, and kept when that reading is sure.
+  const missed = missedPieces(pieces, result.lines, scale, height);
+  if (missed.length > 0 && missed.length <= MOST_MISSED) {
+    const { picture, rows } = sheetOf(pixels, missed);
+    const sheet = greyPicture(picture);
+    const readSheet = async (languages: Languages) =>
+      linesFromBlocks(onPage(await recognized(sheet, languages, "list"), rows), scale, height)
+        .lines;
+    let found = await readSheet(isBangla ? "Bengali" : "ben+eng");
+    if (hasSureBangla(found)) {
+      found = await merge(found, await readSheet(isBangla ? "ben" : "Bengali"));
+    } else {
+      const latin = await readLatin(pixels, missed).catch(() => undefined);
+      if (latin) found = await merge(found, linesFromBlocks(latin, scale, height).lines, true);
+    }
+    const sure = found.filter(
+      (line) => line.confidence >= MISSED_SURE && /[\p{L}\p{N}]{2}/u.test(line.text),
+    );
+    if (sure.length > 0) result.lines = await merge(result.lines, sure);
   }
   // Pages of one document are mostly in one language.
   if (isPage && result.lines.length > 0)

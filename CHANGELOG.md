@@ -4,6 +4,26 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.29.0 (2026-12-25)
+
+- **Picture tools on the ribbon.** Click a picture and the ribbon shows what can be done with it:
+  **Crop**, turn left or right, flip left to right or upside down, a new look (**Greyscale**,
+  **Black and white**, **Brighter**, **Darker**, **More contrast**, **Make white see-through**),
+  **−** and **+** for its size, and **Read text**. They work on pictures you add and on the
+  page's own pictures, and each change is one step to undo.
+- **Crop a picture.** **Crop** puts a frame on the picture: drag its sides or corners, or drag the
+  whole frame to another part. **Enter** or **✓** cuts the picture to it, **Esc** or **✕** leaves
+  the picture whole, and a click elsewhere on the page cuts it too.
+- **More text is read in screenshots and pictures.** A line that was read without certainty the
+  first time, such as white words on a coloured button or a bar, is read once more on its own and
+  kept when that reading is sure. "১২" between Bangla words is no longer read as "$২", and
+  **Read text** on one picture reads it as finely as its pixels allow.
+- **Changing several lines of a picture's text no longer piles them up.** Dragging over a heading
+  and the lines under it gave them all the heading's size, so they overlapped. Now the lines of
+  one size are changed together and the others stay as they are.
+- **A smaller project to download.** The text-reading data is no longer kept with the source
+  code: it is fetched, and checked, when the app is built.
+
 ## 0.28.0 (2026-12-25)
 
 - **Photos of pages become clean scans.** In **Convert → Images to PDF**, choose **Photos of

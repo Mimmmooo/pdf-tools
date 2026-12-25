@@ -7,6 +7,7 @@ import type { Layers } from "../../lib/underPictures";
 import {
   cutRun,
   linesOfParts,
+  sameSizeLines,
   partsBetween,
   passageLayout,
   wordAt,
@@ -62,7 +63,11 @@ import type {
   TextEditAnnotation,
   TextFormat,
 } from "../../lib/annotations";
-import { Minus, Plus, ScanText, X } from "lucide-react";
+import { Check, Minus, Plus, ScanText, X } from "lucide-react";
+import { editedPicture } from "../../lib/pictures/editPicture";
+import type { PictureEdit } from "../../lib/pictures/editPicture";
+import { cropPart, draggedCrop } from "./pictureTools";
+import type { PictureAction, PictureRequest, SelectedPicture } from "./pictureTools";
 import { canWriteIn, isAddedPicture } from "../../lib/pictureInPage";
 import { onPictureTextChange, readPictureAt } from "../../lib/ocr/pictureText";
 import { usePreferencesStore } from "../../store/preferencesStore";
@@ -140,6 +145,10 @@ interface AnnotationLayerProps {
   readOnly?: boolean;
   /** The real text of Bangla and other complex scripts in the PDF (/ActualText). */
   actualTexts?: ActualTextSource;
+  /** The latest request from the ribbon for the selected picture. */
+  pictureRequest?: PictureRequest | null;
+  /** Reports the picture selected on this page, or null, for the ribbon. */
+  onPictureSelection?: (page: number, picture: SelectedPicture | null) => void;
 }
 
 interface Editing {
@@ -345,6 +354,8 @@ type Drag =
   | { mode: "marquee"; start: Point; keep: string[] }
   | { mode: "draw" }
   | { mode: "erase"; last: Point }
+  /** The frame of a crop, by a handle or as a whole. */
+  | { mode: "crop"; handle: ResizeHandle | null; start: Point; from: Box }
   | {
       mode: "words";
       start: Point;
@@ -392,6 +403,68 @@ interface EraserWay {
 const insideBox = ([x, y]: Point, box: Box) =>
   x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
 
+interface ViewBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The frame of a crop on a picture: what will be cut away is shaded, the part kept has lines at
+ * its thirds and handles to drag its sides.
+ */
+function CropFrame({
+  picture,
+  kept,
+  handles,
+}: {
+  picture: ViewBox;
+  kept: ViewBox;
+  handles: Array<{ at: Point; cursor: string } | null>;
+}) {
+  const outline = ({ left, top, width, height }: ViewBox) =>
+    `M${left} ${top}h${width}v${height}h${-width}Z`;
+  const { left, top, width, height } = kept;
+  return (
+    <g className="ann-crop">
+      <path className="ann-crop-shade" fillRule="evenodd" d={outline(picture) + outline(kept)} />
+      {[1, 2].map((third) => (
+        <g key={third} className="ann-crop-grid">
+          <line
+            x1={left + (width * third) / 3}
+            y1={top}
+            x2={left + (width * third) / 3}
+            y2={top + height}
+          />
+          <line
+            x1={left}
+            y1={top + (height * third) / 3}
+            x2={left + width}
+            y2={top + (height * third) / 3}
+          />
+        </g>
+      ))}
+      <rect className="ann-crop-frame" x={left} y={top} width={width} height={height} />
+      {handles.map((handle, index) => {
+        if (!handle) return null;
+        const [x, y] = handle.at;
+        return (
+          <g
+            key={index}
+            className="ann-handle ann-crop-handle"
+            data-crop={index}
+            style={{ cursor: handle.cursor }}
+          >
+            <circle cx={x} cy={y} r={11} className="ann-handle-area" />
+            <rect x={x - 5} y={y - 5} width={10} height={10} rx={1.5} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 /**
  * Edit-mode overlay for one page: draws the page's pending annotations and turns pointer
  * input into new ones for the active tool.
@@ -420,6 +493,8 @@ export default function AnnotationLayer({
   onFormatShortcut,
   readOnly = false,
   actualTexts,
+  pictureRequest = null,
+  onPictureSelection,
 }: AnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   /** Lines of text that cannot be seen: they lie under the cover of an edit that was saved. */
@@ -516,6 +591,10 @@ export default function AnnotationLayer({
   );
   const picturesOn = usePreferencesStore((state) => state.preferences.readPictures);
   const [readingPicture, setReadingPicture] = useState<string | null>(null);
+  /** The selected picture's crop frame while it is shown: the part kept, on the page. */
+  const [crop, setCrop] = useState<{ id: string; box: Box } | null>(null);
+  /** The pixels of the selected picture are being changed. */
+  const [changingPicture, setChangingPicture] = useState(false);
   const pageRuns = useRef<TextRun[]>([]);
   pageRuns.current = textRuns ?? [];
   useEffect(() => {
@@ -1039,13 +1118,14 @@ export default function AnnotationLayer({
    * page has it.
    */
   const openParts = async (
-    picked: LinePart[],
+    dragged: LinePart[],
     base: { id: string; page: number },
     point: Point,
     token: object,
   ): Promise<void> => {
     const runs = editableRuns;
-    if (!runs || picked.length === 0) return;
+    if (!runs || dragged.length === 0) return;
+    const picked = sameSizeLines(dragged);
     // Centred lines, and lines on the right, flow as a whole: the words before the chosen ones
     // in the first line come along too.
     let chosenParts = picked;
@@ -1724,6 +1804,16 @@ export default function AnnotationLayer({
   const onKey = (event: globalThis.KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
     if (viewerCovered() || target?.closest("input, textarea, select, [role=menu]")) return;
+    if (crop && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // Enter cuts the picture to the frame, Escape leaves it whole; nothing else moves it now.
+      if (event.key === "Enter" || event.key === "Escape") {
+        event.stopPropagation();
+        if (event.key === "Enter") keepCrop();
+        else setCrop(null);
+      }
+      event.preventDefault();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) {
       endNudge();
       return;
@@ -1809,6 +1899,18 @@ export default function AnnotationLayer({
     opening.current = null;
     openingWords.current = null;
     const point = toPdf(event);
+
+    if (crop && single?.kind === "image") {
+      // The frame or one of its handles is dragged; a press anywhere else cuts the picture.
+      const grip = (event.target as Element).closest<SVGElement>("[data-crop]");
+      if (grip || insideBox(point, crop.box)) {
+        event.preventDefault();
+        const handle = grip ? resizeHandles(single)[Number(grip.dataset.crop)] : null;
+        drag.current = { mode: "crop", handle, start: point, from: crop.box };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } else keepCrop();
+      return;
+    }
 
     const grip = (event.target as Element).closest<SVGElement>("[data-handle]");
     if (grip && single) {
@@ -1971,6 +2073,13 @@ export default function AnnotationLayer({
       return;
     }
     const point = toPdf(event);
+    if (current.mode === "crop") {
+      if (crop && single?.kind === "image") {
+        const { from, handle, start } = current;
+        setCrop({ id: crop.id, box: draggedCrop(single.box, from, handle, start, point) });
+      }
+      return;
+    }
     if (current.mode === "words") {
       const away = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]);
       if (!current.moved && away * scale < 3) return;
@@ -2053,6 +2162,7 @@ export default function AnnotationLayer({
   const onPointerUp = () => {
     const current = drag.current;
     drag.current = null;
+    if (current?.mode === "crop") return;
     if (current?.mode === "words") {
       // Worked out now: what is shown may not have caught up with the last move yet.
       const parts = current.moved ? chosenBetween(current) : null;
@@ -2145,6 +2255,132 @@ export default function AnnotationLayer({
     });
   }, [change, current, editing, items, readOnly, selectedHere, selects]);
   const single = selection.length === 1 ? selection[0] : null;
+
+  /** Read the text of the selected picture now, when that can be done. */
+  const readSelected = (() => {
+    if (!single) return null;
+    // A picture added or moved: written into the page, which reads it. One the page has: read
+    // now, also when it is too small or one of too many to be read by itself.
+    const added = isAddedPicture(single) && canWriteIn(single, annotations);
+    const own = items.find((item) => item.id === single.id)?.object;
+    const ownPicture = picturesOn && own && own.pictures.length > 0 && page.rotate % 360 === 0;
+    if (!(added && onReadPicture) && !ownPicture) return null;
+    return () => {
+      if (added) {
+        onReadPicture?.(single.id);
+        return;
+      }
+      setReadingPicture(single.id);
+      readPictureAt(page, own!.box)
+        .catch((error: unknown) => logError("The picture could not be read:", error))
+        .finally(() => setReadingPicture(null));
+    };
+  })();
+
+  /**
+   * Change the pixels of the selected picture as one step. A picture of the page is taken off
+   * it first; a step going on (moving it, sizing it) is kept before.
+   */
+  const changePicture = (edit: PictureEdit, kept?: Box, tries = 0) => {
+    if (single?.kind !== "image" || drag.current) return;
+    const waiting =
+      settling.current ||
+      changeRef.current !== null ||
+      sizing.current.timer !== 0 ||
+      nudge.current.timer !== 0;
+    if (waiting) {
+      endNudge();
+      endSizing();
+      if (changeRef.current && !settling.current) keepChange();
+      if (tries < 40) {
+        window.setTimeout(() => changePictureRef.current(edit, kept, tries + 1), 50);
+      }
+      return;
+    }
+    const { id } = single;
+    settling.current = true;
+    setChangingPicture(true);
+    const run = async () => {
+      const taken = await lift([id]);
+      const ready = [...taken.items, ...taken.attached];
+      const picture = withChanges(annotationsRef.current, ready).find((item) => item.id === id);
+      if (picture?.kind !== "image" || !picture.src) return;
+      const changed = await editedPicture(picture, edit, kept);
+      onCommit([...ready.filter((item) => item.id !== id), changed]);
+      learn(taken);
+    };
+    void run()
+      .catch((error: unknown) => logError("The picture could not be changed:", error))
+      .finally(() => {
+        settling.current = false;
+        setChangingPicture(false);
+      });
+  };
+  const changePictureRef = useRef(changePicture);
+  changePictureRef.current = changePicture;
+
+  const startCrop = () => {
+    if (single?.kind !== "image" || settling.current) return;
+    endNudge();
+    endSizing();
+    setCrop({ id: single.id, box: single.box });
+  };
+  /** Cut the picture down to the frame, if it was made smaller. */
+  const keepCrop = () => {
+    setCrop(null);
+    if (!crop || single?.kind !== "image" || single.id !== crop.id) return;
+    const part = cropPart(boxToView(single.box), boxToView(crop.box));
+    if (part) changePicture({ kind: "crop", part }, crop.box);
+  };
+  const singleId = single?.id ?? null;
+  useEffect(() => {
+    setCrop((current) => (current && current.id !== singleId ? null : current));
+  }, [singleId]);
+
+  const actOnPicture = (action: PictureAction) => {
+    if (single?.kind !== "image") return;
+    if (action === "crop") {
+      if (crop) keepCrop();
+      else startCrop();
+    } else if (action === "keepCrop") keepCrop();
+    else if (action === "cancelCrop") setCrop(null);
+    else if (crop) return;
+    else if (action === "turnLeft" || action === "turnRight") {
+      changePicture({ kind: "turn", clockwise: action === "turnRight" });
+    } else if (action === "flipAcross" || action === "flipUpDown") {
+      changePicture({ kind: "flip", way: action === "flipAcross" ? "across" : "upDown" });
+    } else if (action === "smaller" || action === "larger") {
+      sizeBy(action === "smaller" ? 1 / SIZE_STEP : SIZE_STEP);
+    } else if (action === "read") readSelected?.();
+    else changePicture({ kind: "look", look: action });
+  };
+  const actOnPictureRef = useRef(actOnPicture);
+  actOnPictureRef.current = actOnPicture;
+  const seenPictureRequest = useRef(pictureRequest?.seq ?? 0);
+  useEffect(() => {
+    if (!pictureRequest || pictureRequest.seq <= seenPictureRequest.current) return;
+    seenPictureRequest.current = pictureRequest.seq;
+    if (pictureRequest.page === pageNumber) actOnPictureRef.current(pictureRequest.action);
+  }, [pageNumber, pictureRequest]);
+
+  // The ribbon shows what can be done with the selected picture.
+  const selectedPicture =
+    single?.kind === "image"
+      ? JSON.stringify({
+          page: pageNumber,
+          id: single.id,
+          cropping: crop?.id === single.id,
+          canRead: Boolean(readSelected),
+          busy: changingPicture || readingPicture === single.id,
+        } satisfies SelectedPicture)
+      : null;
+  useEffect(() => {
+    onPictureSelection?.(
+      pageNumber,
+      selectedPicture ? (JSON.parse(selectedPicture) as SelectedPicture) : null,
+    );
+  }, [onPictureSelection, pageNumber, selectedPicture]);
+  useEffect(() => () => onPictureSelection?.(pageNumber, null), [onPictureSelection, pageNumber]);
   const hovered =
     !change && !marquee && hoverId && !selectedHere.includes(hoverId)
       ? items.find((item) => item.id === hoverId)
@@ -2685,8 +2921,24 @@ export default function AnnotationLayer({
           />
         )}
         {selection.map((item) => outline(annotationBounds(item), "ann-selection", item.id))}
+        {crop && single?.kind === "image" && single.id === crop.id && (
+          <CropFrame
+            picture={boxToView(single.box)}
+            kept={boxToView(crop.box)}
+            handles={resizeHandles(single).map((handle) => {
+              if (typeof handle === "string") return null;
+              const [x1, y1, x2, y2] = crop.box;
+              const at = toView([
+                handle.x < 0 ? x1 : handle.x > 0 ? x2 : (x1 + x2) / 2,
+                handle.y < 0 ? y1 : handle.y > 0 ? y2 : (y1 + y2) / 2,
+              ]);
+              return { at, cursor: handleCursor(handle) };
+            })}
+          />
+        )}
         {single &&
           !marquee &&
+          !crop &&
           resizeHandles(single).map((handle, index) => {
             const [x, y] = handlePoint(single, handle);
             return (
@@ -2703,7 +2955,7 @@ export default function AnnotationLayer({
           })}
       </svg>
 
-      {selectionBox && !change && !marquee && (
+      {selectionBox && !change && !marquee && !crop && (
         <button
           className="ann-remove"
           aria-label={selection.length > 1 ? `Remove ${selection.length} items` : "Remove"}
@@ -2719,7 +2971,35 @@ export default function AnnotationLayer({
         </button>
       )}
 
-      {single?.kind === "image" && selectionBox && !marquee && (
+      {crop && single?.kind === "image" && selectionBox && (
+        <div
+          className="ann-size ann-crop-buttons"
+          role="group"
+          aria-label="Crop"
+          style={{
+            left: Math.max(2, Math.min(viewport.width - 66, selectionBox.left)),
+            top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            aria-label="Cut the picture to the frame"
+            data-shortcut="Enter"
+            onClick={keepCrop}
+          >
+            <Check size={14} />
+          </button>
+          <button
+            aria-label="Leave the picture whole"
+            data-shortcut="Esc"
+            onClick={() => setCrop(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {single?.kind === "image" && selectionBox && !marquee && !crop && (
         <div
           className="ann-size"
           role="group"
@@ -2754,48 +3034,26 @@ export default function AnnotationLayer({
         </div>
       )}
 
-      {single &&
-        selectionBox &&
-        !change &&
-        !marquee &&
-        (() => {
-          // A picture added or moved: written into the page, which reads it. One the page has:
-          // read now, also when it is too small or one of too many to be read by itself.
-          const added = isAddedPicture(single) && canWriteIn(single, annotations);
-          const own = items.find((item) => item.id === single.id)?.object;
-          const ownPicture =
-            picturesOn && own && own.pictures.length > 0 && page.rotate % 360 === 0;
-          if (!(added && onReadPicture) && !ownPicture) return null;
-          const busy = readingPicture === single.id;
-          const read = () => {
-            if (added) {
-              onReadPicture?.(single.id);
-              return;
-            }
-            setReadingPicture(single.id);
-            readPictureAt(page, own!.box)
-              .catch((error: unknown) => logError("The picture could not be read:", error))
-              .finally(() => setReadingPicture(null));
-          };
-          return (
-            <button
-              className="ann-read-text"
-              aria-label={
-                busy ? "Reading the text in this picture…" : "Read the text in this picture"
-              }
-              aria-busy={busy}
-              disabled={busy}
-              style={{
-                left: Math.max(2, Math.min(viewport.width - 30, selectionBox.left)),
-                top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={read}
-            >
-              <ScanText size={15} />
-            </button>
-          );
-        })()}
+      {single && readSelected && selectionBox && !change && !marquee && !crop && (
+        <button
+          className="ann-read-text"
+          aria-label={
+            readingPicture === single.id
+              ? "Reading the text in this picture…"
+              : "Read the text in this picture"
+          }
+          aria-busy={readingPicture === single.id}
+          disabled={readingPicture === single.id}
+          style={{
+            left: Math.max(2, Math.min(viewport.width - 30, selectionBox.left)),
+            top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={readSelected}
+        >
+          <ScanText size={15} />
+        </button>
+      )}
 
       {reading && needsText && (
         <p className={`page-reading${reading === "failed" ? " is-failed" : ""}`} role="status">

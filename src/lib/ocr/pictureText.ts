@@ -267,6 +267,20 @@ export function onPictureTextChange(listener: (page: PDFPageProxy) => void): () 
   return () => listeners.delete(listener);
 }
 
+/** Pixels per point of the finest picture in a part of a page, so it is read as finely. */
+async function densityIn(page: PDFPageProxy, area: Box): Promise<number | undefined> {
+  const operators = await page.getOperatorList();
+  const view = page.getViewport({ scale: 1 });
+  const base = shownMatrix(view.transform, view.height);
+  const pictures = imageBoxes(operators.fnArray, operators.argsArray as unknown[][], base, true);
+  const finest = pictures
+    .filter(({ x, y, width, height }) => middleIn([x, y, x + width, y + height], area))
+    .reduce((most, { pixels, width, height }) => {
+      return pixels ? Math.max(most, Math.sqrt((pixels[0] * pixels[1]) / (width * height))) : most;
+    }, 0);
+  return finest > 0 ? finest : undefined;
+}
+
 /**
  * Read one picture of a page now, also one that is left out when the page is read: a small one,
  * one of many, or one on a page that a program has read before. `box` is in the page's own
@@ -277,7 +291,7 @@ export async function readPictureAt(page: PDFPageProxy, box: Box): Promise<Pictu
   const area: Box = [box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0];
   const [known, read] = await Promise.all([
     readPictureText(page).then((text) => text ?? NOTHING),
-    recognizeArea(page, { box: area }),
+    densityIn(page, area).then((density) => recognizeArea(page, { box: area, density })),
   ]);
   const lines = [...known.lines.filter((line) => !middleIn(line.box, area)), ...read.lines].sort(
     (a, b) => b.box[3] - a.box[3] || a.box[0] - b.box[0],

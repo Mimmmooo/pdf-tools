@@ -1,3 +1,4 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { LucideIcon } from "lucide-react";
 import {
   AlignCenter,
@@ -6,17 +7,28 @@ import {
   Baseline,
   Bold,
   CaseSensitive,
+  ChevronDown,
   ChevronUp,
+  Crop,
   Eraser,
+  FlipHorizontal2,
+  FlipVertical2,
   Highlighter,
   Italic,
+  Minus,
   MousePointer2,
   PaintBucket,
   PenLine,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  ScanText,
+  SlidersHorizontal,
   Strikethrough,
   TextCursorInput,
   Underline,
   UnfoldVertical,
+  X,
 } from "lucide-react";
 import {
   ERASER_SIZES,
@@ -38,6 +50,8 @@ import InsertMenu from "./InsertMenu";
 import RibbonMenu from "./RibbonMenu";
 import SizeSlider from "./SizeSlider";
 import SymbolPicker from "./SymbolPicker";
+import { PICTURE_LOOKS } from "./pictureTools";
+import type { PictureAction, SelectedPicture } from "./pictureTools";
 
 /**
  * Tools for what is on the page already, in groups: choosing, marking text, drawing. New things
@@ -75,6 +89,9 @@ interface EditToolbarProps {
   onInsertSymbol?: (symbol: string) => void;
   onInsertPicture: () => void;
   onInsertEquation: () => void;
+  /** The selected picture, which the ribbon can crop, turn, flip and give a new look. */
+  picture?: SelectedPicture | null;
+  onPicture?: (action: PictureAction) => void;
   /** Hides the ribbon and the toolbar above it. */
   onHide: () => void;
 }
@@ -323,6 +340,87 @@ function TextFormatControls({
   );
 }
 
+/** What can be done with a selected picture. */
+function PictureControls({
+  picture,
+  onPicture,
+}: {
+  picture: SelectedPicture;
+  onPicture: (action: PictureAction) => void;
+}) {
+  const { cropping, busy } = picture;
+  // While its crop frame is shown, the frame is kept or left first.
+  const held = cropping || busy;
+  const button = (action: PictureAction, label: string, Icon: LucideIcon, shortcut?: string) => (
+    <button
+      className="tool-button"
+      aria-label={label}
+      data-shortcut={shortcut}
+      disabled={held}
+      onClick={() => onPicture(action)}
+    >
+      <Icon size={17} />
+    </button>
+  );
+  return (
+    <div className="toolbar-group picture-tools" role="group" aria-label="Picture">
+      <button
+        className="tool-button"
+        aria-label={cropping ? "Cut the picture to the frame" : "Crop the picture"}
+        aria-pressed={cropping}
+        data-shortcut={cropping ? "Enter" : undefined}
+        disabled={busy}
+        onClick={() => onPicture("crop")}
+      >
+        <Crop size={17} />
+      </button>
+      {cropping && (
+        <button
+          className="tool-button"
+          aria-label="Leave the picture whole"
+          data-shortcut="Esc"
+          onClick={() => onPicture("cancelCrop")}
+        >
+          <X size={17} />
+        </button>
+      )}
+      {button("turnLeft", "Turn the picture left", RotateCcw)}
+      {button("turnRight", "Turn the picture right", RotateCw)}
+      {button("flipAcross", "Flip the picture left to right", FlipHorizontal2)}
+      {button("flipUpDown", "Flip the picture upside down", FlipVertical2)}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          className="tool-button picture-look"
+          aria-label="Picture look"
+          disabled={held}
+        >
+          <SlidersHorizontal size={16} />
+          <ChevronDown size={12} />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            className="menu"
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            {PICTURE_LOOKS.map(({ look, label }) => (
+              <DropdownMenu.Item key={look} className="menu-item" onSelect={() => onPicture(look)}>
+                {label}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      <Divider />
+      {button("smaller", "Make the picture smaller", Minus, "-")}
+      {button("larger", "Make the picture larger", Plus, "+")}
+      {picture.canRead && button("read", "Read the text in this picture", ScanText)}
+    </div>
+  );
+}
+
 export default function EditToolbar({
   tool,
   style,
@@ -336,6 +434,8 @@ export default function EditToolbar({
   onInsertSymbol,
   onInsertPicture,
   onInsertEquation,
+  picture = null,
+  onPicture,
   onHide,
 }: EditToolbarProps) {
   const showColor =
@@ -432,6 +532,13 @@ export default function EditToolbar({
             onChange={(width) => onStyleChange({ width })}
             onPreview={onWidthPreview}
           />
+        </>
+      )}
+
+      {picture && onPicture && (
+        <>
+          <Divider />
+          <PictureControls picture={picture} onPicture={onPicture} />
         </>
       )}
 

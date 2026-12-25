@@ -46,6 +46,7 @@ import { withTextWidth } from "../../lib/measureText";
 import AnnotationLayer from "../editor/AnnotationLayer";
 import type { StyleChange } from "../editor/AnnotationLayer";
 import EditToolbar from "../editor/EditToolbar";
+import type { PictureAction, PictureRequest, SelectedPicture } from "../editor/pictureTools";
 import {
   applyTextCase,
   DEFAULT_TOOL_STYLES,
@@ -361,6 +362,14 @@ function LoadedViewer({
     [pdf],
   );
   const [styleChange, setStyleChange] = useState<StyleChange | null>(null);
+  /** The picture selected on one of the pages, and the ribbon's last request for it. */
+  const [selectedPicture, setSelectedPicture] = useState<SelectedPicture | null>(null);
+  const [pictureRequest, setPictureRequest] = useState<PictureRequest | null>(null);
+  const showSelectedPicture = useCallback(
+    (page: number, picture: SelectedPicture | null) =>
+      setSelectedPicture((previous) => picture ?? (previous?.page === page ? null : previous)),
+    [],
+  );
   const [editingStyle, setEditingStyle] = useState<Partial<ToolStyle> | null>(null);
   // The toolbar and the Edit ribbon can be hidden together, to give the page more room.
   const [barsHidden, setBarsHidden] = useState(() => {
@@ -825,6 +834,14 @@ function LoadedViewer({
     );
   };
 
+  const pictureForRibbon =
+    selectedPicture && selectedIds.includes(selectedPicture.id) ? selectedPicture : null;
+  const askPicture = (action: PictureAction) => {
+    if (!pictureForRibbon) return;
+    const { page } = pictureForRibbon;
+    setPictureRequest((previous) => ({ seq: (previous?.seq ?? 0) + 1, page, action }));
+  };
+
   /** Put a sign at the cursor, or at the end of the selected text. */
   const insertSymbol = (symbol: string) => {
     if (editingStyle) {
@@ -1110,6 +1127,8 @@ function LoadedViewer({
             onEditingStyle={setEditingStyle}
             onFormatShortcut={(key) => changeToolStyle({ [key]: !toolbarStyle[key] })}
             actualTexts={actualTexts}
+            pictureRequest={pictureRequest}
+            onPictureSelection={showSelectedPicture}
           />
         )
       : undefined;
@@ -1300,6 +1319,8 @@ function LoadedViewer({
               onInsertSymbol={editingStyle || selectedText ? insertSymbol : undefined}
               onInsertPicture={choosePicture}
               onInsertEquation={() => setEquation("new")}
+              picture={tool === "select" ? pictureForRibbon : null}
+              onPicture={askPicture}
               onHide={toggleBars}
             />
           )}

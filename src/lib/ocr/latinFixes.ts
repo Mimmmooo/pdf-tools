@@ -23,14 +23,21 @@ export function numberWithDigits(text: string): string {
 /** What Latin signs between Bangla digits were meant to be. */
 const AS_BANGLA: Record<string, string> = { $: "১", O: "০", o: "০", "0": "০", "8": "৪", "2": "২" };
 
-/** "$৯৮২" is ১৯৮২: digits that look alike in both scripts, in a number that is mostly Bangla. */
-export function numberInBangla(text: string): string {
+/**
+ * "$৯৮২" is ১৯৮২: digits that look alike in both scripts, in a number that is mostly Bangla. Among
+ * Bangla words, half is enough: "$২" in "হালনাগাদ $২ ডিসেম্বর" is ১২.
+ */
+export function numberInBangla(text: string, amongBangla = false): string {
   const own = text.match(/[০-৯]/g)?.length ?? 0;
   const others = text.match(/[$Oo082]/g)?.length ?? 0;
-  if (others === 0 || own < 2 || own <= others) return text;
+  if (others === 0 || own === 0 || own < others) return text;
+  if (!amongBangla && (own < 2 || own === others)) return text;
   if (!/^[(]?[$Oo082০-৯][$Oo082০-৯.,:/-]*[).,;:।]*$/.test(text)) return text;
   return text.replace(/[$Oo082]/g, (sign) => AS_BANGLA[sign]);
 }
+
+/** A Bangla word of letters, not of digits alone. */
+const BANGLA_WORD = /[\u0985-\u09b9\u09dc-\u09df]{2}/;
 
 /** "64 G8" is 64 GB: a size after a number ends in B, not in 8. */
 const SIZE = /^([KMGT])8(\/s)?$/;
@@ -94,6 +101,7 @@ export function withLatinFixes(lines: OcrLine[]): OcrLine[] {
     let changed = false;
     let dropped = false;
     const height = line.box[3] - line.box[1];
+    const amongBangla = line.words.some(({ text }) => BANGLA_WORD.test(text));
     const words: OcrWord[] = [];
     line.words.forEach((word, index) => {
       const next = line.words[index + 1];
@@ -104,7 +112,7 @@ export function withLatinFixes(lines: OcrLine[]): OcrLine[] {
         dropped = true;
         return;
       }
-      let text = codeInCapitals(numberInBangla(numberWithDigits(word.text)));
+      let text = codeInCapitals(numberInBangla(numberWithDigits(word.text), amongBangla));
       const before = line.words[index - 1]?.text;
       if (before && /\d$/.test(before)) text = text.replace(SIZE, "$1B$2");
       const labelled = LABELLED.exec(text);
