@@ -21,16 +21,11 @@ jobs:
           - platform: windows
             runner: windows-2025
             bundles: "--bundles nsis"
-          # macOS runs on the owner's own Mac (a self-hosted runner),
-          # except for pull requests from forks: the repository is public, so code from
-          # other people must never run on the owner's computer.
           - platform: macos
-            runner: self-hosted
+            runner: macos-15
+            bundles: "--bundles app"
     name: quality (${{ matrix.platform }})
-    runs-on: >-
-      ${{ (matrix.runner == 'self-hosted' && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository) &&
-      'macos-latest' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,22 +34,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      # The self-hosted Mac keeps its own build folder between runs, so it does not use the
-      # shared cache (a cache from another Mac's Rust version breaks the build).
       - uses: Swatinem/rust-cache@v2
-        if: matrix.runner != 'self-hosted' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
         with:
           workspaces: src-tauri
-      - name: Clean Rust build folder after a toolchain change (self-hosted)
-        if: matrix.runner == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        shell: bash
-        run: |
-          version="$(rustc -V)"
-          marker=src-tauri/target/.rustc-version
-          if [[ -f "$marker" && "$(cat "$marker")" == "$version" ]]; then exit 0; fi
-          cargo clean --manifest-path src-tauri/Cargo.toml
-          mkdir -p src-tauri/target
-          echo "$version" > "$marker"
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential file

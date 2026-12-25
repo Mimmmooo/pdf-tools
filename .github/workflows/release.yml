@@ -7,7 +7,7 @@ permissions:
 jobs:
   # A version can be made for some systems only: its CHANGELOG section says which.
   plan:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     outputs:
       systems: ${{ steps.plan.outputs.systems }}
     steps:
@@ -30,18 +30,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Two Mac builds, each with the matching LibreOffice, built on the owner's own Mac
-          # (a self-hosted runner).
+          # Two Mac builds, each with the matching LibreOffice, each on a Mac of its own kind so
+          # that its LibreOffice can be tried out.
           - platform: macos-apple-silicon
+            runner: macos-15
             office: macos-aarch64
             target: aarch64-apple-darwin
             arch: aarch64
           - platform: macos-intel
+            runner: macos-15-intel
             office: macos-x86_64
             target: x86_64-apple-darwin
             arch: x64
     name: publish (${{ matrix.platform }})
-    runs-on: self-hosted
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -199,7 +201,7 @@ jobs:
   offer-update:
     needs: [plan, publish, publish-linux, publish-windows]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
