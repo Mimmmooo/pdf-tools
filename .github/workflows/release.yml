@@ -7,7 +7,7 @@ permissions:
 jobs:
   # A version can be made for some systems only: its CHANGELOG section says which.
   plan:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     outputs:
       systems: ${{ steps.plan.outputs.systems }}
     steps:
@@ -30,18 +30,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Two Mac builds, each with the matching LibreOffice, built on the owner's own Mac
-          # (a self-hosted runner).
+          # Two Mac builds, each with the matching LibreOffice, each on a Mac of its own kind so
+          # that its LibreOffice can be tried out.
           - platform: macos-apple-silicon
+            runner: macos-15
             office: macos-aarch64
             target: aarch64-apple-darwin
             arch: aarch64
           - platform: macos-intel
+            runner: macos-15-intel
             office: macos-x86_64
             target: x86_64-apple-darwin
             arch: x64
     name: publish (${{ matrix.platform }})
-    runs-on: self-hosted
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -199,7 +201,7 @@ jobs:
   offer-update:
     needs: [plan, publish, publish-linux, publish-windows]
     if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -220,3 +222,10 @@ jobs:
           id="$(curl -fsS "${auth[@]}" "$api/tags/$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0)).id')"
           curl -fsS "${auth[@]}" -X PATCH "$api/$id" -d @"$offer/release.json" >/dev/null
           rm -rf "$offer"
+          # The signatures are in the manifests now: the release keeps only what people download
+          # and what the updater reads. latest.json was for versions up to 0.8.
+          curl -fsS "${auth[@]}" "$api/$id/assets?per_page=100" |
+            node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{for(const a of JSON.parse(s))if(a.name.endsWith(".sig")||a.name==="latest.json")console.log(a.id)})' |
+            while read -r asset; do
+              curl -fsS "${auth[@]}" -X DELETE "$api/assets/$asset" >/dev/null
+            done

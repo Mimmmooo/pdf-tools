@@ -47,6 +47,24 @@ export function canWriteIn(picture: ImageAnnotation, annotations: readonly Annot
 /** Pictures being written into their page now, by id. */
 const writing = new Set<string>();
 
+/** Where pictures the user added were written into their page, by document. */
+const placed = new Map<string, Array<{ page: number; box: Box }>>();
+
+/** This far apart, in points, two boxes are the same place. */
+const SAME_PLACE = 1;
+
+/**
+ * Whether a picture of the page at `box` is one the user added in this session and that was
+ * written into it then: the eraser takes away its pixels, as it does for added pictures.
+ */
+export function wasPlaced(documentId: string, page: number, box: Box): boolean {
+  return (placed.get(documentId) ?? []).some(
+    (other) =>
+      other.page === page &&
+      other.box.every((value, index) => Math.abs(value - box[index]) <= SAME_PLACE),
+  );
+}
+
 /**
  * Write a picture the user added into its page, as one step that can be undone. It is then part
  * of the page like its other pictures: its text is read, and can be selected, searched, edited
@@ -84,6 +102,10 @@ export async function writePictureIn(
       "Picture placed",
       now.annotations.filter((annotation) => !group.includes(annotation)),
     );
+    placed.set(documentId, [
+      ...(placed.get(documentId) ?? []),
+      { page: picture.page, box: picture.box },
+    ]);
     return true;
   } catch (error) {
     logError("The picture could not be written into the page:", error);

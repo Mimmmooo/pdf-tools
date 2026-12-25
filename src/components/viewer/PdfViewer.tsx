@@ -90,7 +90,7 @@ import {
 import { useDocumentStore } from "../../store/documentStore";
 import { movedPictures, movedPlace } from "../../lib/movedPictures";
 import type { MovedPicture } from "../../lib/movedPictures";
-import { writePictureIn } from "../../lib/pictureInPage";
+import { wasPlaced, writePictureIn } from "../../lib/pictureInPage";
 import { readAllPictures } from "../../lib/ocr/readAll";
 import { ActualTextReader } from "../../lib/convert/actualText";
 import ViewerToolbar from "./ViewerToolbar";
@@ -1099,6 +1099,7 @@ function LoadedViewer({
             onChange={changeAnnotation}
             onRemove={removeAnnotation}
             onErase={eraseInk}
+            isPlacedPicture={(page, box) => wasPlaced(doc.id, page, box)}
             onOpen={(item) => item.kind === "equation" && setEquation(item)}
             onReadPicture={(id) => {
               setSelectedIds((current) => current.filter((other) => other !== id));

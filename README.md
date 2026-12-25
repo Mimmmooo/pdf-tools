@@ -4,7 +4,10 @@
 
 # PDF Studio
 
-**Read, edit, organize, create and convert PDFs. Free, offline, on your own computer.**
+**A free, offline PDF editor for Windows, Mac and Linux, with Bangla and English OCR.**<br>
+Read, edit, scan, compress, organize, create and convert PDFs, on your own computer. A private alternative to Adobe Acrobat.
+
+বাংলা ও ইংরেজি লেখা পড়তে, খুঁজতে ও বদলাতে পারে এমন ফ্রি পিডিএফ অ্যাপ। কোনো ফাইল ইন্টারনেটে যায় না।
 
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-5b5bf0?style=for-the-badge)](https://github.com/Mimmmooo/pdf-tools/releases/latest)
 [![Download for Mac](https://img.shields.io/badge/Download-Mac-5b5bf0?style=for-the-badge)](https://github.com/Mimmmooo/pdf-tools/releases/latest)
@@ -25,11 +28,13 @@
 |---|---|
 | **Read** | Tabs, contents list, links, search, thumbnails, book view, full screen, printing and dark mode |
 | **Look up** | Select a word or phrase to see its meaning in Bangla or English, offline |
-| **Edit** | Move or remove any text, picture or drawing on the page, highlight, draw, insert pictures, equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
+| **Edit** | Move or remove any text, picture or drawing on the page, highlight, draw and erase, insert and resize pictures, add equations, shapes, text and notes, or replace existing text, in English, Bangla and more |
 | **Fonts** | 135 built-in families, with matches for the Word fonts and Bangla fonts, and all 2,000 Google Docs fonts to add |
 | **Organize** | Reorder, rotate, delete, extract and split pages, or add pages from other PDFs |
 | **Create** | Blank PDFs, written documents, combined files, page numbers and watermarks |
 | **Convert** | Word, PowerPoint, Excel and pictures to PDF, and PDFs back to Word, PowerPoint, images or text |
+| **Scan** | Photos of pages become clean scans: the page is cut out of the desk, straightened and its shadows removed, in colour, grey or black and white |
+| **Compress** | Make a PDF smaller for e-mail or an upload form, in three strengths, with text and links untouched |
 | **Text in pictures** | Select, copy, search, edit or convert the text of scans, photos and screenshots, in Bangla and English, on your computer |
 
 Your files never leave your computer: no account, no uploads. There are 11 themes, and you can make your own.

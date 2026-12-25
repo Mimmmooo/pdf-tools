@@ -18,15 +18,17 @@ jobs:
       matrix:
         include:
           - platform: macos-apple-silicon
+            runner: macos-15
             office: macos-aarch64
             target: aarch64-apple-darwin
             arch: aarch64
           - platform: macos-intel
+            runner: macos-15-intel
             office: macos-x86_64
             target: x86_64-apple-darwin
             arch: x64
     name: bundle (${{ matrix.platform }})
-    runs-on: self-hosted
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

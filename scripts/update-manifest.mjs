@@ -106,7 +106,7 @@ const releaseText = (versions) => {
   return [
     section.text.replace(/^## .*\n+/, "### What's new\n\n").trim(),
     `### Download\n\n${lines.join("\n")}`,
-    "The `.app.tar.gz`, `.sig` and `latest*.json` files are used by the app's own updater.",
+    "The `.app.tar.gz` and `latest-*.json` files are used by the app's own updater.",
   ].join("\n\n");
 };
 
@@ -141,13 +141,32 @@ async function offer() {
     })
     .sort((a, b) => newestFirst(a.tag_name.slice(1), b.tag_name.slice(1)));
 
-  /** A system's signed updates in a release, or the platforms that are missing. */
-  const updatesIn = (release, system) => {
+  /**
+   * A system's signed updates in a release, with their signatures, or the platforms that are
+   * missing. A signature comes from the `.sig` file the build uploaded, which is removed once the
+   * release is offered, or else from the release's own update manifest.
+   */
+  const updatesIn = async (release, system) => {
+    let manifest;
+    const fromManifest = async (asset) => {
+      if (manifest === undefined) {
+        const file = release.assets.find(({ name }) => name === `latest-${system.target}.json`);
+        manifest = file ? await (await request(file.url)).json() : null;
+      }
+      const entry = Object.values(manifest?.platforms ?? {}).find(({ url }) =>
+        url.endsWith(`/${asset.name}`),
+      );
+      return entry?.signature;
+    };
     const updates = [];
     for (const asset of release.assets) {
       const keys = system.signed.find(([pattern]) => pattern.test(asset.name))?.[1];
-      const signature = release.assets.find(({ name }) => name === `${asset.name}.sig`);
-      if (keys && signature) updates.push({ asset, keys, signature });
+      if (!keys) continue;
+      const file = release.assets.find(({ name }) => name === `${asset.name}.sig`);
+      const signature = file
+        ? (await (await request(file.url)).text()).trim()
+        : await fromManifest(asset);
+      if (signature) updates.push({ asset, keys, signature });
     }
     const found = updates.flatMap(({ keys }) => keys);
     return { updates, missing: system.required.filter((key) => !found.includes(key)) };
@@ -160,18 +179,25 @@ async function offer() {
     const system = SYSTEMS[name];
     let release = current;
     if (systems.includes(name)) {
-      const { missing } = updatesIn(current, system);
+      const { missing } = await updatesIn(current, system);
       if (missing.length > 0) fail(`The release has no signed update for: ${missing.join(", ")}`);
       versions[name] = version;
     } else {
       // Every release holds the app for every system, so this one keeps the previous files.
-      release = older.find((item) => updatesIn(item, system).missing.length === 0);
+      release = undefined;
+      for (const item of older) {
+        if ((await updatesIn(item, system)).missing.length === 0) {
+          release = item;
+          break;
+        }
+      }
       if (!release) {
         console.log(`${name}: no version yet`);
         continue;
       }
       for (const asset of release.assets) {
-        if (!system.files.test(asset.name.replace(/\.sig$/, ""))) continue;
+        // The signatures go into the manifest; only the apps themselves are kept.
+        if (!system.files.test(asset.name)) continue;
         const there = current.assets.find((item) => item.name === asset.name);
         if (there?.size === asset.size) continue;
         const { body } = await request(asset.url);
@@ -179,15 +205,14 @@ async function offer() {
       }
     }
 
-    const { updates } = updatesIn(release, system);
+    const { updates } = await updatesIn(release, system);
     // The files say which version they are; their release may itself have kept older ones.
     versions[name] ??= /_(\d+\.\d+\.\d+)_/.exec(updates[0].asset.name)?.[1];
     if (!versions[name]) fail(`${updates[0].asset.name} has no version in its name.`);
     const platforms = {};
     for (const { asset, keys, signature } of updates) {
       const url = `https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/${asset.name}`;
-      const text = (await (await request(signature.url)).text()).trim();
-      for (const key of keys) platforms[key] = { url, signature: text };
+      for (const key of keys) platforms[key] = { url, signature };
     }
     const notes = sections
       .filter((item) => newestFirst(versions[name], item.version) >= 0)
@@ -204,8 +229,6 @@ async function offer() {
     };
     const json = `${JSON.stringify(manifest, null, 2)}\n`;
     writeFileSync(join(assets, `latest-${system.target}.json`), json);
-    // 0.7.0 and 0.8.0, which were only made for Macs, look for this name.
-    if (name === "macOS") writeFileSync(join(assets, "latest.json"), json);
     console.log(`${name}: ${versions[name]} (${Object.keys(platforms).join(", ")})`);
   }
   writeFileSync(

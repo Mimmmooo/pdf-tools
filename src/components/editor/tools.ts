@@ -44,7 +44,7 @@ export interface ToolStyle {
   lineHeight: number;
   /** Extra space between letters, in points. */
   letterSpacing: number;
-  /** The eraser takes away whole lines, or only the part it moves over. */
+  /** The eraser takes away whole items, or only the part it moves over. */
   eraser?: EraserMode;
 }
 
@@ -223,7 +223,8 @@ export const TOOL_HINTS: Record<EditTool, string> = {
   underline: "Select text on the page to underline it.",
   strikeout: "Select text on the page to strike it out.",
   pen: "Draw freehand with the mouse, pen or trackpad.",
-  eraser: "Drag over pen drawings to erase them.",
+  eraser:
+    "Drag over pen drawings, shapes, highlights or added pictures to erase the part you move over.",
   rectangle: "Drag to draw a rectangle.",
   ellipse: "Drag to draw an ellipse.",
   line: "Drag to draw a line.",

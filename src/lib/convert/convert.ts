@@ -4,6 +4,8 @@ import { baseName, extensionOf, inputKind, pageFileName } from "./formats";
 import type { FromPdfFormat } from "./formats";
 import { imagesToPdf } from "./imagesToPdf";
 import type { ImagePageOptions, PdfImage } from "./imagesToPdf";
+import type { ScanStyle } from "../pictures/scanPhoto";
+import type { Squeeze } from "../pdf/compressPdf";
 import { extractTextLines, renderPagesToImages, toPdfImages } from "./pdfExport";
 import { readPagesForWord } from "./pdfToWord";
 import { fixPdfImport } from "./docxExact";
@@ -52,11 +54,17 @@ export async function imageFilesToPdf(
   outputName: string,
   /** Write the text of the pictures into the PDF, so it can be selected in every program. */
   searchable?: { progress: Progress },
+  /** Make photos of pages look like scans, in this style. */
+  scan?: ScanStyle,
 ): Promise<OutputFile> {
   const images: PdfImage[] = [];
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     try {
-      images.push(...(await toPdfImages(file.bytes)));
+      if (scan) {
+        searchable?.progress(`Making a scan of ${file.name} (${index + 1} of ${files.length})…`);
+        const { scanToPdfImages } = await import("./scanImages");
+        images.push(...(await scanToPdfImages(file.bytes, scan)));
+      } else images.push(...(await toPdfImages(file.bytes)));
     } catch (error) {
       throw new Error(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -85,6 +93,8 @@ export async function convertFromPdf(
     wordLayout?: WordLayout;
     /** Make Word files without LibreOffice. */
     basic?: boolean;
+    /** How much smaller a PDF is made. */
+    squeeze?: Squeeze;
   },
   progress: Progress = () => undefined,
 ): Promise<OutputFile[]> {
@@ -143,6 +153,15 @@ export async function convertFromPdf(
         name: pageFileName(base, index, images.length, format),
         bytes: image,
       }));
+    }
+    case "pdf": {
+      const { compressPdf } = await import("../pdf/compressPdf");
+      const { bytes: smaller } = await compressPdf(
+        bytes,
+        options.squeeze ?? "balanced",
+        (done, total) => progress(`Making picture ${done} of ${total} smaller…`),
+      );
+      return [{ name: `${base} (smaller).pdf`, bytes: smaller }];
     }
     case "txt":
     case "md":
