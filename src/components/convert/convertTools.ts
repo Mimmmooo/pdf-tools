@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   FileCode2,
+  FileDown,
   FileSpreadsheet,
   FileText,
   Files,
@@ -144,6 +145,14 @@ export const FROM_PDF_TARGETS: FromPdfTarget[] = [
     icon: Images,
     title: "PDF to images",
     description: "Every page as a picture.",
+  },
+  {
+    id: "pdf",
+    label: "Smaller PDF",
+    extension: ".pdf",
+    icon: FileDown,
+    title: "Make a PDF smaller",
+    description: "Smaller pictures, for sending by e-mail or uploading to a form.",
   },
   {
     id: "txt",

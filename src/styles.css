@@ -1065,6 +1065,34 @@ footer {
   cursor: pointer;
 }
 
+.ann-size {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--iris);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.3);
+}
+
+.ann-size button {
+  display: grid;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.ann-size button:hover {
+  background: rgb(255 255 255 / 0.18);
+}
+
 .ann-read-text[aria-busy="true"] svg {
   animation: fade-in 700ms ease-in-out infinite alternate;
 }

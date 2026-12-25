@@ -364,8 +364,8 @@ export default function EditToolbar({
                 <Icon size={17} />
               </button>
             ))}
-            {/* Only for pen drawings, so it comes with the pen. */}
-            {group[0].tool === "pen" && (tool === "pen" || tool === "eraser") && (
+            {/* For what was drawn or added, so it comes with the pen. */}
+            {group[0].tool === "pen" && (
               <button
                 className="tool-button"
                 aria-label="Eraser"
@@ -392,7 +392,7 @@ export default function EditToolbar({
               aria-checked={style.eraser === mode}
               onClick={() => onStyleChange({ eraser: mode })}
             >
-              {mode === "part" ? "Part" : "Whole line"}
+              {mode === "part" ? "Part" : "Whole item"}
             </button>
           ))}
         </div>

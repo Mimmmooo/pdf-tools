@@ -684,6 +684,20 @@ const shiftBox = (box: Box, dx: number, dy: number): Box => [
   box[3] + dy,
 ];
 
+/**
+ * A picture made `factor` times as large around its middle, keeping its shape. It stays at least
+ * a few points on its shorter side.
+ */
+export function scalePicture(picture: ImageAnnotation, factor: number): ImageAnnotation {
+  const [x1, y1, x2, y2] = picture.box;
+  const [width, height] = [x2 - x1, y2 - y1];
+  const least = Math.min(1, MIN_SIDE / Math.max(0.1, Math.min(width, height)));
+  const scale = Math.max(factor, least);
+  const [cx, cy] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  const [half, high] = [(width * scale) / 2, (height * scale) / 2];
+  return { ...picture, box: [cx - half, cy - high, cx + half, cy + high] };
+}
+
 /** A copy of the annotation moved by (dx, dy) points. */
 export function translateAnnotation<T extends Annotation>(
   annotation: T,

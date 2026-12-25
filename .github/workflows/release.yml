@@ -220,3 +220,10 @@ jobs:
           id="$(curl -fsS "${auth[@]}" "$api/tags/$GITHUB_REF_NAME" | node -p 'JSON.parse(require("fs").readFileSync(0)).id')"
           curl -fsS "${auth[@]}" -X PATCH "$api/$id" -d @"$offer/release.json" >/dev/null
           rm -rf "$offer"
+          # The signatures are in the manifests now: the release keeps only what people download
+          # and what the updater reads. latest.json was for versions up to 0.8.
+          curl -fsS "${auth[@]}" "$api/$id/assets?per_page=100" |
+            node -e 'let s="";process.stdin.on("data",(d)=>(s+=d)).on("end",()=>{for(const a of JSON.parse(s))if(a.name.endsWith(".sig")||a.name==="latest.json")console.log(a.id)})' |
+            while read -r asset; do
+              curl -fsS "${auth[@]}" -X DELETE "$api/assets/$asset" >/dev/null
+            done

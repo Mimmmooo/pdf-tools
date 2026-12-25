@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { loadPageObjects, loadPictureRuns, loadTextRuns, untilVisible } from "./textRuns";
 import type { TextRun } from "./textRuns";
@@ -39,6 +39,7 @@ import {
   normalizeBox,
   pageCover,
   resizeAnnotation,
+  scalePicture,
   resizeHandles,
   simplifyStroke,
   textFormat,
@@ -52,6 +53,7 @@ import {
 import type {
   Annotation,
   Box,
+  ImageAnnotation,
   NoteAnnotation,
   PlacedLine,
   Point,
@@ -60,7 +62,7 @@ import type {
   TextEditAnnotation,
   TextFormat,
 } from "../../lib/annotations";
-import { ScanText, X } from "lucide-react";
+import { Minus, Plus, ScanText, X } from "lucide-react";
 import { canWriteIn, isAddedPicture } from "../../lib/pictureInPage";
 import { onPictureTextChange, readPictureAt } from "../../lib/ocr/pictureText";
 import { usePreferencesStore } from "../../store/preferencesStore";
@@ -74,7 +76,9 @@ import {
   textWidth,
   withTextWidth,
 } from "../../lib/measureText";
-import { eraseInk } from "../../lib/eraser";
+import { eraseItem, isErasablePicture, touchesBox } from "../../lib/eraser";
+import type { EraserMode } from "../../lib/eraser";
+import { erasePicture } from "../../lib/pictures/erasePicture";
 import { onFinishTyping } from "../../lib/pendingTyping";
 import { coverForLine, coverForLines, coversFor, lettersOfLines } from "../../lib/pageBackground";
 import { coverBoxes } from "../../lib/pageObjects";
@@ -117,8 +121,10 @@ interface AnnotationLayerProps {
   onAdd: (annotation: Annotation) => void;
   onChange: (annotation: Annotation) => void;
   onRemove: (id: string) => void;
-  /** Pen drawings changed by the eraser, as one step; null for those it erased altogether. */
+  /** Items changed by the eraser, as one step; null for those it erased altogether. */
   onErase: (changed: ReadonlyMap<string, Annotation | null>) => void;
+  /** Whether a picture of the page at `box` is one the user added and placed there. */
+  isPlacedPicture?: (page: number, box: Box) => boolean;
   /** An item was double-clicked that is changed in a dialog (a formula). */
   onOpen?: (annotation: Annotation) => void;
   /** Write a picture the user added into the page now, so its text is read. */
@@ -370,10 +376,18 @@ const NOTHING_LIFTED: Lifted = { items: [], unseen: [], broken: [], attached: []
 const NUDGE = 1;
 /** Steps with the arrow keys that follow each other this fast are one step of the history. */
 const NUDGE_PAUSE = 450;
+/** One step of the size buttons of a picture: a tenth larger, or as much smaller. */
+const SIZE_STEP = 1.1;
 
 const touches = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
 const NOTHING_ERASED: ReadonlyMap<string, Annotation | null> = new Map();
+
+/** The eraser's way over added pictures, and the pictures it went over. */
+interface EraserWay {
+  path: number[];
+  ids: ReadonlySet<string>;
+}
 
 const insideBox = ([x, y]: Point, box: Box) =>
   x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
@@ -397,6 +411,7 @@ export default function AnnotationLayer({
   onChange,
   onRemove,
   onErase,
+  isPlacedPicture,
   onOpen,
   onReadPicture,
   registerViewport,
@@ -431,8 +446,18 @@ export default function AnnotationLayer({
   const [hoverWord, setHoverWord] = useState<Box | null>(null);
   /** Words being chosen by dragging over them. */
   const [choice, setChoice] = useState<LinePart[] | null>(null);
-  /** Pen drawings as the eraser leaves them, until the mouse button is released. */
+  /** Added items as the eraser leaves them, until the mouse button is released. */
   const [erased, setErased] = useState<ReadonlyMap<string, Annotation | null>>(NOTHING_ERASED);
+  /**
+   * The eraser's way over added pictures, as a flat list x0, y0, x1, y1…, and the pictures it
+   * went over: until the mouse button is released they are shown with that way taken out, then
+   * their pixels are erased.
+   */
+  const [cut, setCut] = useState<EraserWay | null>(null);
+  const cutRef = useRef<EraserWay | null>(null);
+  /** Pictures are being erased after the mouse button was released. */
+  const erasing = useRef(false);
+  const cutMask = `ann-cut-${useId().replace(/[^\w-]/g, "")}`;
   const [eraserAt, setEraserAt] = useState<Point | null>(null);
   const [hoverNoteId, setHoverNoteId] = useState<string | null>(null);
 
@@ -521,6 +546,8 @@ export default function AnnotationLayer({
 
   // Pictures and drawings, and what earlier edits have covered.
   const selects = !readOnly && tool === "select";
+  /** The eraser takes away pixels of pictures the user placed in the page, so it needs those. */
+  const erases = !readOnly && tool === "eraser";
   const layered = selects || (!readOnly && tool === "editText");
   useEffect(() => {
     if (!layered) return;
@@ -531,7 +558,7 @@ export default function AnnotationLayer({
     };
   }, [layered, page]);
   useEffect(() => {
-    if (!selects) return;
+    if (!selects && !erases) return;
     let cancelled = false;
     loadPageObjects(page)
       .then((found) => !cancelled && setObjects(found))
@@ -540,7 +567,7 @@ export default function AnnotationLayer({
     return () => {
       cancelled = true;
     };
-  }, [page, selects]);
+  }, [erases, page, selects]);
   useEffect(() => {
     if (!selects || !textRuns) return;
     let cancelled = false;
@@ -574,8 +601,14 @@ export default function AnnotationLayer({
   }, [page, selects, textRuns]);
 
   const allItems = useMemo(
-    () => (selects ? pageItems(pageNumber, textRuns ?? [], objects) : []),
-    [objects, pageNumber, selects, textRuns],
+    () =>
+      selects
+        ? pageItems(pageNumber, textRuns ?? [], objects)
+        : // Only the pictures: the eraser leaves the page's text as it is.
+          erases
+          ? pageItems(pageNumber, [], objects)
+          : [],
+    [erases, objects, pageNumber, selects, textRuns],
   );
   /** What the page had already and is still as it was. */
   const items = useMemo(
@@ -1400,17 +1433,133 @@ export default function AnnotationLayer({
   };
 
   const eraserRadius = style.eraser === "line" ? tolerance : style.width / 2;
-  const erase = (from: Point, to: Point) =>
+  /** Whether a picture of this page at `box` is one the user added and placed there. */
+  const placedHere = (box: Box) => isPlacedPicture?.(pageNumber, box) ?? false;
+  const erasable = (item: Annotation): item is ImageAnnotation =>
+    isErasablePicture(item, placedHere);
+  /** Pictures the user placed in the page, being taken off it for the eraser, by id. */
+  const eraserLifts = useRef(new Map<string, Promise<Lifted>>());
+  const liftForEraser = (id: string, mode: EraserMode) => {
+    const taking = Promise.resolve(lift([id])).catch((error: unknown) => {
+      logError("A picture could not be taken off the page:", error);
+      return NOTHING_LIFTED;
+    });
+    eraserLifts.current.set(id, taking);
+    void taking.then((taken) => {
+      if (eraserLifts.current.get(id) !== taking) return;
+      setLifted((previous) => ({
+        items: [...previous.items, ...taken.items],
+        attached: [...previous.attached, ...taken.attached],
+        unseen: [...previous.unseen, ...taken.unseen],
+        broken: [...previous.broken, ...taken.broken],
+      }));
+      if (mode !== "line") return;
+      setErased((previous) => {
+        const next = new Map(previous);
+        for (const item of taken.items) {
+          if (item.id === id && item.kind === "image") next.set(id, { ...item, src: "" });
+        }
+        return next;
+      });
+    });
+  };
+
+  const erase = (from: Point, to: Point) => {
+    const mode = style.eraser ?? "part";
     setErased((previous) => {
       const next = new Map(previous);
       for (const item of annotations) {
         const current = next.has(item.id) ? next.get(item.id) : item;
-        if (current?.kind !== "ink") continue;
-        const left = eraseInk(current, from, to, eraserRadius, style.eraser ?? "part");
+        if (!current) continue;
+        // A picture loses the whole of it at once, or its pixels when the button is released.
+        if (erasable(current)) {
+          if (mode === "line" && touchesBox(current.box, from, to, eraserRadius)) {
+            next.set(item.id, current.lifted ? { ...current, src: "" } : null);
+          }
+          continue;
+        }
+        const left = eraseItem(current, from, to, eraserRadius, mode);
         if (left !== current) next.set(item.id, left);
       }
       return next;
     });
+    // Pictures the user added that are part of the page by now are taken off it first.
+    const touched: string[] = [];
+    for (const item of items) {
+      if (!item.object || !placedHere(item.object.box)) continue;
+      if (!touchesBox(item.object.box, from, to, eraserRadius)) continue;
+      if (!eraserLifts.current.has(item.id)) liftForEraser(item.id, mode);
+      touched.push(item.id);
+    }
+    if (mode === "line") return;
+    const before = cutRef.current;
+    const ids = new Set([...(before?.ids ?? []), ...touched]);
+    for (const item of annotations) {
+      if (erasable(item) && touchesBox(item.box, from, to, eraserRadius)) ids.add(item.id);
+    }
+    if (!before && ids.size === 0) return;
+    const path = before ? [...before.path, ...to] : from === to ? [...from] : [...from, ...to];
+    cutRef.current = { path, ids };
+    setCut(cutRef.current);
+  };
+
+  /** The end of a stroke of the eraser: what it left of everything, as one step to undo. */
+  const finishErasing = () => {
+    const made = cutRef.current;
+    cutRef.current = null;
+    const taking = [...eraserLifts.current.values()];
+    if (!made && taking.length === 0) {
+      if (erased.size > 0) onErase(erased);
+      setErased(NOTHING_ERASED);
+      return;
+    }
+    const done = erased;
+    const mode = style.eraser ?? "part";
+    erasing.current = true;
+    const run = async () => {
+      const taken = await Promise.all(taking);
+      const fromPage = taken.flatMap((each) => each.items).filter(erasable);
+      const pictures = [...annotations.filter(erasable), ...fromPage].filter(
+        (picture) => made?.ids.has(picture.id) && done.get(picture.id) !== null,
+      );
+      const next = new Map(done);
+      for (const picture of fromPage) {
+        // Taken off the page to lose the whole of it.
+        if (mode === "line") next.set(picture.id, { ...picture, src: "" });
+      }
+      const left = await Promise.all(
+        pictures.map((picture) =>
+          made
+            ? erasePicture(picture, made.path, eraserRadius).catch((error: unknown) => {
+                logError("The picture could not be erased:", error);
+                return picture.src;
+              })
+            : picture.src,
+        ),
+      );
+      pictures.forEach((picture, index) => {
+        const src = left[index];
+        // A picture taken off the page leaves its place empty when nothing is left of it.
+        next.set(picture.id, src || picture.lifted ? { ...picture, src } : null);
+      });
+      if (taking.length === 0) {
+        if (next.size > 0) onErase(next);
+      } else {
+        const attached = taken.flatMap((each) => each.attached);
+        const changed = [...attached, ...[...next.values()].filter((item) => item !== null)];
+        const removed = [...next].flatMap(([id, item]) => (item ? [] : [id]));
+        onCommit(changed, removed);
+        taken.forEach(learn);
+      }
+    };
+    void run().finally(() => {
+      erasing.current = false;
+      eraserLifts.current.clear();
+      if (taking.length > 0) setLifted(NOTHING_LIFTED);
+      setErased(NOTHING_ERASED);
+      setCut(null);
+    });
+  };
 
   /** The selected items on this page: ids of annotations, and of what the page had already. */
   const selectedHere = useMemo(() => {
@@ -1524,6 +1673,7 @@ export default function AnnotationLayer({
   endNudgeRef.current = endNudge;
   const nudgeBy = (right: number, down: number) => {
     if (settling.current || drag.current) return;
+    endSizing();
     const [x0, y0] = viewport.convertToPdfPoint(0, 0);
     const [x1, y1] = viewport.convertToPdfPoint(right * scale, down * scale);
     const { current } = nudge;
@@ -1537,8 +1687,39 @@ export default function AnnotationLayer({
       apply: (item) => translateAnnotation(item, x, y),
     });
   };
+  // The size buttons and the + and - keys make a selected picture larger or smaller around its
+  // middle; a few steps in a row are one change too.
+  const sizing = useRef({ factor: 1, timer: 0 });
+  const endSizing = () => {
+    if (!sizing.current.timer) return;
+    window.clearTimeout(sizing.current.timer);
+    sizing.current = { factor: 1, timer: 0 };
+    keepRef.current();
+  };
+  const endSizingRef = useRef(endSizing);
+  endSizingRef.current = endSizing;
+  const sizeBy = (step: number) => {
+    if (settling.current || drag.current) return;
+    endNudge();
+    const { current } = sizing;
+    current.factor *= step;
+    const { factor } = current;
+    window.clearTimeout(current.timer);
+    current.timer = window.setTimeout(() => endSizingRef.current(), NUDGE_PAUSE);
+    beginChange({
+      ids: changeRef.current?.ids ?? selectionRef.current.slice(0, 1),
+      apply: (item) => (item.kind === "image" ? (scalePicture(item, factor) as typeof item) : item),
+    });
+  };
   // Saving, closing and quitting keep the last steps too.
-  useEffect(() => onFinishTyping(() => endNudgeRef.current()), []);
+  useEffect(
+    () =>
+      onFinishTyping(() => {
+        endNudgeRef.current();
+        endSizingRef.current();
+      }),
+    [],
+  );
 
   const onKey = (event: globalThis.KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
@@ -1554,10 +1735,15 @@ export default function AnnotationLayer({
       ArrowUp: [0, -step],
       ArrowDown: [0, step],
     };
+    const picture = selectionRef.current.length === 1 && single?.kind === "image";
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       endNudge();
+      endSizing();
       removeSelected();
+    } else if (picture && (event.key === "+" || event.key === "=" || event.key === "-")) {
+      event.preventDefault();
+      sizeBy(event.key === "-" ? 1 / SIZE_STEP : SIZE_STEP);
     } else if (ways[event.key]) {
       event.preventDefault();
       nudgeBy(...ways[event.key]);
@@ -1648,6 +1834,8 @@ export default function AnnotationLayer({
         event.currentTarget.setPointerCapture(event.pointerId);
         break;
       case "eraser":
+        // The pictures of the last stroke are still being erased.
+        if (erasing.current) return;
         drag.current = { mode: "erase", last: point };
         event.currentTarget.setPointerCapture(event.pointerId);
         setEraserAt(point);
@@ -1874,8 +2062,7 @@ export default function AnnotationLayer({
       return;
     }
     if (current?.mode === "erase") {
-      if (erased.size > 0) onErase(erased);
-      setErased(NOTHING_ERASED);
+      finishErasing();
       return;
     }
     setMarquee(null);
@@ -2132,7 +2319,7 @@ export default function AnnotationLayer({
       case "image": {
         if (!annotation.src) return null;
         const [a, b, c, d, e, f] = uprightMatrix(annotation.box, annotation.turn);
-        return (
+        const picture = (
           <image
             key={key}
             href={annotation.src}
@@ -2142,6 +2329,38 @@ export default function AnnotationLayer({
             // Pictures are drawn downwards from their top, the page upwards from its bottom.
             transform={`matrix(${[a, b, -c, -d, e + c, f + d].join(" ")})`}
           />
+        );
+        if (!cut?.ids.has(annotation.id)) return picture;
+        // The eraser's way, taken out of the picture until its pixels are erased.
+        const [x1, y1, x2, y2] = annotation.box;
+        const [px, py] = cut.path;
+        const mask = `${cutMask}-${annotation.id.replace(/[^\w-]/g, "")}`;
+        return (
+          <g key={key}>
+            <mask
+              id={mask}
+              maskUnits="userSpaceOnUse"
+              x={x1}
+              y={y1}
+              width={x2 - x1}
+              height={y2 - y1}
+            >
+              <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="white" />
+              {cut.path.length <= 2 ? (
+                <circle cx={px} cy={py} r={eraserRadius} fill="black" />
+              ) : (
+                <polyline
+                  points={cut.path.join(" ")}
+                  stroke="black"
+                  strokeWidth={eraserRadius * 2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  fill="none"
+                />
+              )}
+            </mask>
+            <g mask={`url(#${mask})`}>{picture}</g>
+          </g>
         );
       }
       case "equation": {
@@ -2498,6 +2717,41 @@ export default function AnnotationLayer({
         >
           <X size={14} />
         </button>
+      )}
+
+      {single?.kind === "image" && selectionBox && !marquee && (
+        <div
+          className="ann-size"
+          role="group"
+          aria-label="Picture size"
+          style={{
+            // At the right end, after the round button that reads the picture.
+            left: Math.max(
+              2,
+              Math.min(
+                viewport.width - 66,
+                Math.max(selectionBox.left + 34, selectionBox.left + selectionBox.width - 62),
+              ),
+            ),
+            top: Math.min(viewport.height - 30, selectionBox.top + selectionBox.height + 8),
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            aria-label="Make the picture smaller"
+            data-shortcut="-"
+            onClick={() => sizeBy(1 / SIZE_STEP)}
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            aria-label="Make the picture larger"
+            data-shortcut="+"
+            onClick={() => sizeBy(SIZE_STEP)}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
       )}
 
       {single &&

@@ -4,6 +4,28 @@ This file is shown in the app (the **?** button → **What's new**), in the upda
 the text of each GitHub release. Add a section for every version, newest first, in this format.
 A version for some systems only names them: `## 1.2.3 (date) [Windows, Linux]`.
 
+## 0.28.0 (2026-12-25)
+
+- **Photos of pages become clean scans.** In **Convert → Images to PDF**, choose **Photos of
+  pages** to have each photo of a document, a certificate or an ID card cut out of the desk it
+  lies on, made straight when it was taken at an angle, at its true shape, and freed of shadows
+  and uneven light. Choose colour, grey, or black and white for the sharpest text and the smallest
+  file. It all happens on your computer.
+- **Make a PDF smaller.** **Convert → Smaller PDF** shrinks the pictures of a PDF, for sending by
+  e-mail or uploading to a form: **A little**, **Balanced** or **Smallest**. Text, links and forms
+  stay as they are, and the text of scanned pages is read just as well afterwards. A PDF that
+  cannot be made smaller is left alone.
+- **Make a picture larger or smaller with a click.** A selected picture has **−** and **+**
+  buttons under it, and the **−** and **+** keys do the same: the picture grows or shrinks around
+  its middle and keeps its shape. A few presses in a row are undone as one step.
+- **The eraser takes away part of what you added.** Besides pen drawings, it now erases just the
+  part it moves over of rectangles, ellipses, lines, arrows, highlights, underlines,
+  strikethroughs and pictures you added, also once such a picture is part of the page.
+  **Whole item** removes everything it touches. The page's own pictures and scans are left alone,
+  and the eraser now always sits next to the pen.
+- **Fewer files to choose from on the download page.** Each release now lists only the installers
+  and what the app's updater reads.
+
 ## 0.27.2 (2026-12-24)
 
 - **Reading a picture no longer ties the text behind it to it.** After **Read text** on a picture

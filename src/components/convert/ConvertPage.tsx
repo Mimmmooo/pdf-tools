@@ -13,6 +13,9 @@ import { PAGE_IMAGE_FORMATS } from "../../lib/convert/formats";
 import type { PageImageFormat } from "../../lib/convert/formats";
 import { DEFAULT_IMAGE_OPTIONS, PAGE_SIZES } from "../../lib/convert/imagesToPdf";
 import type { ImagePageOptions, Orientation, PageSizeName } from "../../lib/convert/imagesToPdf";
+import type { ScanStyle } from "../../lib/pictures/scanPhoto";
+import { SQUEEZES } from "../../lib/pdf/compressPdf";
+import type { Squeeze } from "../../lib/pdf/compressPdf";
 import { canWriteWebp, suggestImageFormat } from "../../lib/convert/pdfExport";
 import { setDropHandler } from "../../lib/dropTarget";
 import { runPdfOperation } from "../../lib/pdfOperationsClient";
@@ -191,6 +194,8 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
   const [combine, setCombine] = useState(true);
   const [searchable, setSearchable] = useState(true);
   const [imageOptions, setImageOptions] = useState<ImagePageOptions>(DEFAULT_IMAGE_OPTIONS);
+  /** Photos of pages made to look like scans, in this style. */
+  const [scan, setScan] = useState<ScanStyle | "off">("off");
   const inputRef = useRef<HTMLInputElement>(null);
   const isImages = tool.id === "images";
 
@@ -248,16 +253,23 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
     task.run(async () => {
       const results: OutputFile[] = [];
       const reading = searchable ? { progress: task.setStatus } : undefined;
+      const scanStyle = scan === "off" ? undefined : scan;
       if (isImages) {
         if (combine || queue.length === 1) {
           const name = queue.length === 1 ? queue[0].name : "Images";
           results.push(
-            await imageFilesToPdf(queue, imageOptions, `${baseName(name)}.pdf`, reading),
+            await imageFilesToPdf(queue, imageOptions, `${baseName(name)}.pdf`, reading, scanStyle),
           );
         } else {
           for (const image of queue) {
             results.push(
-              await imageFilesToPdf([image], imageOptions, `${baseName(image.name)}.pdf`, reading),
+              await imageFilesToPdf(
+                [image],
+                imageOptions,
+                `${baseName(image.name)}.pdf`,
+                reading,
+                scanStyle,
+              ),
             );
           }
         }
@@ -362,6 +374,24 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
             Make the text in pictures selectable
           </label>
           <label>
+            Photos of pages
+            <select
+              value={scan}
+              onChange={(event) => setScan(event.target.value as ScanStyle | "off")}
+            >
+              <option value="off">Keep as they are</option>
+              <option value="color">Clean scan, in colour</option>
+              <option value="gray">Clean scan, in grey</option>
+              <option value="bw">Clean scan, black and white</option>
+            </select>
+          </label>
+          {scan !== "off" && (
+            <p className="tool-hint">
+              Each page is cut out of what it lies on, made straight, and its shadows are taken
+              away.
+            </p>
+          )}
+          <label>
             Page size
             <select
               value={imageOptions.pageSize}
@@ -453,6 +483,12 @@ function ToPdfWorkspace({ tool, officeReady, onOpenPdfs }: ToPdfWorkspaceProps) 
   );
 }
 
+/** A file size such as "4.2 MB". */
+function sizeText(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 interface FromPdfWorkspaceProps {
   target: FromPdfTarget;
   officeReady: boolean;
@@ -474,6 +510,7 @@ function FromPdfWorkspace({
   const [webp] = useState(canWriteWebp);
   const [layout, setLayout] = useState<WordLayout>("flow");
   const [dpi, setDpi] = useState(150);
+  const [squeeze, setSqueeze] = useState<Squeeze>("balanced");
   const [somePages, setSomePages] = useState(false);
   /** The pages to convert, such as "1-5, 8", with `somePages`. */
   const [selection, setSelection] = useState("");
@@ -578,9 +615,17 @@ function FromPdfWorkspace({
         bytes,
         current.name,
         format,
-        { dpi, wordLayout: layout, basic },
+        { dpi, wordLayout: layout, basic, squeeze },
         task.setStatus,
       );
+      if (format === "pdf") {
+        const [output] = outputs;
+        if (output.bytes === bytes) {
+          return "This PDF cannot be made smaller: its pictures are small already.";
+        }
+        const saved = await saveOutputs(outputs);
+        return saved && `${saved}: ${sizeText(bytes.length)} → ${sizeText(output.bytes.length)}`;
+      }
       return saveOutputs(outputs);
     });
 
@@ -718,6 +763,21 @@ function FromPdfWorkspace({
               ))}
             </div>
           )}
+          {target.id === "pdf" && (
+            <div className="segmented" role="radiogroup" aria-label="How much smaller">
+              {(Object.keys(SQUEEZES) as Squeeze[]).map((id) => (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={squeeze === id}
+                  onClick={() => setSqueeze(id)}
+                >
+                  {SQUEEZES[id].label}
+                </button>
+              ))}
+            </div>
+          )}
+          {target.id === "pdf" && <p className="tool-hint">{SQUEEZES[squeeze].hint}</p>}
           {isImages && (
             <p className="tool-hint">
               {imageFormat === "auto"
@@ -743,7 +803,7 @@ function FromPdfWorkspace({
           disabled={task.busy || !current || locked || (somePages && !selection.trim())}
           onClick={() => void convert()}
         >
-          {task.busy ? "Converting…" : "Convert"}
+          {task.busy ? "Converting…" : target.id === "pdf" ? "Make smaller" : "Convert"}
         </button>
       </div>
 
