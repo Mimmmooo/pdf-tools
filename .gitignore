@@ -4,6 +4,8 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/libreoffice/
+# Text reading data: downloaded by scripts/fetch-ocr.mjs before every build
+public/ocr/
 ci-logs/
 coverage/
 *.tsbuildinfo

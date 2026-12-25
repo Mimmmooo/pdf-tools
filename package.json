@@ -1,11 +1,13 @@
 {
   "name": "pdf-studio",
   "private": true,
-  "version": "0.28.0",
+  "version": "0.29.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/fetch-ocr.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/fetch-ocr.mjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\" package.json vite.config.ts",

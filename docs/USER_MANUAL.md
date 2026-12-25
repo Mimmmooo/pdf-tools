@@ -125,6 +125,15 @@ Everything you can add to a page is under the **Insert** button at the left end 
 - **Sticky note**: click to place a note and type your comment. Click **✓** or anywhere else to close it. Click a note's icon to open it again.
 - **Rectangle**, **Ellipse**, **Line** and **Arrow**: drag on the page to draw the shape.
 
+### Picture tools
+
+Click a picture with **Select and move**, one you added or one the PDF had already, and the ribbon shows what you can do with it. Each change is one step to undo.
+
+- **Crop**: a frame appears on the picture. Drag its sides or corners, or drag the whole frame to another part of the picture. Press Enter or click **✓** to cut the picture to the frame, or press Esc or click **✕** to leave it whole. A click elsewhere on the page cuts it too.
+- **Turn left** and **Turn right** turn the picture a quarter round its middle; **Flip left to right** and **Flip upside down** mirror it.
+- **Look** (the sliders): **Greyscale**, **Black and white** (good for signatures and stamps), **Brighter**, **Darker**, **More contrast**, and **Make white see-through**, which takes away the white paper around a signature or a logo so the page shows through.
+- **−** and **+** make it smaller or larger, and **Read text** reads its text now.
+
 ### The tools
 
 | Tool                        | How to use it                                                                                                                                                                                                                                                                                                                                       |
@@ -395,6 +404,7 @@ On a Mac use ⌘; on Windows and Linux use Ctrl.
 | Shift click         | Add an item to the selection, or take it out (Select and move)              |
 | Arrow keys          | Move the selected items; with Shift in larger steps (Edit mode)             |
 | − / +               | Make the selected picture smaller / larger (Edit mode)                      |
+| Enter / Esc         | Cut the picture to the crop frame / leave it whole (while cropping)         |
 | Delete or Backspace | Delete the selected items (Edit mode)                                       |
 | Esc                 | Cancel typing, or deselect                                                  |
 | Enter               | Finish replacing text (Edit existing text); a new paragraph in a passage    |

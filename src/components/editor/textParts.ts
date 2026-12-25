@@ -236,6 +236,28 @@ export function linesOfParts<P extends { run: TextRun }>(parts: readonly P[]): P
   return lines.sort((a, b) => b[0].run.baseline - a[0].run.baseline);
 }
 
+/** Two sizes of letters that are the same size as far as the eye can tell. */
+const sameSize = (a: number, b: number) => Math.abs(a - b) <= Math.max(a, b) * 0.15;
+
+/**
+ * Of the lines a drag went over, those that can be typed over as one passage: the most lines in
+ * a row with letters of one size. A passage has one size of letters, so a heading above smaller
+ * text would make all of it heading-sized and its lines run into each other. Lines of another
+ * size stay as they are, to be changed on their own.
+ */
+export function sameSizeLines<P extends { run: TextRun }>(parts: P[]): P[] {
+  const lines = linesOfParts(parts);
+  if (lines.length < 2) return parts;
+  const size = (index: number) => lines[index][0].run.fontSize;
+  let best: [number, number] = [0, 1];
+  let start = 0;
+  for (let index = 1; index < lines.length; index += 1) {
+    if (!sameSize(size(index), size(index - 1))) start = index;
+    if (index + 1 - start > best[1] - best[0]) best = [start, index + 1];
+  }
+  return best[1] - best[0] === lines.length ? parts : lines.slice(best[0], best[1]).flat();
+}
+
 /** A line of a passage as the page has it. */
 export interface PassageLine {
   /** Where its letters start and end, in points. */

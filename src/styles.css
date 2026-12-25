@@ -319,6 +319,13 @@ footer {
   cursor: default;
 }
 
+/* The menu of new looks for a selected picture: its icon and a small arrow. */
+.tool-button.picture-look {
+  display: inline-flex;
+  gap: 1px;
+  padding: 0 4px;
+}
+
 .page-input {
   width: 48px;
   height: 30px;
@@ -1027,6 +1034,28 @@ footer {
 
 .ann-handle-area {
   fill: transparent;
+}
+
+/* Cropping a picture: what will be cut away is shaded; the frame is dragged by its sides or whole. */
+.ann-crop-shade {
+  fill: rgb(15 23 42 / 0.55);
+}
+
+.ann-crop-frame {
+  fill: transparent;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  pointer-events: all;
+  cursor: move;
+}
+
+.ann-crop-grid line {
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 1;
+}
+
+.ann-crop-handle rect {
+  stroke-width: 2;
 }
 
 .ann-remove {
